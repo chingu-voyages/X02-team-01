@@ -7,6 +7,7 @@ from app.api.v1.endpoints import (
     auth,
     categories,
     dashboard,
+    exam_question_review,
     exams,
     learner_practice_exams,
     manual_grading,
@@ -44,6 +45,12 @@ api_router.include_router(
 
 api_router.include_router(
     exams.router,
+    prefix="/exams",
+    tags=["exams"],
+)
+
+api_router.include_router(
+    exam_question_review.router,
     prefix="/exams",
     tags=["exams"],
 )

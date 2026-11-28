@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { expect, test, type Page, type Route } from "@playwright/test";
 import type { ExamAttempt, ExamQuestion, QuestionFeedback } from "../src/types/exam-api.types";
+import type { CompletedQuestionReview } from "../src/types/exam-question-review.types";
 import {
   answerControls,
   createAttempt,
@@ -47,6 +48,57 @@ async function openReview(page: Page, attemptId: string) {
   return page.getByRole("list", { name: "Completed exam questions", exact: true });
 }
 
+function essayReviewPath(attemptId: string, question: ExamQuestion) {
+  return `/exams/${attemptId}/review/questions/${question.id}`;
+}
+
+async function expectEssayReviewContent(page: Page, question: ExamQuestion, count: number, text: string, status: "Pending Grading" | "Manually graded") {
+  const heading = page.getByRole("heading", { name: `Question ${question.position} of ${count}`, exact: true });
+  await expect(heading).toBeVisible();
+  // The question list may remain mounted during App Router navigation.
+  // Assert the status in the detail header, not the list or its filter.
+  const header = page.locator("header").filter({ has: heading });
+  await expect(header).toBeVisible();
+  await expect(header.getByText("Completed exam · Read-only review", { exact: true })).toBeVisible();
+  await expect(header.getByText(status, { exact: true })).toBeVisible();
+  const original = page.getByRole("region", { name: question.question_text, exact: true });
+  await expect(original.getByText("Essay response", { exact: true })).toBeVisible();
+  await expect(original.getByRole("heading", { name: "Your answer", exact: true })).toBeVisible();
+  // Locate the recorded paragraph independently of the essay's contents.
+  const response = original.getByTestId("completed-written-response");
+  await expect(response).toBeVisible();
+  // Read the raw DOM text after the immutable response has rendered. Do not
+  // use a whitespace-normalizing matcher or the browser-side property matcher.
+  expect(await response.textContent()).toBe(text);
+  await expect(response).toHaveCSS("white-space", "pre-wrap");
+  await expect(response).toHaveCSS("overflow-wrap", "anywhere");
+  await expect(page.getByRole("list", { name: "Recorded answer options", exact: true })).toHaveCount(0);
+  await expect(original.getByRole("textbox")).toHaveCount(0);
+  await expect(original.getByRole("checkbox")).toHaveCount(0);
+  await expect(original.getByRole("radio")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Submit answer", exact: true })).toHaveCount(0);
+  await expect(page.getByText(/PRIVATE_JHEP120_KEY/)).toHaveCount(0);
+  await expectNoHorizontalOverflow(page);
+}
+
+async function readEssayReview(page: Page, path: string, headers: Record<string, string>) {
+  const response = await page.request.get(`/api/v1${path}`, { headers });
+  expect(response.status()).toBe(200);
+  expect(response.headers()["cache-control"]).toBe("no-store");
+  const detail = await response.json() as CompletedQuestionReview;
+  expect(detail.question_type).toBe("essay");
+  expect(detail.attempt_status).toBe("submitted");
+  expect(detail.correct_option_ids).toBeNull();
+  expect(detail.options).toEqual([]);
+  expect(detail.submitted_response?.selected_option_ids).toEqual([]);
+  expect(detail.submitted_response?.is_submitted).toBe(true);
+  for (const field of ["expected_answer", "rubric", "criteria_markdown", "graded_by_id", "storage_key"]) {
+    expect(JSON.stringify(detail)).not.toContain(`"${field}":`);
+  }
+  expect(JSON.stringify(detail)).not.toContain("PRIVATE_JHEP120_KEY");
+  return detail;
+}
+
 // Scope validation/save errors to the named question region, and Finish
 // errors to the answer-controls wrapper. Next.js has a separate role="alert"
 // route announcer. Keep error-content, absence and hydration assertions intact.
@@ -69,7 +121,7 @@ test.afterEach(({ page }) => {
 for (const mode of ["immediate", "deferred"] as const) {
   test(`${mode}: mixed exam, out-of-order Finish and real manual grading`, async ({ page }, testInfo) => {
     const flow = await startEssayAttempt(page, mode);
-    const { fixture, attempt, readAttempt, readResults, fillAndSubmit } = flow;
+    const { fixture, attempt, headers, readAttempt, readResults, fillAndSubmit } = flow;
     const essays = attempt.questions.filter((question) => question.question_type === "essay");
     // Randomization is real. Choose an essay that is NOT the final position.
     const finishOn = essays.find((question) => question.id !== attempt.questions.at(-1)?.id)!;
@@ -97,6 +149,11 @@ for (const mode of ["immediate", "deferred"] as const) {
     for (const essay of essays) {
       expect(saved.questions.find((question) => question.id === essay.id)?.response?.text_response).toBe(longText);
     }
+    const detailPath = essayReviewPath(attempt.attempt_id, finishOn);
+    // Individual answers are locked, but the attempt is not yet complete.
+    const earlyReview = await page.request.get(`/api/v1${detailPath}`, { headers });
+    expect(earlyReview.status()).toBe(409);
+    expect(await earlyReview.text()).not.toContain("PRIVATE_JHEP120_KEY");
     await finish.press("Enter");
     await expect(page).toHaveURL(new RegExp(`/exams/${attempt.attempt_id}/results$`));
     // Finishing submits written responses for review; it does not grade them.
@@ -133,6 +190,45 @@ for (const mode of ["immediate", "deferred"] as const) {
       await expect(row.getByText("Pending Grading", { exact: true })).toBeVisible();
     }
     await expectNoHorizontalOverflow(page);
+    const beforeReview = await readAttempt();
+    const pendingDetail = await readEssayReview(page, detailPath, headers);
+    expect(pendingDetail).toMatchObject({
+      attempt_id: attempt.attempt_id, question_version_id: finishOn.id,
+      question_status: "pending_manual_grading",
+      submitted_response: { text_response: longText },
+      grading: { outcome: "ungraded", feedback: null },
+    });
+    const otherToken = await loginViaApi(page, fixture.other_email, fixture.other_password);
+    const denied = await page.request.get(`/api/v1${detailPath}`, { headers: { Authorization: `Bearer ${otherToken}` } });
+    expect(denied.status()).toBe(404);
+    expect(await denied.json()).toEqual({ detail: "Exam attempt not found" });
+
+    await review.getByRole("link", { name: `Review question ${finishOn.position}: Pending Grading`, exact: true }).click();
+    await expect(page).toHaveURL(new RegExp(`${detailPath}$`));
+    await expectEssayReviewContent(page, finishOn, attempt.questions.length, longText, "Pending Grading");
+    await expect(page.getByText(/Your answer is awaiting manual grading/)).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Grader feedback" })).toHaveCount(0);
+
+    // finishOn was deliberately chosen before the last pinned position.
+    const next = attempt.questions.find((question) => question.position === finishOn.position + 1)!;
+    const navigation = page.getByRole("navigation", { name: "Review question navigation", exact: true });
+    const nextLink = navigation.getByRole("link", { name: "Next question", exact: true });
+    await expect(nextLink).toHaveAttribute("href", essayReviewPath(attempt.attempt_id, next));
+    const nextBox = await nextLink.boundingBox();
+    expect(nextBox?.height ?? 0).toBeGreaterThanOrEqual(44);
+    await nextLink.click();
+    await expect(page.getByRole("heading", { name: `Question ${next.position} of ${attempt.questions.length}`, exact: true })).toBeVisible();
+    await navigation.getByRole("link", { name: "Previous question", exact: true }).click();
+    await expectEssayReviewContent(page, finishOn, attempt.questions.length, longText, "Pending Grading");
+    await page.reload();
+    await expectEssayReviewContent(page, finishOn, attempt.questions.length, longText, "Pending Grading");
+    const afterReview = await readAttempt();
+    expect(afterReview.recovery_revision).toBe(beforeReview.recovery_revision);
+    expect(afterReview.current_position).toBe(beforeReview.current_position);
+    expect(responseFor(afterReview, finishOn)).toEqual(responseFor(beforeReview, finishOn));
+    expect(await readResults()).toEqual(results);
+    await page.getByRole("link", { name: "Back to questions", exact: true }).click();
+    await expect(page.getByRole("heading", { name: "Review answers", exact: true })).toBeVisible();
     await page.getByRole("link", { name: "Back to Results", exact: true }).click();
     await expect(page).toHaveURL(new RegExp(`/exams/${attempt.attempt_id}/results$`));
     await testInfo.attach("pending-results", { body: await page.screenshot({ fullPage: true }), contentType: "image/png" });
@@ -156,6 +252,20 @@ for (const mode of ["immediate", "deferred"] as const) {
     const updatedReview = await openReview(page, attempt.attempt_id);
     const gradedRow = updatedReview.getByRole("listitem").filter({ has: page.getByRole("heading", { name: `Question ${finishOn.position}`, exact: true }) });
     await expect(gradedRow.getByText("Manually graded", { exact: true })).toBeVisible();
+    const gradedDetail = await readEssayReview(page, detailPath, headers);
+    expect(gradedDetail).toMatchObject({
+      question_status: "manually_graded",
+      submitted_response: { text_response: longText },
+      grading: { outcome: "manually_graded", points_earned: 1, max_points: 2, feedback: "Clear explanation. Add more detail about recovery." },
+    });
+    expect(gradedDetail.submitted_response).toEqual(pendingDetail.submitted_response);
+    await gradedRow.getByRole("link", { name: `Review question ${finishOn.position}: Manually graded`, exact: true }).click();
+    await expectEssayReviewContent(page, finishOn, attempt.questions.length, longText, "Manually graded");
+    const feedback = page.getByRole("region", { name: "Grader feedback", exact: true });
+    await expect(feedback.getByText("Score: 1 / 2", { exact: true })).toBeVisible();
+    await expect(feedback.getByText("Clear explanation. Add more detail about recovery.", { exact: true })).toBeVisible();
+    await expectNoHorizontalOverflow(page);
+    expect(await readResults()).toEqual(updated);
   });
 }
 
