@@ -34,6 +34,12 @@ export default function QuestionPerformancePage() {
   const [toDate, setToDate] = useState("");
   const [search, setSearch] = useState("");
 
+  // AC8: an incomplete custom range is a filter-form state, not an API
+  // error — the fetch waits until both dates exist so the user never
+  // sees a 422 for simply opening the custom mode.
+  const filtersIncomplete =
+    period === "custom" && !(fromDate && toDate);
+
   const load = useCallback(
     async (activeToken: string, filters: Record<string, string | undefined>) => {
       setStatus("loading");
@@ -71,6 +77,10 @@ export default function QuestionPerformancePage() {
   useEffect(() => {
     if (!ready || !token) return;
 
+    // An incomplete custom range never reaches the API — the previous
+    // data stays on screen while the user completes the date inputs.
+    if (filtersIncomplete) return;
+
     const filters = {
       period,
       from: fromDate || undefined,
@@ -82,7 +92,16 @@ export default function QuestionPerformancePage() {
     void (async () => {
       await load(token, filters);
     })();
-  }, [ready, token, period, fromDate, toDate, search, load]);
+  }, [
+    ready,
+    token,
+    period,
+    fromDate,
+    toDate,
+    search,
+    filtersIncomplete,
+    load,
+  ]);
 
   if (!ready || !token || status === "loading") {
     return (
@@ -216,6 +235,11 @@ export default function QuestionPerformancePage() {
             className="mt-1 block w-64 rounded-md border border-brand-border bg-brand-surface/50 px-3 py-2 text-sm font-normal focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-accent"
           />
         </label>
+        {filtersIncomplete && (
+          <p role="status" className="text-sm text-brand-text/60">
+            Select a start and end date to apply the custom period.
+          </p>
+        )}
       </form>
 
       {rows.length === 0 ? (
