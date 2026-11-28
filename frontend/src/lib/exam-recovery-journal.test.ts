@@ -111,6 +111,26 @@ describe("JHEP-89 durable recovery journal", () => {
     expect(returned.list(server)).toEqual([]);
     expect(device.values.size).toBe(0);
   });
+  it("restores Unicode essay drafts exactly and never mistakes trimmed text for a confirmed save", () => {
+    const { original, returned } = pair();
+    const server = fixture();
+    server.questions[1].question_type = "essay";
+    const essay = "  " + "😀".repeat(9996) + "\n ";
+    const operation = { kind: "draft" as const, questionVersionId: "q2", answer: { selected_option_ids: null, text_response: essay } };
+    original.save(4, [operation]);
+    server.questions[1].response = { question_version_id: "q2", selected_option_ids: null, text_response: essay.trim(), is_submitted: false, answered_at: "2026-11-28T00:00:00Z" };
+    expect(returned.list(server)[0]).toMatchObject({ operations: [operation], canRestore: true });
+    server.questions[1].response.text_response = essay;
+    expect(returned.list(server)).toEqual([]);
+  });
+  it("keeps an oversized essay copy visible without replaying it", () => {
+    const { original, returned } = pair();
+    const server = fixture();
+    server.questions[1].question_type = "essay";
+    const operation = { kind: "draft" as const, questionVersionId: "q2", answer: { selected_option_ids: null, text_response: "😀".repeat(10001) } };
+    original.save(4, [operation]);
+    expect(returned.list(server)[0]).toMatchObject({ operations: [operation], canRestore: false });
+  });
   it("refuses unknown questions, invalid choices and out-of-bounds positions", () => {
     const { original, returned } = pair();
     original.save(4, [{ ...choice, questionVersionId: "unknown" }]);

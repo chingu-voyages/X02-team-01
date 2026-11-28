@@ -1,4 +1,5 @@
 import { apiRequest } from "@/lib/api-client";
+import { persistedDraftText } from "./exam-draft-text";
 
 /** Both fields are required: clearing an answer must be an explicit operation. */
 export type ExamDraftAnswer = {
@@ -44,6 +45,7 @@ export async function saveExamDraft(
   token: string,
   signal?: AbortSignal,
   expectedRevision?: number,
+  preserveExactText = false,
 ): Promise<ExamDraftSaved> {
   // Do not accidentally turn an incomplete object into a destructive clear.
   if (
@@ -73,7 +75,7 @@ export async function saveExamDraft(
   const expectedSelections = selections ?? [];
   const savedSelections = saved?.selected_option_ids ?? [];
   const sortedExpected = [...expectedSelections].sort();
-  // The existing backend trims text and omits null fields in this response.
+  // Short answers are normalized; nonblank essays retain exact text.
   // Never feed that normalized echo back into the learner's active input.
   if (
     !saved ||
@@ -83,7 +85,7 @@ export async function saveExamDraft(
     !Array.isArray(savedSelections) ||
     savedSelections.length !== expectedSelections.length ||
     [...savedSelections].sort().some((value, index) => value !== sortedExpected[index]) ||
-    (saved.text_response ?? null) !== (text?.trim() || null)
+    (saved.text_response ?? null) !== persistedDraftText(text, preserveExactText)
   ) {
     throw new ExamSaveConfirmationError();
   }

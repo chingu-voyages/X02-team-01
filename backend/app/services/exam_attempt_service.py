@@ -31,6 +31,7 @@ from app.models import (
     QuestionVersion,
     TextAnswerKey,
 )
+from app.schemas.exam import MAX_TEXT_ANSWER_LENGTH
 from app.services.grading_service import (
     AttemptNotSubmittedError,
     GradedQuestion,
@@ -40,6 +41,7 @@ from app.services.grading_service import (
 )
 
 MC_TYPE = "multiple_choice"
+ESSAY_TYPE = "essay"
 
 
 class AttemptQuestionNotFoundError(LookupError):
@@ -339,7 +341,7 @@ class ExamAttemptService:
         unanswered). Locked rows (individually submitted questions) are
         immutable; a finally submitted attempt rejects everything.
         """
-        if attempt.status == "submitted":
+        if attempt.status != "in_progress":
             raise AttemptAlreadySubmittedError("Attempt already submitted")
 
         pinned = self._pinned_question(attempt.id, question_version_id)
@@ -347,6 +349,20 @@ class ExamAttemptService:
         existing = self._existing_response(attempt.id, question_version_id)
         if existing is not None and existing.is_submitted:
             raise QuestionAlreadyLockedError("Question already submitted")
+
+        if question_type == ESSAY_TYPE and text_response is not None:
+            if len(text_response) > MAX_TEXT_ANSWER_LENGTH:
+                raise InvalidResponseContentError(
+                    f"Essay responses cannot exceed {MAX_TEXT_ANSWER_LENGTH} characters"
+                )
+            if "\x00" in text_response:
+                raise InvalidResponseContentError("Essay contains an invalid character")
+            try:
+                text_response.encode("utf-8")
+            except UnicodeEncodeError as exc:
+                raise InvalidResponseContentError(
+                    "Essay contains an invalid character"
+                ) from exc
 
         has_selections = bool(selected_option_ids)
         has_text = bool(text_response and text_response.strip())
@@ -396,7 +412,12 @@ class ExamAttemptService:
                 )
             selections = list(selected_option_ids or [])
         else:
-            content = (text_response or "").strip()
+            # Preserve the exact essay, including indentation and line breaks.
+            content = (
+                text_response
+                if question_type == ESSAY_TYPE
+                else (text_response or "").strip()
+            )
 
         if existing is not None:
             existing.selected_option_ids = (
@@ -458,8 +479,21 @@ class ExamAttemptService:
         if attempt.status == "submitted":
             raise AttemptAlreadySubmittedError("Attempt already submitted")
 
+        self._pinned_question(attempt.id, question_version_id)
+        question_type, allows_multiple = self._question_meta(question_version_id)
         existing = self._existing_response(attempt.id, question_version_id)
         if existing is not None and existing.is_submitted:
+            if (
+                question_type == ESSAY_TYPE
+                and not selected_option_ids
+                and text_response == existing.text_response
+            ):
+                # A lost success response can be retried without another write.
+                feedback = self._essay_feedback(existing)
+                revision = attempt.recovery_revision
+                self._session.commit()
+                self.last_saved_revision = revision
+                return feedback
             raise QuestionAlreadyLockedError("Question already submitted")
 
         row = self._stage_response(
@@ -473,9 +507,15 @@ class ExamAttemptService:
             raise NoAnswerContentError("Cannot submit an empty answer")
 
         self._session.flush()
+        if question_type == ESSAY_TYPE:
+            # A submission locks the response but releases no essay feedback.
+            # Advance the revision once, in the same transaction as the lock.
+            feedback = self._essay_feedback(row)
+            self._commit_revision(attempt)
+            return feedback
+
         immediate = feedback_permitted(attempt, "per_question")
         pinned = self._pinned_question(attempt.id, question_version_id)
-        question_type, allows_multiple = self._question_meta(question_version_id)
         correct = (
             self._correct_options(question_version_id)
             if question_type == MC_TYPE
@@ -524,6 +564,16 @@ class ExamAttemptService:
         # Do not release the lock between locking the answer and grading it.
         self._commit_revision(attempt)
         return feedback
+
+    @staticmethod
+    def _essay_feedback(row: ExamResponse) -> dict:
+        return {
+            "question_submitted_at": row.question_submitted_at,
+            "feedback_released": False,
+            "is_correct": None,
+            "correct_option_ids": None,
+            "explanation": None,
+        }
 
     def _persist_single_grade(
         self,

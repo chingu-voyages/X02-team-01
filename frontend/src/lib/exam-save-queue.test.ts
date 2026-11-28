@@ -38,6 +38,18 @@ describe("JHEP-89 ordered exam save queue", () => {
     queue.dispose();
   });
 
+  it("retains a submission conflict without replaying it as a draft", async () => {
+    const write = vi.fn(async () => undefined);
+    const queue = createExamSaveQueue(write);
+    const operation = draft("essay", "  Unsaved copy  ");
+    const error = new Error("Conflict");
+    expect(queue.retainConflict(operation, error)).toBe(true);
+    expect(queue.getState()).toEqual({ status: "error", pendingCount: 1, error });
+    expect(queue.getPendingOperations()).toEqual([operation]);
+    expect(await queue.flush()).toBe(false);
+    expect(write).not.toHaveBeenCalled();
+    queue.dispose();
+  });
   it("debounces rapid typing and writes the latest pending draft", async () => {
     const write = vi.fn<ExamSaveWriter>().mockResolvedValue(undefined);
     const queue = createExamSaveQueue(write);

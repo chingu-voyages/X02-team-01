@@ -1,7 +1,7 @@
 import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError } from "@/lib/api-client";
-import { getExam, submitAnswer } from "@/lib/exam-api";
+import { getExam, setQuestionFlag, submitAnswer } from "@/lib/exam-api";
 import { saveExamDraft, saveExamPosition, type ExamDraftSaved } from "@/lib/exam-recovery-api";
 import { submitExam } from "@/lib/exam-submission";
 import type { ExamAttempt } from "@/types/exam-api.types";
@@ -53,7 +53,7 @@ beforeEach(() => {
     const question = persisted.questions.find((item) => item.id === questionId);
     if (!question || question.response?.is_submitted) throw new ApiError(409, "Locked");
     const selected = answer.selected_option_ids?.length ? [...answer.selected_option_ids] : null;
-    const text = answer.text_response?.trim() || null;
+    const text = answer.text_response?.trim() ? (question.question_type === "essay" ? answer.text_response : answer.text_response.trim()) : null;
     if (!selected && !text) delete question.response;
     else question.response = { question_version_id: questionId, selected_option_ids: selected, text_response: text, is_submitted: false, answered_at: timestamp };
     return { attempt_id: id, question_version_id: questionId, selected_option_ids: selected, text_response: text, is_submitted: false, answered_at: timestamp, ...counts(persisted) };
@@ -87,6 +87,90 @@ function unloadWarning() {
 }
 
 describe("JHEP-89 exam recovery integration", () => {
+  it("autosaves essay text exactly and restores it from the server on remount", async () => {
+    persisted.questions[1].question_type = "essay";
+    persisted.current_position = 2;
+    const first = await load();
+    const draft = "  Paragraph one.\n\n  Paragraph two 😀.  ";
+    act(() => first.result.current.handleTextChange(draft));
+    flushBackground();
+    await waitFor(() => expect(first.result.current.saveState.status).toBe("saved"));
+    expect(persisted.questions[1].response?.text_response).toBe(draft);
+    expect(persisted.questions[1].response?.is_submitted).toBe(false);
+    expect(saveExamDraft).toHaveBeenCalledWith(attemptId, "q2", { selected_option_ids: null, text_response: draft }, "token-a", expect.any(AbortSignal), undefined, true);
+    first.unmount();
+    const second = await load();
+    expect(second.result.current.textValue).toBe(draft);
+    expect(second.result.current.isSubmitted).toBe(false);
+  });
+  it("confirms an essay lock after a lost POST response without rewriting the answer", async () => {
+    persisted.questions[1].question_type = "essay";
+    persisted.current_position = 2;
+    persisted.recovery_revision = 4;
+    const text = "  Exact response 😀.\n  ";
+    vi.mocked(saveExamDraft).mockImplementationOnce(async (id, questionId, answer) => {
+      persisted.questions[1].response = { question_version_id: questionId, selected_option_ids: null, text_response: answer.text_response, is_submitted: false, answered_at: timestamp };
+      persisted.recovery_revision = 5;
+      return { ...confirmation(questionId, null, answer.text_response), attempt_id: id, recovery_revision: 5 };
+    });
+    vi.mocked(submitAnswer).mockImplementationOnce(async () => {
+      persisted.questions[1].response!.is_submitted = true;
+      persisted.recovery_revision = 6;
+      throw new Error("Lost acknowledgement");
+    }).mockRejectedValueOnce(new ApiError(409, "Changed", { code: "RECOVERY_REVISION_CONFLICT" }));
+    const { result } = await load();
+    act(() => result.current.handleTextChange(text));
+    act(() => result.current.handleSubmit());
+    await waitFor(() => expect(result.current.isSubmitting).toBe(false));
+    expect(result.current.isSubmitted).toBe(false);
+    act(() => result.current.handleSubmit());
+    await waitFor(() => expect(result.current.isSubmitted).toBe(true));
+    expect(result.current.textValue).toBe(text);
+    expect(result.current.currentFeedback?.is_correct).toBeNull();
+    expect(saveExamDraft).toHaveBeenCalledTimes(1);
+    expect(submitAnswer).toHaveBeenCalledTimes(2);
+    expect(vi.mocked(submitAnswer).mock.calls[1][2]).toEqual({ selected_option_ids: null, text_response: text, expected_revision: 5 });
+  });
+  it("keeps a conflicting essay for explicit review rather than adopting a different locked answer", async () => {
+    persisted.questions[1].question_type = "essay";
+    persisted.current_position = 2;
+    persisted.recovery_revision = 4;
+    const draft = "My local response";
+    vi.mocked(saveExamDraft).mockResolvedValueOnce({ ...confirmation("q2", null, draft), recovery_revision: 5 });
+    vi.mocked(submitAnswer).mockImplementationOnce(async () => {
+      persisted.recovery_revision = 7;
+      persisted.questions[1].response = { question_version_id: "q2", selected_option_ids: null, text_response: "Newer locked response", is_submitted: true, answered_at: timestamp };
+      throw new ApiError(409, "Changed", { code: "RECOVERY_REVISION_CONFLICT" });
+    });
+    const { result } = await load();
+    act(() => result.current.handleTextChange(draft));
+    act(() => result.current.handleSubmit());
+    await waitFor(() => expect(result.current.isSubmitting).toBe(false));
+    expect(result.current.isSubmitted).toBe(false);
+    expect(result.current.textValue).toBe(draft);
+    expect(result.current.saveState.status).toBe("error");
+    expect(result.current.canRetrySave).toBe(false);
+    expect(result.current.submitError).toContain("another tab");
+    act(() => result.current.retrySave());
+    expect(saveExamDraft).toHaveBeenCalledTimes(1);
+    expect(persisted.questions[1].response?.text_response).toBe("Newer locked response");
+  });
+  it("keeps an oversized essay locally, then saves the corrected Unicode boundary", async () => {
+    persisted.questions[1].question_type = "essay";
+    persisted.current_position = 2;
+    const { result } = await load();
+    const oversized = "😀".repeat(10001);
+    act(() => result.current.handleTextChange(oversized));
+    flushBackground();
+    await waitFor(() => expect(result.current.saveState.status).toBe("error"));
+    expect(result.current.textValue).toBe(oversized);
+    expect(saveExamDraft).not.toHaveBeenCalled();
+    const corrected = "😀".repeat(10000);
+    act(() => result.current.handleTextChange(corrected));
+    act(() => result.current.retrySave());
+    await waitFor(() => expect(result.current.saveState.status).toBe("saved"));
+    expect(persisted.questions[1].response?.text_response).toBe(corrected);
+  });
   it("hydrates existing answers and position without writing or unlocking a submitted response", async () => {
     persisted.current_position = 2;
     persisted.questions[0].response = { question_version_id: "q1", selected_option_ids: ["q1-a"], text_response: null, is_submitted: true, answered_at: timestamp };
@@ -309,10 +393,51 @@ describe("JHEP-89 exam recovery integration", () => {
     const { result } = await load();
     expect(result.current.isAttemptSubmitted).toBe(true);
     act(() => { result.current.handleSelect("q1-a"); expect(result.current.goToQuestion(2)).toBe(false); });
+    expect(result.current.currentQuestionIndex).toBe(0);
     act(() => result.current.viewResults());
     expect(replace).toHaveBeenCalledWith(`/exams/${attemptId}/results`);
     expect(saveExamDraft).not.toHaveBeenCalled();
     expect(saveExamPosition).not.toHaveBeenCalled();
+  });
+
+  it("allows local read-only navigation for a completed mixed essay exam without saving position or answers", async () => {
+    persisted.status = "submitted";
+    persisted.questions[1].question_type = "essay";
+    const text = "  Saved essay.\n\n  Second paragraph 😀.  ";
+    persisted.questions[1].response = {
+      question_version_id: "q2", selected_option_ids: null, text_response: text,
+      is_submitted: true, answered_at: timestamp,
+    };
+    const { result } = await load();
+    expect(result.current.isAttemptSubmitted).toBe(true);
+    act(() => {
+      expect(result.current.goToQuestion(-1)).toBe(false);
+      expect(result.current.goToQuestion(3)).toBe(false);
+      expect(result.current.goToQuestion(1)).toBe(true);
+    });
+    expect(result.current.currentQuestionIndex).toBe(1);
+    expect(result.current.textValue).toBe(text);
+    expect(result.current.isSubmitted).toBe(true);
+    await act(async () => {
+      result.current.handleTextChange("Changed");
+      result.current.handleSubmit();
+      await result.current.handleToggleFlag();
+      await result.current.handleFinish();
+      await result.current.handleSaveAndLeave();
+    });
+    expect(result.current.textValue).toBe(text);
+    expect(result.current.canToggleFlag).toBe(false);
+    act(() => { expect(result.current.goToQuestion(0)).toBe(true); });
+    act(() => result.current.handleSelect("q1-a"));
+    expect(result.current.currentSelected).toEqual([]);
+    expect(saveExamDraft).not.toHaveBeenCalled();
+    expect(saveExamPosition).not.toHaveBeenCalled();
+    expect(setQuestionFlag).not.toHaveBeenCalled();
+    expect(submitAnswer).not.toHaveBeenCalled();
+    expect(submitExam).not.toHaveBeenCalled();
+    expect(persisted.current_position).toBe(1);
+    act(() => result.current.viewResults());
+    expect(replace).toHaveBeenCalledWith(`/exams/${attemptId}/results`);
   });
 });
 

@@ -80,6 +80,15 @@ describe("JHEP-89 recovery API", () => {
     expect(answer.text_response).toBe("  two\nlines  ");
   });
 
+  it("accepts exact essay whitespace and rejects a trimmed acknowledgement", async () => {
+    const text = "  First paragraph.\n\nSecond 😀.  ";
+    const answer = { selected_option_ids: null, text_response: text };
+    request.mockResolvedValue(draftSaved({ selected_option_ids: null, text_response: text }));
+    await expect(saveExamDraft(attemptId, questionId, answer, token, undefined, undefined, true)).resolves.toMatchObject({ text_response: text });
+    request.mockResolvedValue(draftSaved({ selected_option_ids: null, text_response: text.trim() }));
+    await expect(saveExamDraft(attemptId, questionId, answer, token, undefined, undefined, true)).rejects.toBeInstanceOf(ExamSaveConfirmationError);
+  });
+
   it("accepts an explicit clear when the backend omits null fields", async () => {
     request.mockResolvedValue(draftSaved({ selected_option_ids: undefined, text_response: undefined }));
     await expect(saveExamDraft(attemptId, questionId, {
