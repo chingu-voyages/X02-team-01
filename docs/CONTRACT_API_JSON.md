@@ -200,6 +200,7 @@ Bulk-imported questions begin as `pending / draft`, so they are not learner-visi
 | POST | `/api/v1/exams/{attempt_id}/responses/{question_id}/submit` | CURRENT | Bearer |
 | POST | `/api/v1/exams/{attempt_id}/submit` | CURRENT | Bearer |
 | GET | `/api/v1/exams/{attempt_id}/results` | CURRENT | Bearer |
+| GET | `/api/v1/exams/{attempt_id}/review` | CURRENT (JHEP-37; question list only) | Bearer, attempt owner |
 
 `{question_id}` on response routes accepts either the attempt-question addressing ID or the pinned `question_version_id`.
 
@@ -297,14 +298,13 @@ Bulk-imported questions begin as `pending / draft`, so they are not learner-visi
 
 ## 2.8 Not implemented
 
-The older proposed `/exam-catalog` and `/admin/exam-catalog` paths are not the active configuration API. Use `/exams/catalog` and `/admin/practice-exams` instead. Completed-answer review and attempt-history routes remain outside JHEP-107.
+The older proposed `/exam-catalog` and `/admin/exam-catalog` paths are not the active configuration API. Use `/exams/catalog` and `/admin/practice-exams` instead. The completed-attempt question list is implemented under JHEP-37 (see §6.3A); individual question detail (JHEP-72) and attempt history remain separate scope.
 
 | Method | Route | Status |
 |---|---|---|
 | GET | `/api/v1/exam-catalog` | PROPOSED |
 | GET | `/api/v1/exam-catalog/{catalog_id}` | PROPOSED |
 | PATCH | `/api/v1/admin/exam-catalog/{catalog_id}/settings` | PROPOSED |
-| GET | `/api/v1/exams/{attempt_id}/review` | PROPOSED |
 | GET | `/api/v1/me/exam-attempts` | PROPOSED |
 
 ---
@@ -651,7 +651,27 @@ may await manual grading. While grading is pending, `grading_complete` is
 Authorized human grading and grade revisions update the stored result.
 See section 17 for the per-question breakdown. Answer keys are not returned.
 Configuration changes and unpublishing do not invalidate previously persisted results.
-The completed-answer review endpoint is deferred separately under JHEP-207.
+The completed-attempt question list is available through the separate review endpoint below.
+
+## 6.3A Completed exam question list (JHEP-37)
+
+**GET** `/api/v1/exams/{attempt_id}/review` — authenticated attempt owner, submitted attempts only.
+
+A `200` returns `attempt_id`, `status: "submitted"`, `question_count`, and `questions[]`.
+Each question contains only `question_version_id`, original `position`, `preview` (up to 160 characters),
+and `status` (`correct`, `incorrect`, `unanswered`, `pending_manual_grading`, `manually_graded`,
+or `unavailable`). No answer options, learner responses, explanations, expected answers or feedback
+are included. Original pinned versions and positions define the list, including questions with missing
+grades. Review reads do not modify the attempt or calculate scores. A submitted attempt may still
+await manual grading. The response uses `Cache-Control: no-store`.
+
+Missing/invalid authentication returns `401`; unknown/foreign attempts return identical `404` responses;
+an owned unfinished attempt returns `409`. An empty historical list is supported.
+
+The learner route is `/exams/{attemptId}/review`, with return navigation to the same attempt's
+results. Individual question detail and its navigation remain JHEP-72 integration work.
+See [completed-exam-review.md](completed-exam-review.md) for a JSON example, status semantics,
+historical integrity and verification.
 
 ## 6.4 Administrator configuration (JHEP-107)
 
@@ -1767,7 +1787,6 @@ The legacy `exam-catalog` paths below are not the active configuration API; use 
 GET   /api/v1/exam-catalog
 GET   /api/v1/exam-catalog/{catalog_id}
 PATCH /api/v1/admin/exam-catalog/{catalog_id}/settings
-GET   /api/v1/exams/{attempt_id}/review
 GET   /api/v1/me/exam-attempts
 ```
 
@@ -1807,6 +1826,7 @@ backend/app/services/password_reset_service.py
 backend/app/schemas/category.py
 backend/app/schemas/question.py
 backend/app/schemas/exam.py
+backend/app/schemas/exam_review.py
 backend/app/schemas/admin_practice_exam.py
 backend/app/schemas/learner_practice_exam.py
 backend/app/schemas/admin_question.py
@@ -1823,6 +1843,7 @@ backend/app/services/admin_practice_exam_service.py
 backend/app/services/published_exam_service.py
 backend/app/services/exam_service.py
 backend/app/services/exam_attempt_service.py
+backend/app/services/exam_review_service.py
 backend/app/repositories/practice_exam_catalog_repository.py
 backend/app/services/admin_question_service.py
 backend/app/services/admin_question_bank_query_service.py
@@ -1915,3 +1936,162 @@ score, rubric ceiling and human feedback. While any submitted written answer
 awaits grading, `grading_complete` is `false` and `passed` is `null`; the UI
 must not present a provisional score as a final pass/fail result. Unavailable
 or ungraded responses are never auto-failed.
+
+---
+
+# 18. Model answers & grading rubrics for written questions — CURRENT (JHEP-121)
+
+Authorized administrators and contributors author a **model answer** (Markdown
+in `expected_answer`) and a **scoring rubric** for `short_answer` and `essay`
+question versions. The rubric is an ordered list of criteria
+(`rubric_criteria`: name ≤ 200 chars, positive integer points) stored per
+**question version**, so every learner attempt is graded against the pinned
+version's rubric — later edits create a new version and never retroactively
+change existing grades (AC4).
+
+**Authoring payload** (create/edit draft + published revision):
+
+```json
+{
+  "question_type": "short_answer | essay",
+  "expected_answer": "Markdown model answer",
+  "rubric": [{ "name": "Identifies both concepts", "points": 2 }],
+  "max_points": 2,
+  "criteria_markdown": "Optional longer Markdown criteria (essays)"
+}
+```
+
+Validation (AC2 — actionable 422s, never silent erasure):
+
+- ≥ 1 criterion, at most 20; names non-empty and unique (case-insensitive)
+- points are positive integers; `max_points`, when provided, **must equal the
+  sum of the criterion points** (otherwise it defaults to the sum)
+- `multiple_choice` rejects `rubric`/`criteria_markdown`/`max_points`
+- `essay` drafts require an explicit rubric; `short_answer` drafts without one
+  derive the permitted one-criterion default (`"Correct response"`, 1 point)
+- editing a written draft without a new `rubric` keeps the previously authored
+  criteria (AC6)
+
+**Contract consumers:**
+
+- `GET /api/v1/admin/questions/{id}` — detail returns `expected_answer`,
+  `max_points`, `criteria_markdown` and `rubric[{position, name, points}]`
+  (management routes only)
+- `GET /api/v1/admin/grading/responses/{attempt}/{version}` (JHEP-122) —
+  returns the **pinned** version's rubric so reviewers score per criterion
+- JHEP-182/JHEP-194 (optional AI grading) read the same stored
+  machine-readable criteria; `criteria_markdown` is always the original
+  authoring text
+
+**Markdown safety (AC3):** the backend stores raw Markdown only; rendering is
+the frontend's `react-markdown` preview, which escapes raw HTML and scripts by
+default. Learner-facing contracts never expose the model answer, rubric or
+criteria (AC5) — the learner delivery schema has no such fields, and essay
+questions are excluded from learner delivery until JHEP-120 lands.
+
+**Backward compatibility:** existing versions with a `text_answer_keys` row
+but no `rubric_criteria` rows keep grading against `key.max_points` (fallback
+1) — JHEP-122's `0 ≤ score ≤ max_points` contract is unchanged.
+
+# 19. Administrator dashboard overview (JHEP-115)
+
+One read-only aggregate, Administrator-only (401 anonymous / 403 for every
+other role):
+
+```
+GET /api/v1/admin/dashboard/overview
+    ?period=7|30|90|all|custom
+    &from=YYYY-MM-DD&to=YYYY-MM-DD   # required when period=custom
+    &exam_id=<uuid>                  # optional exam scope
+```
+
+**Payload**
+
+```json
+{
+  "registered_learners": 12,
+  "completed_attempts": 34,
+  "participating_learners": 9,
+  "pending_question_reviews": 5,
+  "review_breakdown": { "submitted": 3, "in_review": 2 },
+  "attempts_by_exam": [
+    { "exam_id": "<uuid>", "title": "Scrum Master Practice", "count": 20 },
+    { "exam_id": null, "title": "Legacy (earlier exams)", "count": 14 }
+  ],
+  "filters": { "period": "30", "from": null, "to": null, "exam_id": null },
+  "generated_at": "2026-01-01T00:00:00Z"
+}
+```
+
+**Semantics (AC2–AC7)**
+
+| Field | Definition |
+|---|---|
+| `registered_learners` | **Current snapshot** — all-time accounts with role `learner` or `contributor` (unverified/inactive included; administrators excluded). Unaffected by filters. |
+| `completed_attempts` | **Filtered** — `exam_attempts` with `status='submitted'` whose `submitted_at` (UTC) falls in the inclusive window, optionally scoped to `exam_id`. Each attempt row counts once (retakes = separate rows; duplicate final submits are rejected by JHEP-34 and never re-write the row). |
+| `participating_learners` | Distinct `user_id` in the filtered completed-attempt set. |
+| `pending_question_reviews` | **Current snapshot** — distinct questions whose latest version's `review_status` is `submitted` or `in_review`. Unaffected by filters. |
+| `review_breakdown` | `{submitted, in_review}` — always sums to `pending_question_reviews` (AC5). |
+| `attempts_by_exam` | The filtered set grouped by `practice_exam_id` → `practice_exams.name`, highest count first; rows sum to `completed_attempts` (AC6). Attempts whose exam id is `NULL` (JHEP-203 legacy rows) group under the `Legacy (earlier exams)` row. |
+
+Invalid periods/dates → `422 {detail:{code:"INVALID_PERIOD"}}` with an
+actionable message (inverted custom range included). The UI marks the two
+snapshot KPIs as current and renders real zeros/empty tables; missing exam
+titles show `Unavailable`, never a fabricated zero (AC8).
+
+---
+
+# 20. Question correct-answer rates (JHEP-117, Reports → Question Performance)
+
+Administrator-only report table (`401` anonymous / `403` other roles):
+
+```
+GET /api/v1/admin/dashboard/question-rates
+    ?period=7|30|90|all|custom
+    &from=YYYY-MM-DD&to=YYYY-MM-DD   # required when period=custom
+    &exam_id=<uuid>                  # optional exam scope
+    &q=<search text>                 # optional question-text search
+```
+
+```json
+{
+  "items": [
+    {
+      "question_id": "<uuid>",
+      "question_version_id": "<uuid>",
+      "version_number": 1,
+      "question_preview": "Which command lists files?",
+      "responses": 2,
+      "correct": 0,
+      "incorrect_or_unanswered": 2,
+      "correct_rate": 0.0,
+      "limited_sample": true
+    }
+  ],
+  "count": 2
+}
+```
+
+**Semantics (AC1–AC5)**
+
+- Grades come from **completed attempts only**, under the same
+  period/exam filters as JHEP-115 (`status='submitted'`, inclusive UTC
+  window on `submitted_at`). Each attempt counts once per question —
+  completed retakes count separately (AC1).
+- `correct` = full-credit rows; `incorrect_or_unanswered` = zero-credit
+  rows including `unanswered`. Multi-select strictness (exact option-set
+  match) is JHEP-35's grader, already reflected in the stored outcomes
+  (AC2). `correct + incorrect_or_unanswered == responses` (AC3).
+- `correct_rate = correct ÷ responses × 100`, two-decimal rounded.
+  `responses == 0` rows are never emitted (N/A case, AC4);
+  `limited_sample` is `true` when `0 < responses < 10` — the UI shows the
+  label and never calls a question easy or hard automatically.
+- Rows are keyed by the **pinned version** — historical versions keep
+  their original results after later edits (AC5). Rows sort lowest rate
+  first (the confusing questions surface at the top); ties break on
+  response count.
+- `ungraded` (written questions) and `ungradable` (missing key) grades
+  are excluded from the multiple-choice rate table by design.
+- The summary carries no learner names or answers — question text
+  preview, version and aggregate counts only (AC6). Same
+  `422 INVALID_PERIOD` contract as JHEP-115.
