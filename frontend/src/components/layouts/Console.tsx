@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import {
@@ -84,6 +84,12 @@ const navSections: NavSection[] = [
         icon: FileQuestion,
         roles: ["learner", "contributor", "administrator"],
       },
+      {
+        label: "My History",
+        href: "/history",
+        icon: History,
+        roles: ["learner", "contributor", "administrator"],
+      },
     ],
   },
   {
@@ -146,6 +152,13 @@ export default function Console({ children }: { children: React.ReactNode }) {
   const router = useRouter();
   const { token, role, ready, logout } = useAuth();
   const [mobileOpen, setMobileOpen] = useState(false);
+  const menuToggleRef = useRef<HTMLButtonElement>(null);
+  const drawerCloseRef = useRef<HTMLButtonElement>(null);
+
+  const closeMobileMenu = useCallback(() => {
+    setMobileOpen(false);
+    menuToggleRef.current?.focus();
+  }, []);
 
   const hydrated = useSyncExternalStore(
     subscribeToHydration,
@@ -168,6 +181,19 @@ export default function Console({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     if (blockedByEnrollment) router.replace("/account/security");
   }, [blockedByEnrollment, router]);
+
+  useEffect(() => {
+    if (!mobileOpen || !showConsole) return;
+    drawerCloseRef.current?.focus();
+    const handleEscape = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        closeMobileMenu();
+      }
+    };
+    document.addEventListener("keydown", handleEscape);
+    return () => document.removeEventListener("keydown", handleEscape);
+  }, [mobileOpen, showConsole, closeMobileMenu]);
 
   const consoleLabel =
     role === "administrator"
@@ -249,8 +275,10 @@ export default function Console({ children }: { children: React.ReactNode }) {
                   <Link
                     key={item.label}
                     href={item.href}
+                    aria-current={pathname === item.href ? "page" : undefined}
+                    prefetch={item.href === "/history" ? false : undefined}
                     onClick={() => setMobileOpen(false)}
-                    className={`flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm transition-colors ${
+                    className={`flex min-h-11 items-center gap-3 rounded-lg px-3 py-2.5 text-sm transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white ${
                       isActive
                         ? "bg-brand-accent font-semibold text-brand-text shadow-xs"
                         : "font-medium text-white/90 hover:bg-white/10 hover:text-white"
@@ -330,12 +358,14 @@ export default function Console({ children }: { children: React.ReactNode }) {
 
           <button
             type="button"
-            onClick={() => setMobileOpen((prev) => !prev)}
+            ref={menuToggleRef}
+            onClick={() => mobileOpen ? closeMobileMenu() : setMobileOpen(true)}
             aria-expanded={mobileOpen}
+            aria-controls={mobileOpen ? "mobile-navigation-drawer" : undefined}
             aria-label={
               mobileOpen ? "Close navigation menu" : "Open navigation menu"
             }
-            className="rounded-md p-2 text-white hover:bg-white/10"
+            className="flex min-h-11 min-w-11 items-center justify-center rounded-md p-2 text-white hover:bg-white/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
           >
             {mobileOpen ? <X className="size-5" /> : <Menu className="size-5" />}
           </button>
@@ -347,11 +377,22 @@ export default function Console({ children }: { children: React.ReactNode }) {
         <div className="fixed inset-0 z-40 flex lg:hidden">
           <div
             className="fixed inset-0 bg-black/50"
-            onClick={() => setMobileOpen(false)}
+            onClick={closeMobileMenu}
             aria-hidden="true"
           />
-          <aside className="relative z-50 w-64 max-w-[80vw]">
-            {sidebarContent}
+          <aside id="mobile-navigation-drawer" aria-label="Mobile navigation" className="relative z-50 flex w-64 max-w-[80vw] flex-col bg-brand-primary-dark text-white">
+            <div className="flex justify-end px-3 pt-2">
+              <button
+                ref={drawerCloseRef}
+                type="button"
+                aria-label="Close menu"
+                onClick={closeMobileMenu}
+                className="flex min-h-11 min-w-11 items-center justify-center rounded-md hover:bg-white/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
+              >
+                <X aria-hidden="true" className="size-5" />
+              </button>
+            </div>
+            <div className="min-h-0 flex-1">{sidebarContent}</div>
           </aside>
         </div>
       )}

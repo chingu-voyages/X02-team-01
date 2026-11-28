@@ -1,13 +1,28 @@
 "use client";
 
 import { Suspense } from "react";
+import Link from "next/link";
 import { useParams } from "next/navigation";
+import { ArrowLeft } from "lucide-react";
 
 import { useDemoSession } from "@/features/auth/AuthProvider";
 import ExamResultsScreen from "@/features/results/ExamResultsScreen";
 
 const uuidPattern =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+function HistoryReturnLink() {
+  return (
+    <Link
+      href="/history"
+      prefetch={false}
+      className="mb-4 inline-flex min-h-11 max-w-full items-center gap-2 rounded-lg px-2 text-sm font-semibold text-brand-primary hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-primary"
+    >
+      <ArrowLeft aria-hidden="true" className="size-4 shrink-0" />
+      Back to My History
+    </Link>
+  );
+}
 
 function ResultsPageContent() {
   const { attemptId } = useParams<{ attemptId: string }>();
@@ -24,6 +39,7 @@ function ResultsPageContent() {
   if (!attemptId || !uuidPattern.test(attemptId)) {
     return (
       <main className="min-h-screen bg-[#f3f4f5] p-6">
+        <HistoryReturnLink />
         <p role="alert">Invalid exam attempt ID.</p>
       </main>
     );
@@ -36,7 +52,8 @@ function ResultsPageContent() {
         fontFamily: "Arial, Helvetica, sans-serif",
       }}
     >
-      <div className="mx-auto max-w-7xl">
+      <div className="mx-auto max-w-7xl min-w-0">
+        <HistoryReturnLink />
         <ExamResultsScreen
           key={attemptId}
           attemptId={attemptId}
