@@ -1,5 +1,6 @@
 import type { ExamAttempt, ExamQuestionWithResponse } from "@/types/exam-api.types";
 import type { ExamSaveOperation } from "./exam-save-queue";
+import { persistedDraftText, validEssayDraft } from "./exam-draft-text";
 
 // Pending content only; never store a bearer token, answer key or full exam.
 // This is same-origin device storage, NOT encrypted account storage.
@@ -90,6 +91,7 @@ function permittedDraft(question: ExamQuestionWithResponse | undefined, operatio
   if (!question || question.response?.is_submitted) return false;
   const choices = operation.answer.selected_option_ids ?? [];
   const answerText = operation.answer.text_response;
+  if (question.question_type === "essay") return choices.length === 0 && validEssayDraft(answerText);
   if (question.question_type === "short_answer") return choices.length === 0 && (answerText?.length ?? 0) <= 10000;
   return answerText === null && choices.length <= 10 &&
     (question.allows_multiple_answers || choices.length <= 1) &&
@@ -102,8 +104,10 @@ function matchesSaved(attempt: ExamAttempt, operation: ExamSaveOperation): boole
   if (!question) return false;
   const stored = [...(question.response?.selected_option_ids ?? [])].sort();
   const local = [...(operation.answer.selected_option_ids ?? [])].sort();
+  const exact = question.question_type === "essay";
+  if (exact && !validEssayDraft(operation.answer.text_response)) return false;
   return stored.length === local.length && stored.every((id, index) => id === local[index]) &&
-    (question.response?.text_response?.trim() || null) === (operation.answer.text_response?.trim() || null);
+    persistedDraftText(question.response?.text_response, exact) === persistedDraftText(operation.answer.text_response, exact);
 }
 
 export function canRestoreRecoveryCopy(copy: Pick<RecoveryCopy, "revision" | "operations">, attempt: ExamAttempt): boolean {

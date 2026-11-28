@@ -174,6 +174,17 @@ export function createExamSaveQueue(
     return result;
   }
 
+  /** Keep a conflicting submission candidate for review; never replay it automatically. */
+  function retainConflict(operation: ExamSaveOperation, error: unknown): boolean {
+    if (disposed || running || active || pending.size > 0) return false;
+    clearTimer();
+    pending.set(operationKey(operation), copyOperation(operation));
+    failed = true;
+    lastError = error;
+    notify("error");
+    return true;
+  }
+
   function retry(): Promise<boolean> {
     if (disposed) return Promise.resolve(false);
     failed = false;
@@ -200,5 +211,5 @@ export function createExamSaveQueue(
     settleWaiters(false);
   }
 
-  return { enqueue, flush, retry, dispose, getState, getPendingOperations };
+  return { enqueue, flush, retry, retainConflict, dispose, getState, getPendingOperations };
 }

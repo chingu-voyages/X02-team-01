@@ -9,8 +9,9 @@ import { createExamSaveQueue, type ExamSaveState } from "@/lib/exam-save-queue";
 import { createRecoveryJournal, recoveryAccount, canRestoreRecoveryCopy, type RecoveryCopy } from "@/lib/exam-recovery-journal";
 import { submitExam } from "@/lib/exam-submission";
 import { deriveQuestionStates } from "@/lib/question-states";
+import { answerValidationMessage, buildAnswerSubmission, isMatchingSubmission, isWrittenQuestion, submissionFeedback } from "@/lib/exam-response";
+import { validEssayDraft } from "@/lib/exam-draft-text";
 import type {
-  AnswerSubmission,
   ExamAttempt,
   ExamQuestionWithResponse,
   FeedbackEntry,
@@ -66,6 +67,8 @@ export function useExamAttempt(attemptId: string) {
 
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState("");
+  const [submissionNotices, setSubmissionNotices] = useState<Record<string, string>>({});
+  const [unsentDrafts, setUnsentDrafts] = useState<Record<string, string>>({});
   const submittingRef = useRef(false);
   const [isFinishing, setIsFinishing] = useState(false);
   const [finishError, setFinishError] = useState("");
@@ -104,7 +107,7 @@ export function useExamAttempt(attemptId: string) {
     getExam(attemptId, token)
       .then((data) => {
         if (cancelled) return;
-        if (data.attempt_id !== attemptId) throw new Error("Unable to recover this exam. Please try again.");
+        if (data.attempt_id !== attemptId) throw new Error("Unexpected exam response. Please retry.");
 
         const restoredSubmitted: Record<string, boolean> = {};
         const restoredSelection: Record<string, string[]> = {};
@@ -117,7 +120,7 @@ export function useExamAttempt(attemptId: string) {
           if (response.selected_option_ids) restoredSelection[question.id] = [...response.selected_option_ids];
           if (response.text_response) restoredText[question.id] = response.text_response;
           // Do not fabricate feedback or disclose an answer key on resume.
-          if (typeof response.is_correct === "boolean") {
+          if (question.question_type !== "essay" && typeof response.is_correct === "boolean") {
             restoredFeedback[question.id] = {
               feedback_released: false,
               is_correct: response.is_correct,
@@ -163,8 +166,17 @@ export function useExamAttempt(attemptId: string) {
             async (operation, signal) => {
               const expected = revision.current();
               // Only the queue's confirmed response can advance this cursor.
+              const essay = operation.kind === "draft" && data.questions.some((question) =>
+                question.id === operation.questionVersionId && question.question_type === "essay");
+              // Keep rejected input in the queue/device journal; never truncate it or
+              // send an invalid essay to PostgreSQL. The learner can edit and retry.
+              if (operation.kind === "draft" && essay && !validEssayDraft(operation.answer.text_response)) {
+                throw new ApiError(422, "Shorten the essay or remove invalid characters before saving.");
+              }
               const saved = operation.kind === "draft"
-                ? await (expected === undefined
+                ? await (essay
+                    ? saveExamDraft(attemptId, operation.questionVersionId, operation.answer, token, signal, expected, true)
+                    : expected === undefined
                     ? saveExamDraft(attemptId, operation.questionVersionId, operation.answer, token, signal)
                     : saveExamDraft(attemptId, operation.questionVersionId, operation.answer, token, signal, expected))
                 : await (expected === undefined
@@ -204,6 +216,8 @@ export function useExamAttempt(attemptId: string) {
         setIsLeaving(false);
         setLeaveError("");
         setSubmitError("");
+        setSubmissionNotices({});
+        setUnsentDrafts({});
         setFinishError("");
         setLoadError("");
         setLoadStatus("ready");
@@ -350,11 +364,14 @@ export function useExamAttempt(attemptId: string) {
   const currentQuestion = questions[currentQuestionIndex];
   const questionId = currentQuestion?.id ?? "";
   const isShortAnswer = currentQuestion?.question_type === "short_answer";
+  const isEssay = currentQuestion?.question_type === "essay";
+  const isTextAnswer = currentQuestion ? isWrittenQuestion(currentQuestion.question_type) : false;
   const isMultiple = currentQuestion?.allows_multiple_answers ?? false;
   const currentSelected = selectedValuesMap[questionId] || [];
   const isSubmitted = isAttemptSubmitted || (submittedMap[questionId] || false);
   const currentFeedback = feedbackMap[questionId];
   const textValue = textAnswersMap[questionId] ?? "";
+  const validationMessage = currentQuestion ? answerValidationMessage(currentQuestion.question_type, textValue, currentSelected) : "";
   const { questionStates, submittedCount, remainingCount, allQuestionsSubmitted, firstUnsubmittedIndex } = deriveQuestionStates({
     questions, currentQuestionIndex, submittedMap, selectedValuesMap, textAnswersMap,
   });
@@ -409,15 +426,20 @@ export function useExamAttempt(attemptId: string) {
 
   function goToQuestion(index: number): boolean {
     const queue = getQueue();
-    if (!queue || submittingRef.current || finishingRef.current || isSubmitting || isFinishing ||
+    // Match ExamCard's completed-attempt UX: only essay-containing exams
+    // offer local, read-only browsing. Never persist position after completion.
+    const canBrowseSubmittedEssayAttempt = isAttemptSubmitted &&
+      saveState.pendingCount === 0 && recoveryCopies.length === 0 &&
+      questions.some((question) => question.question_type === "essay");
+    if ((!queue && !canBrowseSubmittedEssayAttempt) || submittingRef.current || finishingRef.current || isSubmitting || isFinishing ||
         !Number.isInteger(index) || index < 0 || index >= questions.length) return false;
     if (index !== positionRef.current) {
       positionRef.current = index;
       setCurrentQuestionIndex(index);
       setSubmitError("");
-      queue.enqueue({ kind: "position", currentPosition: index + 1 });
+      queue?.enqueue({ kind: "position", currentPosition: index + 1 });
       // Navigation is an explicit save opportunity, not a submission.
-      void queue.flush();
+      void queue?.flush();
     }
     return true;
   }
@@ -462,7 +484,7 @@ export function useExamAttempt(attemptId: string) {
 
   function handleSelect(optionId: string) {
     const queue = getQueue();
-    if (!queue || !currentQuestion || isShortAnswer || isSubmitted || isSubmitting || isFinishing ||
+    if (!queue || !currentQuestion || isTextAnswer || isSubmitted || isSubmitting || isFinishing ||
         submittingRef.current || finishingRef.current || submittedRef.current[questionId] || positionRef.current !== currentQuestionIndex ||
         !currentQuestion.options.some((option) => option.id === optionId)) return;
     const existing = selectionsRef.current[questionId] || [];
@@ -476,34 +498,37 @@ export function useExamAttempt(attemptId: string) {
 
   function handleTextChange(value: string) {
     const queue = getQueue();
-    if (!queue || !currentQuestion || !isShortAnswer || isSubmitted || isSubmitting || isFinishing ||
+    if (!queue || !currentQuestion || !isTextAnswer || isSubmitted || isSubmitting || isFinishing ||
         submittingRef.current || finishingRef.current || submittedRef.current[questionId] || positionRef.current !== currentQuestionIndex) return;
     if ((textRef.current[questionId] ?? "") === value) return;
     textRef.current = { ...textRef.current, [questionId]: value };
     setTextAnswersMap(textRef.current);
     queue.enqueue({ kind: "draft", questionVersionId: questionId,
-      answer: { selected_option_ids: null, text_response: value.trim() ? value : null } });
+      answer: { selected_option_ids: null, text_response: isEssay ? value : value.trim() ? value : null } });
   }
 
   function handleSubmit() {
     const queue = getQueue();
     if (!queue || !token || !currentQuestion || isSubmitting || isSubmitted || isFinishing ||
         submittingRef.current || finishingRef.current || submittedRef.current[questionId] || flagRequestRef.current || positionRef.current !== currentQuestionIndex) return;
-    const answer: AnswerSubmission = isShortAnswer
-      ? { selected_option_ids: null, text_response: textRef.current[questionId]?.trim() || null }
-      : { selected_option_ids: [...(selectionsRef.current[questionId] ?? [])], text_response: null };
-    if (!answer.text_response && !(answer.selected_option_ids && answer.selected_option_ids.length > 0)) {
-      setSubmitError("Choose an answer before submitting.");
+    const type = currentQuestion.question_type;
+    const text = textRef.current[questionId] ?? "";
+    const selected = selectionsRef.current[questionId] ?? [];
+    const invalid = answerValidationMessage(type, text, selected);
+    if (invalid || (isEssay && !validEssayDraft(text))) {
+      setSubmitError(invalid || "Your essay contains an invalid character.");
       return;
     }
+    const answer = buildAnswerSubmission(type, text, selected);
     submittingRef.current = true;
     setIsSubmitting(true);
     setSubmitError("");
     void (async () => {
       try {
         // A pending PUT must never arrive after a successful POST lock.
-        if (queue.getState().pendingCount > 0 && !await queue.flush()) {
-          if (stillCurrent(queue)) setSubmitError("Save your progress before submitting this answer.");
+        const pending = queue.getState();
+        if (pending.pendingCount > 0 && !(await (isEssay && pending.status === "error" && canRetrySave ? queue.retry() : queue.flush()))) {
+          if (stillCurrent(queue)) setSubmitError(isRecoveryRevisionConflict(queue.getState().error) ? recoveryConflictMessage : "Save your progress before submitting this answer.");
           return;
         }
         if (!stillCurrent(queue)) return;
@@ -512,19 +537,55 @@ export function useExamAttempt(attemptId: string) {
         const feedback = await submitAnswer(attemptId, questionId,
           expected === undefined ? answer : { ...answer, expected_revision: expected }, token);
         if (!stillCurrent(queue)) return;
+        if (!isMatchingSubmission(feedback, attemptId, questionId)) {
+          throw new Error("We could not confirm that this answer was saved. Please try again.");
+        }
         revision?.confirm(expected, feedback.recovery_revision);
-        setFeedbackMap((previous) => ({ ...previous, [questionId]: {
-          feedback_released: feedback.feedback_released,
-          is_correct: feedback.feedback_released && typeof feedback.is_correct === "boolean" ? feedback.is_correct : null,
-          correct_option_ids: feedback.feedback_released ? (feedback.correct_option_ids ?? []) : [],
-          explanation: feedback.feedback_released ? (feedback.explanation ?? null) : null,
-        } }));
+        setFeedbackMap((previous) => ({ ...previous, [questionId]: submissionFeedback(type, feedback) }));
         submittedRef.current = { ...submittedRef.current, [questionId]: true };
         setSubmittedMap(submittedRef.current);
       } catch (error: unknown) {
         if (!stillCurrent(queue)) return;
         if (error instanceof ApiError && error.status === 401) {
           handleError(error);
+          return;
+        }
+        if (isEssay && error instanceof ApiError && error.status === 409) {
+          // A lost POST acknowledgement can look like a stale revision. Read the
+          // authoritative locked answer; only advance by exactly one confirmed write.
+          const revision = queueRef.current?.revision;
+          const expected = revision?.current();
+          try {
+            const latest = await getExam(attemptId, token);
+            if (!stillCurrent(queue)) return;
+            if (latest.attempt_id !== attemptId) throw new Error("Unexpected exam response.");
+            const saved = latest.questions.find((question) => question.id === questionId)?.response;
+            if (saved?.is_submitted && saved.question_version_id === questionId &&
+                (expected === undefined || (latest.status === "in_progress" && latest.recovery_revision === expected + 1 && saved.text_response === text))) {
+              revision?.confirm(expected, latest.recovery_revision);
+              submittedRef.current = { ...submittedRef.current, [questionId]: true };
+              setSubmittedMap(submittedRef.current);
+              textRef.current = { ...textRef.current, [questionId]: saved.text_response ?? "" };
+              setTextAnswersMap(textRef.current);
+              setFeedbackMap((previous) => ({ ...previous, [questionId]: submissionFeedback(type) }));
+              setSubmissionNotices((previous) => ({ ...previous, [questionId]: "This answer was already submitted. The saved response is shown below." }));
+              if (saved.text_response !== text) setUnsentDrafts((previous) => ({ ...previous, [questionId]: text }));
+              if (latest.status === "submitted") setLoadedAttempt({ id: attemptId, token, status: "submitted", reloadKey });
+              return;
+            }
+          } catch (lookupError: unknown) {
+            if (!stillCurrent(queue)) return;
+            if (lookupError instanceof ApiError && lookupError.status === 401) { handleError(lookupError); return; }
+          }
+          if (!stillCurrent(queue)) return;
+          if (expected !== undefined) {
+            queue.retainConflict({ kind: "draft", questionVersionId: questionId,
+              answer: { selected_option_ids: null, text_response: text } },
+              new ApiError(409, recoveryConflictMessage, { code: "RECOVERY_REVISION_CONFLICT" }));
+            setSubmitError(recoveryConflictMessage);
+          } else {
+            setSubmitError("We could not confirm the previously submitted answer. Your draft has not been replaced.");
+          }
           return;
         }
         if (isRecoveryRevisionConflict(error)) {
@@ -576,7 +637,7 @@ export function useExamAttempt(attemptId: string) {
         handleError(error);
         return;
       }
-      if (isRecoveryRevisionConflict(error)) {
+      if (isRecoveryRevisionConflict(error) && !questions.some((question) => question.question_type === "essay")) {
         setFinishError(recoveryConflictMessage);
         return;
       }
@@ -596,7 +657,7 @@ export function useExamAttempt(attemptId: string) {
             return;
           }
         }
-        setFinishError("Unable to finalize this attempt. Please try again.");
+        setFinishError(isRecoveryRevisionConflict(error) ? recoveryConflictMessage : "Unable to finalize this attempt. Please try again.");
         return;
       }
       setFinishError(error instanceof Error ? error.message : "Unable to finish the exam.");
@@ -651,9 +712,9 @@ export function useExamAttempt(attemptId: string) {
 
   return {
     ready, token, questions, currentQuestionIndex, goToQuestion, loadStatus, loadError, retryLoading,
-    currentQuestion, isShortAnswer, isMultiple, currentSelected, isSubmitted, currentFeedback, textValue,
+    currentQuestion, isShortAnswer, isEssay, isTextAnswer, validationMessage, isMultiple, currentSelected, isSubmitted, currentFeedback, textValue,
     questionStates, submittedCount, remainingCount, allQuestionsSubmitted, firstUnsubmittedIndex,
-    isSubmitting, submitError, isFinishing, finishError, isFlagged, flaggedQuestionIds,
+    isSubmitting, submitError, submissionNotice: submissionNotices[questionId] ?? "", unsentDraft: unsentDrafts[questionId], isFinishing, finishError, isFlagged, flaggedQuestionIds,
     flagPendingQuestionId, isSavingFlag, flagError, canToggleFlag, handleToggleFlag, handleSelect,
     handleTextChange, handleSubmit, handleFinish, saveState: isCurrentLoad ? saveState : idleSave,
     canRetrySave, saveErrorMessage, retrySave, isAttemptSubmitted, viewResults,
