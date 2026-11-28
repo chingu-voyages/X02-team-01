@@ -15,6 +15,10 @@ vi.mock("next/navigation", () => ({ useRouter: () => ({ replace }) }));
 vi.mock("@/features/auth/AuthProvider", () => ({ useDemoSession: () => session }));
 vi.mock("@/lib/exam-api", () => ({ getExam: vi.fn(), submitAnswer: vi.fn(), setQuestionFlag: vi.fn() }));
 vi.mock("@/lib/exam-submission", () => ({ submitExam: vi.fn() }));
+vi.mock("@/lib/exam-recovery-api", () => ({
+  saveExamDraft: async () => undefined,
+  saveExamPosition: async () => undefined,
+}));
 
 function deferred<T>() {
   let resolve!: (value: T) => void;
@@ -67,7 +71,7 @@ describe("JHEP-120 attempt submission safety", () => {
     act(() => { void result.current.handleSubmit(); });
     expect(result.current.isSubmitted).toBe(false);
     expect(result.current.isSubmitting).toBe(true);
-    expect(submitAnswer).toHaveBeenCalledExactlyOnceWith("attempt-A", "essay-1", { selected_option_ids: null, text_response: text }, "token-A");
+    await waitFor(() => expect(submitAnswer).toHaveBeenCalledExactlyOnceWith("attempt-A", "essay-1", { selected_option_ids: null, text_response: text }, "token-A"));
     await act(async () => pending.resolve(confirmation()));
     expect(result.current.isSubmitted).toBe(true);
     expect(result.current.currentFeedback?.is_correct).toBeNull();
@@ -79,7 +83,7 @@ describe("JHEP-120 attempt submission safety", () => {
     const { result } = await load();
     act(() => result.current.handleTextChange("Draft"));
     act(() => { void result.current.handleSubmit(); void result.current.handleSubmit(); });
-    expect(submitAnswer).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(submitAnswer).toHaveBeenCalledTimes(1));
     await act(async () => pending.resolve(confirmation()));
   });
 
@@ -181,6 +185,7 @@ describe("JHEP-120 attempt submission safety", () => {
     const { result, rerender } = await load();
     act(() => result.current.handleTextChange("Private old draft"));
     act(() => { void result.current.handleSubmit(); });
+    await waitFor(() => expect(submitAnswer).toHaveBeenCalledTimes(1));
     rerender({ id: "attempt-B" });
     expect(result.current.loadStatus).toBe("loading");
     expect(result.current.questions).toEqual([]);
@@ -198,6 +203,7 @@ describe("JHEP-120 attempt submission safety", () => {
     const { result, rerender } = await load();
     act(() => result.current.handleTextChange("Account A draft"));
     act(() => { void result.current.handleSubmit(); });
+    await waitFor(() => expect(submitAnswer).toHaveBeenCalledTimes(1));
     session.token = "token-B";
     rerender({ id: "attempt-A" });
     await waitFor(() => expect(result.current.loadStatus).toBe("ready"));
@@ -215,10 +221,12 @@ describe("JHEP-120 attempt submission safety", () => {
     const { result, rerender } = await load();
     act(() => result.current.handleTextChange("Old draft"));
     act(() => { void result.current.handleSubmit(); });
+    await waitFor(() => expect(submitAnswer).toHaveBeenCalledTimes(1));
     rerender({ id: "attempt-B" });
     await waitFor(() => expect(result.current.loadStatus).toBe("ready"));
     act(() => result.current.handleTextChange("New draft"));
     act(() => { void result.current.handleSubmit(); });
+    await waitFor(() => expect(submitAnswer).toHaveBeenCalledTimes(2));
     await act(async () => old.resolve(confirmation()));
     expect(result.current.isSubmitting).toBe(true);
     expect(result.current.isSubmitted).toBe(false);

@@ -12,6 +12,10 @@ vi.mock("next/navigation", () => ({ useRouter: () => ({ replace }) }));
 vi.mock("@/features/auth/AuthProvider", () => ({ useDemoSession: () => ({ ready: true, token: "token", handleError }) }));
 vi.mock("@/lib/exam-api", () => ({ getExam: vi.fn(), submitAnswer: vi.fn(), setQuestionFlag: vi.fn() }));
 vi.mock("@/lib/exam-submission", () => ({ submitExam: vi.fn() }));
+vi.mock("@/lib/exam-recovery-api", () => ({
+  saveExamDraft: async () => undefined,
+  saveExamPosition: async () => undefined,
+}));
 
 function attempt(count = 2): ExamAttempt {
   return {
@@ -50,7 +54,7 @@ describe("JHEP-120 learner essay experience", () => {
     await load();
     expect(field()).toBe(screen.getByLabelText("Your essay response"));
     expect(field()).toHaveAccessibleDescription(/Submitting locks this answer/);
-    expect(field()).toHaveAccessibleDescription(/submit before refreshing or leaving/);
+    expect(field()).toHaveAccessibleDescription(/Drafts save automatically/);
     expect(screen.getByText("0 / 10,000 characters")).toBeInTheDocument();
     expect(controls().getByRole("button", { name: "Submit answer" })).toBeDisabled();
     expect(screen.getByText("Enter a response to enable Submit answer.")).toBeInTheDocument();
@@ -99,7 +103,7 @@ describe("JHEP-120 learner essay experience", () => {
     await user.paste(text);
     expect(field()).toHaveValue(text);
     expect(field()).toHaveAttribute("aria-invalid", "true");
-    expect(screen.getByRole("alert")).toHaveTextContent("your text has not been cut off");
+    expect(within(screen.getByRole("region", { name: "Explain concept 1" })).getByRole("alert")).toHaveTextContent("your text has not been cut off");
     expect(controls().getByRole("button", { name: "Submit answer" })).toBeDisabled();
     expect(screen.getByText("Remove 1 character to enable Submit answer.")).toBeInTheDocument();
     fireEvent.change(field(), { target: { value: "😀".repeat(10_000) } });
@@ -134,7 +138,7 @@ describe("JHEP-120 learner essay experience", () => {
     await load();
     await user.type(field(), "Response");
     await user.dblClick(controls().getByRole("button", { name: "Submit answer" }));
-    expect(submitAnswer).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(submitAnswer).toHaveBeenCalledTimes(1));
     expect(field()).toHaveAttribute("readonly");
     expect(field()).toHaveAttribute("aria-busy", "true");
     expect(controls().getByRole("button", { name: "Submitting..." })).toBeDisabled();

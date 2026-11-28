@@ -33,6 +33,7 @@ from app.services.exam_attempt_service import (
     InvalidResponseContentError,
     NoAnswerContentError,
     QuestionAlreadyLockedError,
+    RecoveryRevisionConflictError,
 )
 from app.services.exam_service import ExamAttemptNotFoundError, ExamService
 
@@ -314,3 +315,65 @@ def test_final_submission_serializes_against_a_concurrent_essay_write(essay_engi
             assert result["pending_manual_grading_count"] == 0
         with pytest.raises(AttemptAlreadySubmittedError):
             submit(service, attempt, version_id, "Late write")
+
+
+@pytest.mark.parametrize("mode", ["immediate", "deferred"])
+def test_essay_submission_advances_recovery_revision_once(essay_engine, mode):
+    attempt_id, _, version_id, _ = seed_attempt(essay_engine, mode)
+    value = "  Exact paragraph 😀.\n\n  Keep indentation.  "
+    with Session(essay_engine) as session:
+        attempt = session.get(ExamAttempt, attempt_id)
+        service = ExamAttemptService(session)
+        draft = service.save_response(
+            attempt,
+            version_id,
+            selected_option_ids=None,
+            text_response=value,
+            expected_revision=0,
+        )
+        assert draft.text_response == value
+        assert service.last_saved_revision == 1
+        feedback = service.submit_question(
+            attempt,
+            version_id,
+            selected_option_ids=None,
+            text_response=value,
+            expected_revision=1,
+        )
+        assert service.last_saved_revision == 2
+        assert feedback["feedback_released"] is False
+        assert feedback["is_correct"] is None
+        assert feedback["explanation"] is None
+        # An old cursor may not adopt another writer's newer revision.
+        with pytest.raises(RecoveryRevisionConflictError):
+            service.submit_question(
+                attempt,
+                version_id,
+                selected_option_ids=None,
+                text_response=value,
+                expected_revision=1,
+            )
+        assert (
+            service.submit_question(
+                attempt,
+                version_id,
+                selected_option_ids=None,
+                text_response=value,
+                expected_revision=2,
+            )
+            == feedback
+        )
+        assert service.last_saved_revision == 2
+        with pytest.raises(QuestionAlreadyLockedError):
+            service.save_response(
+                attempt,
+                version_id,
+                selected_option_ids=None,
+                text_response="Overwrite",
+                expected_revision=2,
+            )
+        assert service.response_blocks(attempt)[version_id]["text_response"] == value
+        assert attempt.recovery_revision == 2
+        service.final_submit(attempt, expected_revision=2)
+        assert service.last_saved_revision == 3
+        assert service.results_payload(attempt)["pending_manual_grading_count"] == 1

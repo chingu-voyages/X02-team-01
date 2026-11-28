@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { expect, test, type Page, type Route } from "@playwright/test";
-import type { QuestionFeedback } from "../src/types/exam-api.types";
+import type { ExamAttempt, ExamQuestion, QuestionFeedback } from "../src/types/exam-api.types";
 import {
   answerControls,
   createAttempt,
@@ -18,6 +18,34 @@ import {
 
 const hydrationPattern = /hydration|hydrating|server.rendered HTML|Minified React error #(?:418|423|425)\b/i;
 const runtimeErrors = new WeakMap<Page, string[]>();
+
+function responseFor(attempt: ExamAttempt, question: ExamQuestion) {
+  return attempt.questions.find((item) => item.id === question.id)?.response ?? null;
+}
+
+function saveError(page: Page) {
+  return page.getByRole("alert").filter({ hasText: "Changes not saved" });
+}
+
+async function expectSavedDraft(page: Page, readAttempt: () => Promise<ExamAttempt>, question: ExamQuestion, text: string) {
+  await expect(page.getByText("Progress saved", { exact: true })).toBeVisible();
+  await expect.poll(async () => responseFor(await readAttempt(), question)).toMatchObject({
+    text_response: text, is_submitted: false,
+  });
+}
+
+async function expectSavedPosition(page: Page, readAttempt: () => Promise<ExamAttempt>, question: ExamQuestion) {
+  await expect.poll(async () => (await readAttempt()).current_position).toBe(question.position);
+  // On the first question there may have been no position write at all.
+  await expect(page.getByText("Saving progress…", { exact: true })).toHaveCount(0);
+  await expect(saveError(page)).toHaveCount(0);
+}
+
+async function openReview(page: Page, attemptId: string) {
+  await page.goto(`/exams/${attemptId}/review`);
+  await expect(page.getByRole("heading", { name: "Review answers", exact: true })).toBeVisible();
+  return page.getByRole("list", { name: "Completed exam questions", exact: true });
+}
 
 // Scope validation/save errors to the named question region, and Finish
 // errors to the answer-controls wrapper. Next.js has a separate role="alert"
@@ -99,6 +127,14 @@ for (const mode of ["immediate", "deferred"] as const) {
       await expect(renderedResponse).toHaveCSS("overflow-wrap", "anywhere");
     }
     await expectNoHorizontalOverflow(page);
+    const review = await openReview(page, attempt.attempt_id);
+    for (const essay of essays) {
+      const row = review.getByRole("listitem").filter({ has: page.getByRole("heading", { name: `Question ${essay.position}`, exact: true }) });
+      await expect(row.getByText("Pending Grading", { exact: true })).toBeVisible();
+    }
+    await expectNoHorizontalOverflow(page);
+    await page.getByRole("link", { name: "Back to Results", exact: true }).click();
+    await expect(page).toHaveURL(new RegExp(`/exams/${attempt.attempt_id}/results$`));
     await testInfo.attach("pending-results", { body: await page.screenshot({ fullPage: true }), contentType: "image/png" });
 
     const queue = await page.request.get(queuePath, { headers: reviewerHeaders });
@@ -117,6 +153,9 @@ for (const mode of ["immediate", "deferred"] as const) {
     await page.reload();
     await expect(page.getByText("Feedback: Clear explanation. Add more detail about recovery.", { exact: true })).toBeVisible();
     await expectNoHorizontalOverflow(page);
+    const updatedReview = await openReview(page, attempt.attempt_id);
+    const gradedRow = updatedReview.getByRole("listitem").filter({ has: page.getByRole("heading", { name: `Question ${finishOn.position}`, exact: true }) });
+    await expect(gradedRow.getByText("Manually graded", { exact: true })).toBeVisible();
   });
 }
 
@@ -126,7 +165,7 @@ test("keyboard entry, draft navigation and flags remain independent", async ({ p
   const index = attempt.questions.findIndex((question) => question.id === essay.id);
   await navigateToQuestion(page, attempt, essay, true);
   await expect(essayField(page)).toHaveAccessibleDescription(/Submitting locks this answer/);
-  await expect(essayField(page)).toHaveAccessibleDescription(/submit before refreshing or leaving/);
+  await expect(essayField(page)).toHaveAccessibleDescription(/Drafts save automatically/);
   await expect(answerControls(page).getByRole("button", { name: "Submit answer", exact: true })).toBeDisabled();
   await essayField(page).fill("First paragraph.");
   await essayField(page).press("Enter");
@@ -134,8 +173,8 @@ test("keyboard entry, draft navigation and flags remain independent", async ({ p
   await essayField(page).pressSequentially("Second paragraph.");
   const draft = "First paragraph.\n\nSecond paragraph.";
   await expect(essayField(page)).toHaveValue(draft);
-  // Enter remains text entry, not implicit submission.
-  expect((await readAttempt()).questions.find((question) => question.id === essay.id)?.response).toBeFalsy();
+  // Enter remains text entry, not implicit submission. A saved draft is not a locked answer.
+  await expectSavedDraft(page, readAttempt, essay, draft);
   await expect(essayField(page)).toHaveCSS("font-size", "16px");
   await essayField(page).press("Tab");
   await expect(answerControls(page).getByRole("button", { name: index === 0 ? "Next without submitting" : "Previous", exact: true })).toBeFocused();
@@ -166,7 +205,7 @@ test("keyboard entry, draft navigation and flags remain independent", async ({ p
   await expect(page.getByRole("progressbar")).toHaveAttribute("aria-valuetext", "0 of 4 questions submitted");
   const saved = (await readAttempt()).questions.find((question) => question.id === essay.id);
   expect(saved?.flagged_for_review).toBe(true);
-  expect(saved?.response).toBeFalsy();
+  expect(saved?.response).toMatchObject({ is_submitted: false, text_response: draft });
   await expectUsableAnswerControls(page);
   await testInfo.attach("essay-draft", { body: await page.screenshot({ fullPage: true }), contentType: "image/png" });
 });
@@ -189,46 +228,86 @@ test("blank, oversized and Unicode boundary values are validated without truncat
   await expect(page.getByRole("region", { name: essay.question_text, exact: true }).getByRole("alert")).toContainText("your text has not been cut off");
   const rejected = await page.request.post(responsePath(attempt, essay), { headers, data: { text_response: tooLong } });
   expect(rejected.status()).toBe(422);
-  expect((await readAttempt()).questions.find((question) => question.id === essay.id)?.response).toBeFalsy();
+  // The local writer must reject oversized drafts without truncating them.
+  await expect(saveError(page)).toBeVisible();
+  expect(responseFor(await readAttempt(), essay)).toBeNull();
   const boundary = "😀".repeat(10_000);
   await essayField(page).fill(boundary);
   await expect(page.getByText("10,000 / 10,000 characters", { exact: true })).toBeVisible();
   await expect(essayField(page)).toHaveAttribute("aria-invalid", "false");
   await expect(page.getByRole("region", { name: essay.question_text, exact: true }).getByRole("alert")).toHaveCount(0);
   await expect(submit).toBeEnabled();
+  await page.getByRole("button", { name: "Retry saving", exact: true }).click();
+  await expectSavedDraft(page, readAttempt, essay, boundary);
   await submitCurrent(page, attempt, essay);
   expect((await readAttempt()).questions.find((question) => question.id === essay.id)?.response?.text_response).toBe(boundary);
   await expectNoHorizontalOverflow(page);
 });
 
-test("a failed save preserves editable text and another question's draft", async ({ page }) => {
+test("a failed draft save blocks submission and preserves both essays", async ({ page }) => {
   const { attempt, readAttempt } = await startEssayAttempt(page);
   const [essay, other] = attempt.questions.filter((question) => question.question_type === "essay");
   await navigateToQuestion(page, attempt, other);
   await essayField(page).fill("Other question draft");
+  await expectSavedDraft(page, readAttempt, other, "Other question draft");
   await navigateToQuestion(page, attempt, essay);
-  await essayField(page).fill("  First draft\n\nNever discard me.  ");
-  const url = `**${responsePath(attempt, essay)}`;
-  await page.route(url, (route) => route.fulfill({ status: 503, contentType: "application/json", body: JSON.stringify({ detail: "Injected save failure" }) }), { times: 1 });
+  await expectSavedPosition(page, readAttempt, essay);
+  const draftUrl = `**${responsePath(attempt, essay).replace(/\/submit$/, "")}`;
+  const submitUrl = responsePath(attempt, essay);
+  let posts = 0;
+  page.on("request", (request) => {
+    if (request.method() === "POST" && new URL(request.url()).pathname === submitUrl) posts++;
+  });
+  // Hold the PUT failure until the test explicitly allows retries.
+  await page.route(draftUrl, (route) => route.fulfill({ status: 503, contentType: "application/json", body: JSON.stringify({ detail: "Injected draft save failure" }) }));
+  const original = "  First draft\n\nNever discard me.  ";
+  await essayField(page).fill(original);
+  await expect(saveError(page)).toBeVisible();
+  await expect(page.getByText("Pending changes backed up on this device.", { exact: true })).toBeVisible();
   await answerControls(page).getByRole("button", { name: "Submit answer", exact: true }).click();
-  await expect(page.getByRole("region", { name: essay.question_text, exact: true }).getByRole("alert")).toContainText("Your response is still here");
+  await expect(page.getByRole("region", { name: essay.question_text, exact: true }).getByRole("alert")).toContainText("Save your progress before submitting");
   await expect(essayField(page)).not.toHaveAttribute("readonly", "");
-  expect((await readAttempt()).questions.find((question) => question.id === essay.id)?.response).toBeFalsy();
-  await essayField(page).fill("  Edited after failure.\n\nSafe to retry.  ");
+  await expect(essayField(page)).toHaveValue(original);
+  expect(posts).toBe(0);
+  expect(responseFor(await readAttempt(), essay)).toBeNull();
+  const edited = "  Edited after failure.\n\nSafe to retry.  ";
+  await essayField(page).fill(edited);
   await navigateToQuestion(page, attempt, other);
   await expect(essayField(page)).toHaveValue("Other question draft");
   await navigateToQuestion(page, attempt, essay);
-  await expect(essayField(page)).toHaveValue("  Edited after failure.\n\nSafe to retry.  ");
+  await expect(essayField(page)).toHaveValue(edited);
+  await page.unroute(draftUrl);
+  await page.getByRole("button", { name: "Retry saving", exact: true }).click();
+  await expectSavedDraft(page, readAttempt, essay, edited);
   await submitCurrent(page, attempt, essay);
-  expect((await readAttempt()).questions.find((question) => question.id === essay.id)?.response?.text_response).toBe("  Edited after failure.\n\nSafe to retry.  ");
+  expect(responseFor(await readAttempt(), essay)).toMatchObject({ is_submitted: true, text_response: edited });
+  expect(posts).toBe(1);
+});
+
+test("a failed submission keeps the server-saved draft editable", async ({ page }) => {
+  const { attempt, readAttempt } = await startEssayAttempt(page);
+  const essay = attempt.questions.find((question) => question.question_type === "essay")!;
+  await navigateToQuestion(page, attempt, essay);
+  const draft = "  Saved, but not submitted.\n\nRetry safely.  ";
+  await essayField(page).fill(draft);
+  await expectSavedDraft(page, readAttempt, essay, draft);
+  await page.route(`**${responsePath(attempt, essay)}`, (route) => route.fulfill({ status: 503, contentType: "application/json", body: JSON.stringify({ detail: "Injected submission failure" }) }), { times: 1 });
+  await answerControls(page).getByRole("button", { name: "Submit answer", exact: true }).click();
+  await expect(page.getByRole("region", { name: essay.question_text, exact: true }).getByRole("alert")).toContainText("Your response is still here");
+  await expect(essayField(page)).not.toHaveAttribute("readonly", "");
+  await expect(essayField(page)).toHaveValue(draft);
+  expect(responseFor(await readAttempt(), essay)).toMatchObject({ is_submitted: false, text_response: draft });
+  await submitCurrent(page, attempt, essay);
+  expect(responseFor(await readAttempt(), essay)).toMatchObject({ is_submitted: true, text_response: draft });
 });
 
 test("lost success confirmation can be retried without rewriting the saved essay", async ({ page }) => {
-  const { attempt, readAttempt } = await startEssayAttempt(page);
+  const { attempt, readAttempt, headers } = await startEssayAttempt(page);
   const essay = attempt.questions.find((question) => question.question_type === "essay")!;
   await navigateToQuestion(page, attempt, essay);
   const text = "  Stored even if the success response is lost.\n\nRetry exactly this.  ";
   await essayField(page).fill(text);
+  await expectSavedDraft(page, readAttempt, essay, text);
   let stored: QuestionFeedback | undefined;
   await page.route(`**${responsePath(attempt, essay)}`, async (route) => {
     const response = await route.fetch({ maxRetries: 0 });
@@ -240,9 +319,23 @@ test("lost success confirmation can be retried without rewriting the saved essay
   await expect(page.getByRole("region", { name: essay.question_text, exact: true }).getByRole("alert")).toContainText("Your response is still here");
   await expect(essayField(page)).toHaveValue(text);
   expect((await readAttempt()).questions.find((question) => question.id === essay.id)?.response?.is_submitted).toBe(true);
-  const retried = await submitCurrent(page, attempt, essay);
+  const committed = await readAttempt();
   expect(stored?.question_submitted_at).toBeTruthy();
-  expect(retried.question_submitted_at).toBe(stored?.question_submitted_at);
+  // Retrying with the old revision may yield 409. The UI must confirm the
+  // authoritative locked response without writing it again.
+  await answerControls(page).getByRole("button", { name: "Submit answer", exact: true }).click();
+  await expect(essayField(page)).toHaveAttribute("readonly", "");
+  await expect(page.getByRole("status").filter({ hasText: "Answer submitted. Pending feedback." })).toBeVisible();
+  expect(await readAttempt()).toEqual(committed);
+  // A replay at the current revision is idempotent as well; the GET contract
+  // has answered_at but does not expose question_submitted_at.
+  const replay = await page.request.post(responsePath(attempt, essay), {
+    headers, data: { text_response: text, expected_revision: committed.recovery_revision },
+  });
+  expect(replay.status()).toBe(200);
+  const confirmation = await replay.json() as QuestionFeedback;
+  expect(confirmation.question_submitted_at).toBe(stored?.question_submitted_at);
+  expect(await readAttempt()).toEqual(committed);
   const rows = (await readAttempt()).questions.filter((question) => question.id === essay.id);
   expect(rows).toHaveLength(1);
   expect(rows[0].response?.text_response).toBe(text);
@@ -253,6 +346,7 @@ test("pending submission blocks duplicate clicks, edits and navigation", async (
   const essay = attempt.questions.find((question, index) => question.question_type === "essay" && index < 3)!;
   await navigateToQuestion(page, attempt, essay);
   await essayField(page).fill("One request only");
+  await expectSavedDraft(page, readAttempt, essay, "One request only");
   let release!: () => void;
   const gate = new Promise<void>((resolve) => { release = resolve; });
   let requests = 0;
@@ -268,7 +362,7 @@ test("pending submission blocks duplicate clicks, edits and navigation", async (
     await expect(answerControls(page).getByRole("button", { name: "Previous", exact: true })).toBeDisabled();
     await expect(answerControls(page).getByRole("button", { name: "Next without submitting", exact: true })).toBeDisabled();
     await expect.poll(() => requests).toBe(1);
-    expect((await readAttempt()).questions.find((question) => question.id === essay.id)?.response).toBeFalsy();
+    expect(responseFor(await readAttempt(), essay)).toMatchObject({ is_submitted: false, text_response: "One request only" });
     await expectNoHorizontalOverflow(page);
   } finally {
     release();
@@ -279,35 +373,128 @@ test("pending submission blocks duplicate clicks, edits and navigation", async (
   expect(requests).toBe(1);
 });
 
-test("a real second-tab conflict preserves both the saved response and unsent drafts", async ({ page, context }) => {
+test("a real second-tab conflict preserves the authoritative answer and the local device copy", async ({ page, context }) => {
   const { fixture, attempt, readAttempt } = await startEssayAttempt(page);
   const [essay, other] = attempt.questions.filter((question) => question.question_type === "essay");
   const unsent = "  Local draft that must remain copyable.\n\nKeep this too.  ";
   await navigateToQuestion(page, attempt, other);
   await essayField(page).fill("Draft on another question");
+  await expectSavedDraft(page, readAttempt, other, "Draft on another question");
   await navigateToQuestion(page, attempt, essay);
-  await essayField(page).fill(unsent);
+  await expectSavedPosition(page, readAttempt, essay);
   const second = await context.newPage();
   second.on("pageerror", (error) => runtimeErrors.get(page)?.push(`Second tab: ${error.message}`));
   try {
     await loginLearner(second, fixture);
     await second.goto(`/exams/${attempt.attempt_id}`);
-    await expectCurrentQuestion(second, attempt.questions[0]);
-    await navigateToQuestion(second, attempt, essay);
+    await expectCurrentQuestion(second, essay);
     await essayField(second).fill("Saved from the other tab");
+    await expectSavedDraft(second, readAttempt, essay, "Saved from the other tab");
     await submitCurrent(second, attempt, essay);
-    await answerControls(page).getByRole("button", { name: "Submit answer", exact: true }).click();
+    const authoritative = await readAttempt();
+    await second.close();
+    // The first tab still holds the older revision. A stale PUT must not
+    // overwrite a locked answer, and its exact text must remain reviewable.
+    await essayField(page).fill(unsent);
+    await expect(saveError(page)).toBeVisible();
+    await expect(page.getByText("Pending changes backed up on this device.", { exact: true })).toBeVisible();
+    await expect(essayField(page)).toHaveValue(unsent);
+    await expect(page.getByRole("button", { name: "Retry saving", exact: true })).toHaveCount(0);
+    expect(await readAttempt()).toEqual(authoritative);
+    await page.getByRole("button", { name: "Review device copy", exact: true }).click();
+    await expect(page.getByRole("heading", { name: "Recover unsaved progress", exact: true })).toBeFocused();
+    await expect(page.getByText("Saved progress has changed", { exact: true })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Restore this copy", exact: true })).toHaveCount(0);
+    const local = page.getByText(unsent, { exact: true });
+    await expect(local).toBeVisible();
+    expect(await local.textContent()).toBe(unsent);
+    await expect(page.getByText("Saved from the other tab", { exact: true })).toBeVisible();
+    await expectNoHorizontalOverflow(page);
+    await page.getByRole("button", { name: "Continue with saved progress", exact: true }).click();
     await expect(essayField(page)).toHaveValue("Saved from the other tab");
     await expect(essayField(page)).toHaveAttribute("readonly", "");
-    await page.getByText("Your unsent draft (not submitted)", { exact: true }).click();
-    await expect(page.locator("details pre")).toHaveText(unsent);
-    expect(await page.locator("details pre").textContent()).toBe(unsent);
-    await expectNoHorizontalOverflow(page);
+    expect(await readAttempt()).toEqual(authoritative);
     await navigateToQuestion(page, attempt, other);
     await expect(essayField(page)).toHaveValue("Draft on another question");
-    expect((await readAttempt()).questions.find((question) => question.id === essay.id)?.response?.text_response).toBe("Saved from the other tab");
+    expect(responseFor(await readAttempt(), essay)).toEqual(responseFor(authoritative, essay));
   } finally {
-    await second.close();
+    if (!second.isClosed()) await second.close();
+  }
+});
+
+test("autosaved essay survives refresh and Save and leave without being submitted", async ({ page }) => {
+  const { attempt, readAttempt } = await startEssayAttempt(page);
+  const essay = attempt.questions.find((question) => question.question_type === "essay")!;
+  await navigateToQuestion(page, attempt, essay);
+  const draft = "  First paragraph — café 😀.\n\n  Second paragraph.  ";
+  await essayField(page).fill(draft);
+  await expectSavedDraft(page, readAttempt, essay, draft);
+  await expectSavedPosition(page, readAttempt, essay);
+  await page.reload();
+  await expectCurrentQuestion(page, essay);
+  await expect(essayField(page)).toHaveValue(draft);
+  await expect(essayField(page)).not.toHaveAttribute("readonly", "");
+  const revised = draft + "\nAnother line.  ";
+  await essayField(page).fill(revised);
+  await page.getByRole("button", { name: "Save and leave", exact: true }).click();
+  await expect(page).toHaveURL(/\/categories\/?$/);
+  const saved = await readAttempt();
+  expect(saved.status).toBe("in_progress");
+  expect(saved.current_position).toBe(essay.position);
+  expect(responseFor(saved, essay)).toMatchObject({ text_response: revised, is_submitted: false });
+  const card = page.getByRole("region", { name: "Continue learning" });
+  await card.getByRole("button", { name: /^Continue exam/ }).click();
+  await expect(page).toHaveURL(new RegExp(`/exams/${attempt.attempt_id}/?$`));
+  await expectCurrentQuestion(page, essay);
+  await expect(essayField(page)).toHaveValue(revised);
+  await expect(page.getByRole("progressbar")).toHaveAttribute("aria-valuetext", "0 of 4 questions submitted");
+  await expectUsableAnswerControls(page);
+});
+
+test("unsaved essay device copy survives tab closure and explicit restore", async ({ page, context }) => {
+  const { fixture, attempt, readAttempt } = await startEssayAttempt(page);
+  const essay = attempt.questions.find((question) => question.question_type === "essay")!;
+  await navigateToQuestion(page, attempt, essay);
+  await expectSavedPosition(page, readAttempt, essay);
+  // Block all draft saves for this essay on this page only, then actually close it.
+  await page.route(`**${responsePath(attempt, essay).replace(/\/submit$/, "")}`, (route) => route.fulfill({ status: 503, contentType: "application/json", body: JSON.stringify({ detail: "Injected device recovery failure" }) }));
+  const draft = "  Unsaved text — 日本語 😀.\n\n  Keep spacing.  ";
+  await essayField(page).fill(draft);
+  await expect(saveError(page)).toBeVisible();
+  await expect(page.getByText("Pending changes backed up on this device.", { exact: true })).toBeVisible();
+  const before = await readAttempt();
+  expect(responseFor(before, essay)).toBeNull();
+  await page.close({ runBeforeUnload: false });
+  const returned = await context.newPage();
+  returned.on("pageerror", (error) => runtimeErrors.get(page)?.push(`Restored tab: ${error.message}`));
+  try {
+    const renewedToken = await loginLearner(returned, fixture);
+    await returned.goto(`/exams/${attempt.attempt_id}`);
+    await expect(returned.getByRole("heading", { name: "Recover unsaved progress", exact: true })).toBeFocused();
+    await expect(returned.getByText("Ready to restore", { exact: true })).toBeVisible();
+    const local = returned.getByText(draft, { exact: true });
+    await expect(local).toBeVisible();
+    expect(await local.textContent()).toBe(draft);
+    const readReturnedAttempt = async (): Promise<ExamAttempt> => {
+      const response = await returned.request.get(`/api/v1/exams/${attempt.attempt_id}`, { headers: { Authorization: `Bearer ${renewedToken}` } });
+      expect(response.status()).toBe(200);
+      return await response.json() as ExamAttempt;
+    };
+    expect(await readReturnedAttempt()).toEqual(before);
+    await expectNoHorizontalOverflow(returned);
+    await returned.getByRole("button", { name: "Restore this copy", exact: true }).click();
+    await expectCurrentQuestion(returned, essay);
+    await expect(essayField(returned)).toHaveValue(draft);
+    await expectSavedDraft(returned, readReturnedAttempt, essay, draft);
+    await expect(essayField(returned)).not.toHaveAttribute("readonly", "");
+    await returned.reload();
+    await expectCurrentQuestion(returned, essay);
+    await expect(essayField(returned)).toHaveValue(draft);
+    await expectNoHorizontalOverflow(returned);
+    await submitCurrent(returned, attempt, essay);
+    expect(responseFor(await readReturnedAttempt(), essay)).toMatchObject({ text_response: draft, is_submitted: true });
+  } finally {
+    await returned.close();
   }
 });
 
@@ -319,8 +506,7 @@ test("submitted markup-looking text survives reload as plain, read-only text", a
   await essayField(page).fill(text);
   await submitCurrent(page, attempt, essay);
   await page.reload();
-  await expectCurrentQuestion(page, attempt.questions[0]);
-  await navigateToQuestion(page, attempt, essay);
+  await expectCurrentQuestion(page, essay);
   await expect(essayField(page)).toHaveValue(text);
   await expect(essayField(page)).toHaveAttribute("readonly", "");
   await expect(essayField(page)).toBeEnabled();

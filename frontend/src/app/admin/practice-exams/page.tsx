@@ -281,7 +281,9 @@ export default function AdminPracticeExamsPage() {
   const [reloadKey, setReloadKey] = useState(0);
   const [loadError, setLoadError] = useState("");
   const [exams, setExams] = useState<AdminPracticeExam[]>([]);
-  // A list read started before an acknowledged write must not undo it.
+  // A cached route can revalidate while an administrator creates or edits an
+  // exam. Only the latest list request may replace the list, and a confirmed
+  // record change invalidates all list snapshots requested before it.
   const examListRevisionRef = useRef(0);
   const [certifications, setCertifications] = useState<AdminCertification[]>([]);
   const [categories, setCategories] = useState<AdminCategory[]>([]);
@@ -392,7 +394,7 @@ export default function AdminPracticeExamsPage() {
   useEffect(() => {
     if (!ready || !token || role !== "administrator") return;
     let cancelled = false;
-    const revisionAtStart = examListRevisionRef.current;
+    const revision = ++examListRevisionRef.current;
 
     Promise.all([
       getAdminPracticeExams(token),
@@ -400,7 +402,7 @@ export default function AdminPracticeExamsPage() {
       getAdminCategories(token),
     ])
       .then(([allExams, allCertifications, allCategories]) => {
-        if (cancelled || revisionAtStart !== examListRevisionRef.current) return;
+        if (cancelled || revision !== examListRevisionRef.current) return;
         setExams(allExams);
         setCertifications(allCertifications);
         setCategories(allCategories);
@@ -414,7 +416,7 @@ export default function AdminPracticeExamsPage() {
         setLoadState("ready");
       })
       .catch((error: unknown) => {
-        if (cancelled || revisionAtStart !== examListRevisionRef.current) return;
+        if (cancelled || revision !== examListRevisionRef.current) return;
         if (error instanceof ApiError && error.status === 401) {
           handleError(error);
           return;
@@ -509,6 +511,7 @@ export default function AdminPracticeExamsPage() {
   }
 
   function upsertExam(exam: AdminPracticeExam) {
+    // Invalidate a list response that predates this acknowledged record.
     examListRevisionRef.current += 1;
     setExams((existing) => {
       const found = existing.some((item) => item.id === exam.id);
@@ -520,15 +523,14 @@ export default function AdminPracticeExamsPage() {
 
   async function refreshList() {
     if (!token || controlsLocked) return;
-    const revisionAtStart = examListRevisionRef.current;
+    const revision = ++examListRevisionRef.current;
     setRefreshing(true);
     setSuccessMessage(null);
     setActionError(null);
     setDeletionNotice("");
     try {
       const results = await getAdminPracticeExams(token);
-      if (revisionAtStart !== examListRevisionRef.current) return;
-      examListRevisionRef.current += 1;
+      if (revision !== examListRevisionRef.current) return;
       setExams(results);
       setSelectedId((current) =>
         current && results.some((exam) => exam.id === current)
@@ -538,7 +540,7 @@ export default function AdminPracticeExamsPage() {
       setLoadError("");
       setLoadState("ready");
     } catch (error: unknown) {
-      if (revisionAtStart !== examListRevisionRef.current) return;
+      if (revision !== examListRevisionRef.current) return;
       if (error instanceof ApiError && error.status === 401) {
         handleError(error);
         return;
@@ -746,8 +748,9 @@ export default function AdminPracticeExamsPage() {
     setDeletionNotice("");
     try {
       await deleteAdminPracticeExam(token, target.id);
-      // Remove only the exact exam acknowledged by the server. Preserve filters.
+      // A list request started before deletion must not resurrect this exam.
       examListRevisionRef.current += 1;
+      // Remove only the exact exam acknowledged by the server. Preserve filters.
       setExams((current) => current.filter((exam) => exam.id !== target.id));
       setSelectedId((current) => current === target.id ? null : current);
       setMobilePanel("list");

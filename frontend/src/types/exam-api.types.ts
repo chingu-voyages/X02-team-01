@@ -178,8 +178,9 @@ export type ExamQuestionWithResponse = ExamQuestion & {
 };
 
 export type ExamAttempt = {
-  attempt_id: string;
-  certification_id: string;
+  recovery_revision?: number;
+  attempt_id: string; // UUID
+  certification_id: string; // UUID
   status: "in_progress" | "submitted";
   question_count: number;
   current_position: number;
@@ -187,9 +188,10 @@ export type ExamAttempt = {
 };
 
 export type QuestionFeedback = {
+  recovery_revision?: number;
   // Optional for compatibility with existing fixtures; the current API sends it.
   attempt_id?: string;
-  question_version_id: string;
+  question_version_id: string; // UUID
   is_submitted: true;
   question_submitted_at?: string | null;
   feedback_released: boolean;
@@ -199,6 +201,7 @@ export type QuestionFeedback = {
 };
 
 export type AnswerSubmission = {
+  expected_revision?: number;
   selected_option_ids?: string[] | null;
   text_response?: string | null;
 };

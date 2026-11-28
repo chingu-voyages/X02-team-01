@@ -81,7 +81,7 @@ export default function EssayResponseField({
           ? feedbackState === "results"
             ? "Your submitted response is read-only. You can still select and copy it. View results for the current grading status."
             : "Your submitted response is read-only. You can still select and copy it. Finish the exam to send essays for review."
-          : "You can edit your response until you select Submit answer. Submitting locks this answer. Drafts stay here while you navigate this open exam; submit before refreshing or leaving."}
+          : "You can edit your response until you select Submit answer. Submitting locks this answer. Drafts save automatically. Check Progress saved or use Save and leave before closing the page."}
       </p>
 
       <textarea

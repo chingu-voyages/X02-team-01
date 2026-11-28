@@ -1,19 +1,18 @@
 # JHEP-120 — Essay response acceptance and evidence
 
 Status: **execution / acceptance pending**. This is a test plan, not a signed-off report.
-Source baseline: `feat/JHEP-120-essay-responses` at `90a8c2007e6684d0da0c1b879d11ade6f1bad0e0`.
+Original source baseline: `feat/JHEP-120-essay-responses` at `90a8c2007e6684d0da0c1b879d11ade6f1bad0e0`. Updated for integration with JHEP-89 recovery, JHEP-121 rubrics, JHEP-37 completed review and the development deployment migration hotfix. Record the actual tested commit with the evidence.
 
 ## Scope and product decisions
 
 The learner enters a plain-text, multiline essay, keeps drafts while navigating the
-same open attempt, submits an immutable answer, and finishes the exam. Essays remain
+same open attempt and across refresh/leave, submits an immutable answer, and finishes the exam. JHEP-89 adds revision-aware server autosave and explicit review of unacknowledged device copies. Essays remain
 pending until the existing manual-grading workflow returns a real grade. AI grading,
 new rubric authoring, essay import, and a new authoring screen are not implemented here.
 
 The 10,000-code-point cap is still provisional; record product-owner approval of the
 maximum and permanent submission lock. Link the approved Figma frame and product-owner
-acceptance before marking the ticket Done. Refresh/browser-close draft recovery is
-outside this ticket; successful submitted responses must survive reload.
+acceptance before marking the ticket Done. Refresh, Save and leave, tab-closure recovery and stale-tab conflict handling are now tested at the combined JHEP-120/JHEP-89 boundary. Successful submitted responses must also survive reload.
 
 ## Automated execution
 
@@ -21,7 +20,7 @@ The dedicated config has no shared demo-account global setup. Every browser test
 fresh local-only learner/reviewer identities, a new published catalog and four questions
 (two essays, one short answer and one multiple-choice question). Question order is real,
 not hard-coded. Tests use the real login screen and published-exam creation API; the
-catalog-selection interface itself is not exercised by this suite.
+initial catalog-selection interface itself is not exercised by this suite. Continuing an unfinished attempt through the catalog is exercised.
 
 The seeder only inserts new rows. It does not delete fixtures, reset accounts, change
 credentials on existing accounts, or disable MFA. Its own generated contributor has
@@ -35,18 +34,21 @@ port has been forwarded to production; the operator must confirm the target is d
 
 | Scenario | Acceptance criteria / evidence |
 | --- | --- |
-| Mixed journey, immediate and deferred (two cases) | Real answer persistence; essays stay neutral in either mode; no essay review queue item before Finish; one visible Finish control after out-of-order submissions; pending results; real manual grade subsequently appears. |
+| Mixed journey, immediate and deferred (two cases) | Real answer persistence; essays stay neutral in either mode; no essay review queue item before Finish; one visible Finish control after out-of-order submissions; pending results and completed-review statuses; real manual grade subsequently appears. |
 | Keyboard/draft navigation | Enter creates paragraphs; Tab leaves textarea; Previous, Next without submitting, numbered navigation and flags retain drafts; navigation never silently submits; mobile Escape closes disclosure and restores focus. |
 | Length and Unicode | Blank and 10,001-code-point responses cannot submit; oversized text remains intact; backend rejects bypass attempts; 10,000 emoji are accepted without truncation. |
-| Failed save | One injected HTTP 503 before persistence; editable original and other-question drafts survive; edited retry reaches the real backend. |
-| Lost confirmation | A real server save succeeds, then its browser response is aborted; identical retry returns the original submission timestamp and stored response. DB uniqueness/concurrency are additionally covered by checkpoint 2's PostgreSQL suite. |
+| Failed draft save | Inject HTTP 503 on draft PUT; no submission POST while draft save is failing; local copy and other essay remain; retry persists exact edited text. |
+| Failed submission | HTTP 503 on submission POST after confirmed autosave; editable server draft survives; retry locks it. |
+| Lost confirmation | A real server save succeeds, then its browser response is aborted; stale-revision retry reconciles the authoritative locked response without another write; replay at the current revision returns the original submission timestamp. DB uniqueness/concurrency are additionally covered by checkpoint 2's PostgreSQL suite. |
 | In-flight guard | An explicitly gated request, not a fixed sleep, proves duplicate clicks, edits and navigation are blocked; one POST reaches the backend; focus advances only after confirmation. |
-| Two-tab conflict | Two real signed-in tabs race on one question; the server response remains immutable; the conflicting local text remains selectable/copyable; another question's draft survives reconciliation. |
+| Two-tab conflict | A tab submits, the other tries to autosave at an older revision; the stale copy cannot restore automatically; exact text is visible in the recovery review; newer locked answer and another saved draft are preserved. |
+| Refresh and Save and leave | Exact multiline Unicode draft, unchanged submitted count, saved position and same attempt after resuming through Continue learning. |
+| Tab closure and explicit restoration | Inject PUT failure, close the actual tab, sign in in a new tab in the same browser context, review and restore the exact local copy, confirm server save and submit. This is not a full browser-process restart test. |
 | Reload/plain text | Submitted paragraphs and markup-looking content reload exactly and remain read-only; text is not executed as HTML; API overwrite is rejected. |
 | Authorization/isolation | Another learner cannot read/write this attempt; an unassigned version is rejected; a separate attempt using the same question keeps its own answer; learners cannot access grading. |
 | Lost Finish confirmation | Real final submission followed by dropped confirmation; retry reconciles without changing results; reopening the completed attempt cannot edit, re-submit or flag answers. |
 
-This is **11 browser cases per project**. The seven projects produce **77 planned runs**:
+This is **14 browser cases per project**. The seven projects produce **98 planned runs**:
 `chromium-desktop`, `chromium-phone`, `chromium-tablet`, `chromium-320`,
 `firefox-desktop`, `webkit-desktop`, and `webkit-phone`.
 
@@ -81,8 +83,9 @@ ruff format --check . &&
 RUN_DB_INTEGRATION=1 pytest -q tests/test_seed_essay_e2e.py
 ```
 
-After integration with JHEP-121, expect `a120121b4c5d` (or a verified later
-single head), joining `e120a6b4c9d2` and `f7a2b9c4d6e8`. Both original revisions
+After the combined integration, expect `a12089d0e111` (or a verified later single
+head), joining the essay/rubric/recovery history and `a089121d0e01`, the
+development deployment hotfix. All previously applied revision identifiers
 remain unchanged. Back up the database before applying `alembic upgrade head`.
 The merge revision is forward-only: rolling back either parent separately could
 remove essay support while the other parent remains applied. Restore a verified
@@ -107,17 +110,26 @@ npx --no-install playwright test --config=playwright.essay.config.ts \
   --project=chromium-desktop --project=chromium-phone
 ```
 
-The desktop/phone pass contains 22 planned runs. Then run the complete matrix:
+The desktop/phone pass contains 28 planned runs. Then run the complete matrix:
 
 ```bash
-npx --no-install playwright install firefox webkit
-npx --no-install playwright test --config=playwright.essay.config.ts
+npx --no-install playwright install firefox
+npx --no-install playwright test --config=playwright.essay.config.ts \
+  --project=chromium-desktop --project=chromium-phone --project=chromium-tablet \
+  --project=chromium-320 --project=firefox-desktop
+# On a supported WebKit host with the required libraries:
+npx --no-install playwright install webkit
+npx --no-install playwright test --config=playwright.essay.config.ts \
+  --project=webkit-desktop --project=webkit-phone
 npx --no-install playwright show-report playwright-report/essay
 ```
 
 Do not silently drop a browser project if its system dependencies are unavailable.
 Record the environment failure; WebKit desktop/mobile emulation is not real iOS Safari
 certification. On Bazzite, do not run copied Ubuntu package-manager commands blindly.
+Use the matching official Playwright Docker browser server if native WebKit
+dependencies are unavailable. Archive the first report before another invocation
+of the same config replaces it; record actual per-project counts and commands.
 
 Before committing, run the existing regression suites as well:
 
