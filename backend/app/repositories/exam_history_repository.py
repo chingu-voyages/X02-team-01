@@ -52,9 +52,9 @@ def list_completed_exams(session: Session, learner_id: UUID) -> list[ExamHistory
             func.coalesce(
                 ExamAttempt.certification_name_snapshot, Certification.name
             ).label("certification_name"),
-            func.coalesce(
-                ExamAttempt.exam_name_snapshot, PracticeExam.name
-            ).label("exam_name"),
+            func.coalesce(ExamAttempt.exam_name_snapshot, PracticeExam.name).label(
+                "exam_name"
+            ),
             ExamAttempt.submitted_at,
             ExamResult.id.label("result_id"),
             ExamResult.points_possible,

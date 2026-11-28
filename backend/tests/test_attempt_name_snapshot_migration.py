@@ -5,11 +5,11 @@ from importlib.util import module_from_spec, spec_from_file_location
 from uuid import uuid4
 
 import pytest
+from alembic.migration import MigrationContext
+from alembic.operations import Operations
 from sqlalchemy import text
 from test_deployment_migration_graph import migration_graph as migration_graph
 
-from alembic.migration import MigrationContext
-from alembic.operations import Operations
 from app.db.session import engine
 
 REVISION = "b199a12089d0"
