@@ -2,7 +2,7 @@
 
 from uuid import UUID
 
-from sqlalchemy import and_
+from sqlalchemy import and_, func
 from sqlmodel import Session, select
 
 from app.models import (
@@ -49,8 +49,12 @@ def list_completed_exams(session: Session, learner_id: UUID) -> list[ExamHistory
         select(
             ExamAttempt.id,
             ExamAttempt.practice_exam_id,
-            Certification.name.label("certification_name"),
-            PracticeExam.name.label("exam_name"),
+            func.coalesce(
+                ExamAttempt.certification_name_snapshot, Certification.name
+            ).label("certification_name"),
+            func.coalesce(
+                ExamAttempt.exam_name_snapshot, PracticeExam.name
+            ).label("exam_name"),
             ExamAttempt.submitted_at,
             ExamResult.id.label("result_id"),
             ExamResult.points_possible,

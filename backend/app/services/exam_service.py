@@ -17,6 +17,7 @@ from app.models import (
     Certification,
     ExamAttempt,
     ExamAttemptQuestion,
+    PracticeExam,
     Question,
     QuestionImage,
     QuestionVersion,
@@ -271,10 +272,19 @@ class ExamService:
                     "Question selection contains duplicates or an invalid size"
                 )
 
+            # PublishedExamService already holds a shared lock on this
+            # configuration until the attempt is committed.
+            practice_exam = (
+                self._session.get(PracticeExam, practice_exam_id)
+                if practice_exam_id is not None
+                else None
+            )
             attempt = ExamAttempt(
                 user_id=learner_id,
                 certification_id=(certification_id),
                 practice_exam_id=practice_exam_id,
+                exam_name_snapshot=practice_exam.name if practice_exam else None,
+                certification_name_snapshot=certification.name,
                 question_count=question_count,
                 passing_threshold_pct=(threshold_pct),
                 feedback_mode=feedback_mode,

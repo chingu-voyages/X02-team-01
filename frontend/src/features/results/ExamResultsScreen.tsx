@@ -124,6 +124,7 @@ export default function ExamResultsScreen({
   return (
     <div className="space-y-6">
       <ResultCard
+        categoryTitle={results.exam_name?.trim() || results.certification_name?.trim()}
         reviewHref={reviewHref}
         scorePercent={results.score_percent}
         correctCount={results.correct_count}
