@@ -10,7 +10,7 @@ custom date filters) and the legacy-NULL-exam row.
 import json
 from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 import sqlalchemy as sa
@@ -24,6 +24,7 @@ from app.core.security import hash_password
 from app.db.session import get_session
 from app.main import app
 from app.models import (
+    AnswerOption,
     Category,
     Certification,
     ExamAttempt,
@@ -119,6 +120,7 @@ class DashboardHarness:
                 ExamResult.__table__,
                 Question.__table__,
                 QuestionVersion.__table__,
+                AnswerOption.__table__,
             ],
         )
         self.session = Session(self.engine)
@@ -487,3 +489,289 @@ def test_latest_version_determines_review_state(
 
     data = harness.overview()
     assert data["pending_question_reviews"] == 0
+
+
+class QuestionRateHarness(DashboardHarness):
+    """Adds an MCQ question bank for the JHEP-117 rate tests."""
+
+    def __init__(self) -> None:
+        super().__init__()
+
+        from app.models import AnswerOption
+
+        self.mcq_versions: list[QuestionVersion] = []
+
+        for _index, (text, correct_positions) in enumerate(
+            (
+                ("What is a process?", (1,)),
+                ("Pick both memory kinds.", (1, 2)),
+                ("Tricky phrasing question.", (1,)),
+            ),
+            start=1,
+        ):
+            question = Question(
+                certification_id=self.certification.id,
+                category_id=self.category.id,
+                difficulty="easy",
+                created_by_id=self.admin.id,
+            )
+            self.session.add(question)
+            self.session.commit()
+            self.session.refresh(question)
+
+            version = QuestionVersion(
+                question_id=question.id,
+                version_number=1,
+                question_text=text,
+                question_type="multiple_choice",
+                allows_multiple_answers=len(correct_positions) > 1,
+                review_status="approved",
+                publication_status="active",
+                is_flagged=False,
+                submitted_by_id=self.admin.id,
+                reviewed_by_id=self.admin.id,
+                reviewed_at=datetime.now(UTC),
+            )
+            self.session.add(version)
+            self.session.commit()
+            self.session.refresh(version)
+
+            for position, option_text in enumerate(
+                ("Option A", "Option B", "Option C"), start=1
+            ):
+                self.session.add(
+                    AnswerOption(
+                        question_version_id=version.id,
+                        position=position,
+                        option_text=option_text,
+                        is_correct=position in correct_positions,
+                    )
+                )
+            self.session.commit()
+            self.mcq_versions.append(version)
+
+    def attempt_with_grades(
+        self,
+        *,
+        user_id,
+        submitted_at,
+        outcomes: dict[int, str],
+        practice_exam_id=None,
+        question_version_ids: dict[int, UUID] | None = None,
+    ) -> ExamAttempt:
+        """A completed attempt with one grade row per pinned MCQ."""
+        from app.models import ExamAttemptQuestion
+
+        attempt = ExamAttempt(
+            user_id=user_id,
+            certification_id=self.certification.id,
+            practice_exam_id=practice_exam_id,
+            status="submitted",
+            question_count=len(outcomes),
+            passing_threshold_pct=70,
+            submitted_at=submitted_at,
+        )
+        self.session.add(attempt)
+        self.session.commit()
+        self.session.refresh(attempt)
+
+        for position, outcome in outcomes.items():
+            version = (
+                self.mcq_versions[position - 1]
+                if question_version_ids is None
+                else self.session.get(QuestionVersion, question_version_ids[position])
+            )
+            self.session.add(
+                ExamAttemptQuestion(
+                    attempt_id=attempt.id,
+                    question_id=version.question_id,
+                    question_version_id=version.id,
+                    position=position,
+                )
+            )
+            points = 1 if outcome == "correct" else 0
+            self.session.add(
+                ExamQuestionGrade(
+                    attempt_id=attempt.id,
+                    question_id=version.question_id,
+                    question_version_id=version.id,
+                    outcome=outcome,
+                    points_earned=points,
+                )
+            )
+        self.session.commit()
+        return attempt
+
+    def rates(self, params: str = "") -> dict:
+        response = self.client.get(
+            f"/api/v1/admin/dashboard/question-rates{params}",
+            headers=self.admin_headers,
+        )
+        assert response.status_code == 200, response.text
+        return response.json()
+
+
+@pytest.fixture
+def rate_harness():
+    dashboard = QuestionRateHarness()
+    try:
+        yield dashboard
+    finally:
+        dashboard.close()
+
+
+def test_question_rates_count_completed_attempts_only(
+    rate_harness: QuestionRateHarness,
+) -> None:
+    now = datetime.now(UTC)
+
+    # Attempt 1: correct + incorrect; attempt 2 (retake, same learner):
+    # correct + unanswered. Retakes count separately (AC1).
+    rate_harness.attempt_with_grades(
+        user_id=rate_harness.learner.id,
+        submitted_at=now - timedelta(days=1),
+        practice_exam_id=rate_harness.practice_exam.id,
+        outcomes={1: "correct", 2: "incorrect"},
+    )
+    rate_harness.attempt_with_grades(
+        user_id=rate_harness.learner.id,
+        submitted_at=now - timedelta(hours=2),
+        practice_exam_id=rate_harness.practice_exam.id,
+        outcomes={1: "correct", 2: "unanswered"},
+    )
+    # An in-progress attempt's grades must never appear (AC1).
+    third = rate_harness.attempt_with_grades(
+        user_id=rate_harness.learner.id,
+        submitted_at=None,
+        outcomes={1: "correct", 2: "incorrect"},
+    )
+    # Force that last attempt to stay incomplete.
+    third.status = "in_progress"
+    third.submitted_at = None
+    rate_harness.session.add(third)
+    rate_harness.session.commit()
+
+    data = rate_harness.rates("?period=30")
+    rows = {
+        (row["question_id"], row["question_version_id"]): row for row in data["items"]
+    }
+
+    assert data["count"] == 2
+    v1 = rate_harness.mcq_versions[0]
+    v2 = rate_harness.mcq_versions[1]
+
+    row1 = rows[(str(v1.question_id), str(v1.id))]
+    assert row1["responses"] == 2
+    assert row1["correct"] == 2
+    assert row1["incorrect_or_unanswered"] == 0
+    assert row1["correct_rate"] == 100.0
+
+    row2 = rows[(str(v2.question_id), str(v2.id))]
+    assert row2["responses"] == 2
+    assert row2["correct"] == 0
+    assert row2["incorrect_or_unanswered"] == 2
+    assert row2["correct_rate"] == 0.0
+
+    # AC3: correct + incorrect/unanswered == responses.
+    assert all(
+        row["correct"] + row["incorrect_or_unanswered"] == row["responses"]
+        for row in data["items"]
+    )
+
+    # AC5: the pinned version numbers are reported.
+    assert all(row["version_number"] == 1 for row in data["items"])
+
+
+def test_question_rates_na_and_limited_sample(
+    rate_harness: QuestionRateHarness,
+) -> None:
+    now = datetime.now(UTC)
+
+    # Zero eligible responses → the report is empty (N/A case, AC4).
+    assert rate_harness.rates("?period=7")["items"] == []
+
+    # Fewer than 10 responses → limited sample flag (AC4).
+    rate_harness.attempt_with_grades(
+        user_id=rate_harness.learner.id,
+        submitted_at=now - timedelta(days=1),
+        outcomes={1: "incorrect"},
+    )
+
+    data = rate_harness.rates("?period=30")
+    assert data["count"] == 1
+    row = data["items"][0]
+    assert row["responses"] == 1
+    assert row["correct_rate"] == 0.0
+    assert row["limited_sample"] is True
+
+
+def test_question_rates_filters_and_search(
+    rate_harness: QuestionRateHarness,
+) -> None:
+    now = datetime.now(UTC)
+
+    rate_harness.attempt_with_grades(
+        user_id=rate_harness.learner.id,
+        submitted_at=now - timedelta(days=40),
+        practice_exam_id=rate_harness.practice_exam.id,
+        outcomes={1: "correct"},
+    )
+
+    # Outside the 30-day default window.
+    assert rate_harness.rates("?period=30")["count"] == 0
+    assert rate_harness.rates("?period=all")["count"] == 1
+
+    # Exam scope excludes legacy attempts; this attempt has an exam id.
+    scoped = rate_harness.rates(f"?period=all&exam_id={rate_harness.practice_exam.id}")
+    assert scoped["count"] == 1
+
+    # Search narrows by question text (AC6).
+    assert rate_harness.rates("?period=all&q=process")["count"] == 1
+    assert rate_harness.rates("?period=all&q=nonexistent")["count"] == 0
+
+    # Same INVALID_PERIOD contract as JHEP-115.
+    response = rate_harness.client.get(
+        "/api/v1/admin/dashboard/question-rates?period=42",
+        headers=rate_harness.admin_headers,
+    )
+    assert response.status_code == 422
+
+
+def test_question_rates_admin_only_and_aggregate(
+    rate_harness: QuestionRateHarness,
+) -> None:
+    # AC6: admin-only API; no learner names/answers in the summary.
+    assert (
+        rate_harness.client.get("/api/v1/admin/dashboard/question-rates").status_code
+        == 401
+    )
+    assert (
+        rate_harness.client.get(
+            "/api/v1/admin/dashboard/question-rates",
+            headers=rate_harness.learner_headers,
+        ).status_code
+        == 403
+    )
+
+    now = datetime.now(UTC)
+    rate_harness.attempt_with_grades(
+        user_id=rate_harness.learner.id,
+        submitted_at=now - timedelta(days=1),
+        outcomes={1: "correct"},
+    )
+
+    data = rate_harness.rates("?period=30")
+    serialized = str(data)
+    assert rate_harness.learner.email not in serialized
+    assert "text_response" not in serialized
+    assert set(data["items"][0].keys()) == {
+        "question_id",
+        "question_version_id",
+        "version_number",
+        "question_preview",
+        "responses",
+        "correct",
+        "incorrect_or_unanswered",
+        "correct_rate",
+        "limited_sample",
+    }

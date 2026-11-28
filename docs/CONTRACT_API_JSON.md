@@ -2013,3 +2013,60 @@ Invalid periods/dates → `422 {detail:{code:"INVALID_PERIOD"}}` with an
 actionable message (inverted custom range included). The UI marks the two
 snapshot KPIs as current and renders real zeros/empty tables; missing exam
 titles show `Unavailable`, never a fabricated zero (AC8).
+
+---
+
+# 20. Question correct-answer rates (JHEP-117, Reports → Question Performance)
+
+Administrator-only report table (`401` anonymous / `403` other roles):
+
+```
+GET /api/v1/admin/dashboard/question-rates
+    ?period=7|30|90|all|custom
+    &from=YYYY-MM-DD&to=YYYY-MM-DD   # required when period=custom
+    &exam_id=<uuid>                  # optional exam scope
+    &q=<search text>                 # optional question-text search
+```
+
+```json
+{
+  "items": [
+    {
+      "question_id": "<uuid>",
+      "question_version_id": "<uuid>",
+      "version_number": 1,
+      "question_preview": "Which command lists files?",
+      "responses": 2,
+      "correct": 0,
+      "incorrect_or_unanswered": 2,
+      "correct_rate": 0.0,
+      "limited_sample": true
+    }
+  ],
+  "count": 2
+}
+```
+
+**Semantics (AC1–AC5)**
+
+- Grades come from **completed attempts only**, under the same
+  period/exam filters as JHEP-115 (`status='submitted'`, inclusive UTC
+  window on `submitted_at`). Each attempt counts once per question —
+  completed retakes count separately (AC1).
+- `correct` = full-credit rows; `incorrect_or_unanswered` = zero-credit
+  rows including `unanswered`. Multi-select strictness (exact option-set
+  match) is JHEP-35's grader, already reflected in the stored outcomes
+  (AC2). `correct + incorrect_or_unanswered == responses` (AC3).
+- `correct_rate = correct ÷ responses × 100`, two-decimal rounded.
+  `responses == 0` rows are never emitted (N/A case, AC4);
+  `limited_sample` is `true` when `0 < responses < 10` — the UI shows the
+  label and never calls a question easy or hard automatically.
+- Rows are keyed by the **pinned version** — historical versions keep
+  their original results after later edits (AC5). Rows sort lowest rate
+  first (the confusing questions surface at the top); ties break on
+  response count.
+- `ungraded` (written questions) and `ungradable` (missing key) grades
+  are excluded from the multiple-choice rate table by design.
+- The summary carries no learner names or answers — question text
+  preview, version and aggregate counts only (AC6). Same
+  `422 INVALID_PERIOD` contract as JHEP-115.
