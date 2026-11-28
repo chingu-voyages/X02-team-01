@@ -45,9 +45,9 @@ const navSections: NavSection[] = [
     items: [
       {
         label: "Dashboard",
+        href: "/admin",
         icon: LayoutGrid,
         roles: ["contributor", "administrator"],
-        disabled: true,
       },
     ],
   },
@@ -119,9 +119,9 @@ const navSections: NavSection[] = [
       },
       {
         label: "Question Performance",
+        href: "/admin/reports/question-performance",
         icon: LineChart,
         roles: ["contributor", "administrator"],
-        disabled: true,
       },
       {
         label: "Audit Log",

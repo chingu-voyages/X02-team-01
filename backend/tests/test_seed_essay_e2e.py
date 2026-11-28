@@ -79,7 +79,7 @@ def essay_seed_session():
 def test_seed_creates_real_isolated_eligible_catalog(essay_seed_session, mode):
     from sqlmodel import select
 
-    from app.models import ExamAttempt, QuestionVersion, User
+    from app.models import ExamAttempt, QuestionVersion, RubricCriterion, User
     from app.repositories.sqlmodel_repository import SQLModelQuestionRepository
     from app.services.exam_service import ExamService
 
@@ -93,6 +93,17 @@ def test_seed_creates_real_isolated_eligible_catalog(essay_seed_session, mode):
     assert len(session.exec(select(User)).all()) == 8
     assert len(session.exec(select(QuestionVersion)).all()) == 8
     assert session.exec(select(ExamAttempt)).all() == []
+    criteria = session.exec(select(RubricCriterion)).all()
+    assert len(criteria) == 6
+    assert {criterion.question_version_id for criterion in criteria} == {
+        UUID(question["version_id"])
+        for fixture in (first, second)
+        for question in fixture["questions"]
+        if question["question_type"] in {"essay", "short_answer"}
+    }
+    assert all(
+        criterion.points == 2 and criterion.position == 1 for criterion in criteria
+    )
 
     for fixture in (first, second):
         assert fixture["question_count"] == 4

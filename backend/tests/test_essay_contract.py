@@ -21,6 +21,8 @@ def draft():
         "question_type": "essay",
         "question_text": "Explain the advantages and limitations of a cache.",
         "expected_answer": "Discuss latency, consistency, and invalidation.",
+        "rubric": [{"name": "Accuracy", "points": 2}],
+        "max_points": 2,
     }
 
 
@@ -34,6 +36,10 @@ def test_essay_uses_existing_written_answer_configuration(schema):
     assert question.question_type == "essay"
     assert question.options == []
     assert question.allows_multiple_answers is False
+    assert question.rubric is not None
+    assert [(criterion.name, criterion.points) for criterion in question.rubric] == [
+        ("Accuracy", 2)
+    ]
 
 
 @pytest.mark.parametrize(
@@ -44,6 +50,8 @@ def test_essay_uses_existing_written_answer_configuration(schema):
         {"expected_answer": None},
         {"expected_answer": " \n\t"},
         {"question_type": "unknown_type"},
+        {"rubric": None},
+        {"rubric": []},
     ],
 )
 def test_rejects_invalid_essay_configuration(invalid):

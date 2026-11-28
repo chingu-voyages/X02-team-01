@@ -81,9 +81,19 @@ ruff format --check . &&
 RUN_DB_INTEGRATION=1 pytest -q tests/test_seed_essay_e2e.py
 ```
 
-Expected migration includes `e120a6b4c9d2` (or a verified later descendant). No migration
-is added by this checkpoint. The new backend file contains 19 fast guard checks and two
-opt-in DB cases; with `RUN_DB_INTEGRATION=1`, expect all **21** to execute.
+After integration with JHEP-121, expect `a120121b4c5d` (or a verified later
+single head), joining `e120a6b4c9d2` and `f7a2b9c4d6e8`. Both original revisions
+remain unchanged. Back up the database before applying `alembic upgrade head`.
+The merge revision is forward-only: rolling back either parent separately could
+remove essay support while the other parent remains applied. Restore a verified
+pre-upgrade backup if rollback across this boundary is required. Do not use a
+stamp, reset, or downgrade to bypass the migration. Existing essay rows without
+rubric criteria are not silently regraded or assigned new scoring rules.
+
+The seed tests contain 19 fast guard checks and two opt-in DB cases; with
+`RUN_DB_INTEGRATION=1`, expect all **21** to execute. Also run
+`tests/test_essay_rubric_migration_merge.py` to check the merged graph and both
+parent upgrade orders on isolated local PostgreSQL schemas.
 
 ```bash
 cd ../frontend

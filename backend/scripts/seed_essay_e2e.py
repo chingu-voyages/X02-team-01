@@ -47,6 +47,7 @@ def create_fixture_rows(session: Session, mode: str) -> dict:
         PracticeExam,
         Question,
         QuestionVersion,
+        RubricCriterion,
         TextAnswerKey,
         User,
     )
@@ -166,6 +167,14 @@ def create_fixture_rows(session: Session, mode: str) -> dict:
                     question_version_id=version.id,
                     expected_answer="PRIVATE_JHEP120_KEY: retain work and explain the next action.",
                     max_points=2,
+                )
+            )
+            session.add(
+                RubricCriterion(
+                    question_version_id=version.id,
+                    position=1,
+                    name="Correct response",
+                    points=2,
                 )
             )
         questions.append(
