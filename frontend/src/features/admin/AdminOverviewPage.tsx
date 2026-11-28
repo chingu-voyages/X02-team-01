@@ -40,11 +40,12 @@ export default function AdminOverviewPage() {
   const [toDate, setToDate] = useState("");
   const [examFilter, setExamFilter] = useState("");
 
-  // AC8: an incomplete custom range is a filter-form state, not an API
-  // error — the fetch waits until both dates exist so the user never
-  // sees a 422 for simply opening the custom mode.
-  const filtersIncomplete =
-    period === "custom" && !(fromDate && toDate);
+  // AC8: an incomplete or inverted custom range is a filter-form
+  // state, not an API error — the fetch waits for a valid range so the
+  // user gets guidance instead of a 422 error page.
+  const filtersIncomplete = period === "custom" &&
+    (!(fromDate && toDate) ||
+      (fromDate && toDate && toDate < fromDate));
 
   const load = useCallback(
     async (activeToken: string, filters: DashboardFilters) => {
@@ -288,7 +289,9 @@ export default function AdminOverviewPage() {
         </label>
         {filtersIncomplete && (
           <p role="status" className="text-sm text-brand-text/60">
-            Select a start and end date to apply the custom period.
+            {!fromDate || !toDate
+              ? "Select a start and end date to apply the custom period."
+              : "The end date must not be before the start date."}
           </p>
         )}
       </form>
