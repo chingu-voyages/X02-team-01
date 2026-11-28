@@ -288,3 +288,50 @@ describe("AdminOverviewPage custom-date gating (JHEP-115)", () => {
     ]);
   });
 });
+
+describe("AdminOverviewPage inverted-date handling (JHEP-115)", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(useDemoSession).mockReturnValue({
+      token: "admin-token",
+      ready: true,
+      handleError: mockHandleError,
+    } as unknown as ReturnType<typeof useDemoSession>);
+  });
+
+  afterEach(cleanup);
+
+  it("guides instead of erroring when the end date is before the start", async () => {
+    vi.mocked(getDashboardOverview).mockResolvedValue(sampleOverview);
+
+    const user = userEvent.setup();
+    render(<AdminOverviewPage />);
+
+    await screen.findByText("Registered Learners");
+    const callsBefore = vi.mocked(getDashboardOverview).mock.calls.length;
+
+    await user.selectOptions(screen.getByLabelText("Reporting period"), "custom");
+    await screen.findByText(/Select a start and end date/);
+
+    fireEvent.change(screen.getByLabelText("Period start date"), {
+      target: { value: "2026-02-01" },
+    });
+    await waitFor(() => {
+      expect(screen.getByLabelText("Period end date")).toBeTruthy();
+    });
+    fireEvent.change(screen.getByLabelText("Period end date"), {
+      target: { value: "2026-01-15" },
+    });
+
+    // The inverted range never reaches the API — guidance stays on
+    // screen and the previous data is untouched.
+    await waitFor(() => {
+      expect(
+        screen.getByText(/The end date must not be before the start date/),
+      ).toBeTruthy();
+    });
+    expect(vi.mocked(getDashboardOverview).mock.calls.length).toBe(callsBefore);
+    expect(screen.getByText("Registered Learners")).toBeTruthy();
+    expect(mockHandleError).not.toHaveBeenCalled();
+  });
+});
