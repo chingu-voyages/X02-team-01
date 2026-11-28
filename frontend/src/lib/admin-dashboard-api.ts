@@ -48,3 +48,41 @@ export async function getDashboardOverview(
     token,
   );
 }
+
+export interface QuestionAnswerRateRow {
+  question_id: string;
+  question_version_id: string;
+  version_number: number;
+  question_preview: string;
+  responses: number;
+  correct: number;
+  incorrect_or_unanswered: number;
+  correct_rate: number | null;
+  limited_sample: boolean;
+}
+
+export interface QuestionAnswerRateList {
+  items: QuestionAnswerRateRow[];
+  count: number;
+}
+
+export async function getQuestionAnswerRates(
+  token: string,
+  filters: DashboardFilters & { q?: string },
+): Promise<QuestionAnswerRateList> {
+  const params = new URLSearchParams();
+  params.set("period", filters.period);
+
+  if (filters.period === "custom") {
+    if (filters.from) params.set("from", filters.from);
+    if (filters.to) params.set("to", filters.to);
+  }
+
+  if (filters.exam_id) params.set("exam_id", filters.exam_id);
+  if (filters.q) params.set("q", filters.q);
+
+  return apiRequest<QuestionAnswerRateList>(
+    `/admin/dashboard/question-rates?${params.toString()}`,
+    token,
+  );
+}

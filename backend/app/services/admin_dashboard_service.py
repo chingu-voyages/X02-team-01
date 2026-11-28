@@ -18,6 +18,10 @@ Requires Attention panel and the Completed-Attempts-by-Exam table.
   count first; the rows sum to Completed Attempts under the same
   filters. Attempts without an exam id (JHEP-203 legacy rows) group
   under a labelled row.
+- Question correct-answer rates (JHEP-117): per multiple-choice question
+  version, only grades from completed attempts in the same filtered
+  set. Correct + Incorrect/Unanswered = the eligible total; zero total
+  is N/A and fewer than ten eligible responses is a limited sample.
 """
 
 from dataclasses import dataclass
@@ -30,6 +34,7 @@ from sqlmodel import Session, select
 
 from app.core.roles import UserRole
 from app.models.exam_attempt import ExamAttempt
+from app.models.exam_question_grade import ExamQuestionGrade
 from app.models.practice_exam import PracticeExam
 from app.models.question_version import QuestionVersion
 from app.models.user import User
@@ -226,3 +231,108 @@ def dashboard_overview(
             "exam_id": str(exam_id) if exam_id else None,
         },
     )
+
+
+LIMITED_SAMPLE_THRESHOLD = 10
+RATE_ELIGIBLE_OUTCOMES = ("correct", "incorrect", "unanswered")
+
+
+@dataclass(frozen=True)
+class QuestionAnswerRate:
+    question_id: UUID
+    question_version_id: UUID
+    version_number: int
+    question_preview: str
+    responses: int
+    correct: int
+    incorrect_or_unanswered: int
+    correct_rate: float | None
+    limited_sample: bool
+
+
+def question_answer_rates(
+    session: Session,
+    *,
+    period: str = "30",
+    from_date: str | None = None,
+    to_date: str | None = None,
+    exam_id: UUID | None = None,
+    search: str | None = None,
+) -> list[QuestionAnswerRate]:
+    """Per-version multiple-choice correct-answer rates (JHEP-117).
+
+    AC1: grades from completed attempts only (the same filtered set as
+    the JHEP-115 overview); each attempt counts once per question, so
+    retakes count separately.
+    AC2: correct = full-credit rows (the strict multi-select match lives
+    in JHEP-35's grader); incorrect/unanswered = zero-credit rows.
+    AC3: correct + incorrect/unanswered == the eligible total.
+    AC5: the pinned version row is reported, so historical versions stay
+    attached to their original results.
+    """
+    window = _window(period, from_date, to_date)
+    attempts = _completed_attempt_rows(session, window, exam_id)
+    attempt_ids = [attempt.id for attempt in attempts]
+
+    if not attempt_ids:
+        return []
+
+    grades = session.exec(
+        select(ExamQuestionGrade).where(ExamQuestionGrade.attempt_id.in_(attempt_ids))
+    ).all()
+
+    buckets: dict[tuple[UUID, UUID], dict[str, int]] = {}
+    for grade in grades:
+        if grade.outcome not in RATE_ELIGIBLE_OUTCOMES:
+            # Non-multiple-choice rows (short answers, missing keys) are
+            # not correctness data — excluded from the MCQ rate table.
+            continue
+        key = (grade.question_id, grade.question_version_id)
+        bucket = buckets.setdefault(key, {"correct": 0, "other": 0})
+        if grade.outcome == "correct":
+            bucket["correct"] += 1
+        else:
+            bucket["other"] += 1
+
+    if not buckets:
+        return []
+
+    version_ids = {version_id for _, version_id in buckets}
+    versions = {
+        version.id: version
+        for version in session.exec(
+            select(QuestionVersion).where(QuestionVersion.id.in_(version_ids))
+        ).all()
+    }
+
+    normalized_search = search.strip().lower() if search else None
+
+    rates: list[QuestionAnswerRate] = []
+    for (question_id, version_id), bucket in buckets.items():
+        version = versions.get(version_id)
+        if version is None:
+            continue
+
+        preview = version.question_text[:160]
+        if normalized_search and normalized_search not in preview.lower():
+            continue
+
+        total = bucket["correct"] + bucket["other"]
+        rate = round(bucket["correct"] * 100.0 / total, 2) if total > 0 else None
+
+        rates.append(
+            QuestionAnswerRate(
+                question_id=question_id,
+                question_version_id=version_id,
+                version_number=version.version_number,
+                question_preview=preview,
+                responses=total,
+                correct=bucket["correct"],
+                incorrect_or_unanswered=bucket["other"],
+                correct_rate=rate,
+                limited_sample=0 < total < LIMITED_SAMPLE_THRESHOLD,
+            )
+        )
+
+    rates.sort(key=lambda item: (item.correct_rate or 0.0, item.responses))
+    return rates

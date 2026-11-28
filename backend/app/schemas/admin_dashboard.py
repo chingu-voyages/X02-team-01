@@ -29,3 +29,24 @@ class DashboardOverviewOut(BaseModel):
     filters: dict
 
     generated_at: datetime
+
+
+class QuestionAnswerRateOut(BaseModel):
+    """One multiple-choice question version's correct-answer rate (JHEP-117)."""
+
+    question_id: UUID
+    question_version_id: UUID
+    version_number: int
+    question_preview: str
+    responses: int
+    correct: int
+    incorrect_or_unanswered: int
+    correct_rate: float | None
+    limited_sample: bool
+
+
+class QuestionAnswerRateList(BaseModel):
+    """The question-performance report table (JHEP-115 Reports section)."""
+
+    items: list[QuestionAnswerRateOut]
+    count: int
