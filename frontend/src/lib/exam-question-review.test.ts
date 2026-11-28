@@ -21,11 +21,21 @@ describe("completed question review contract", () => {
   ])("rejects invalid payload %j", (override) => {
     expect(() => parseCompletedQuestionReview({ ...detail, ...override }, attemptId, versionId)).toThrow("Unexpected completed question review");
   });
-  it("handles unanswered, unavailable keys, and written responses", () => {
+  it.each(["short_answer", "essay"] as const)("handles unanswered, unavailable keys, and %s responses", (kind) => {
     const unanswered = { ...detail, question_status: "unanswered", submitted_response: null, correct_option_ids: null, explanation: null, grading: null };
     expect(parseCompletedQuestionReview(unanswered, attemptId, versionId)).toEqual(unanswered);
-    const written = { ...unanswered, question_type: "short_answer", allows_multiple_answers: false, options: [], question_status: "pending_manual_grading", submitted_response: { ...detail.submitted_response, selected_option_ids: [], text_response: "Réponse\n日本語" } };
+    const written = { ...unanswered, question_type: kind, allows_multiple_answers: false, options: [], question_status: "pending_manual_grading", submitted_response: { ...detail.submitted_response, selected_option_ids: [], text_response: "  Réponse\n\n日本語 😀  " } };
     expect(parseCompletedQuestionReview(written, attemptId, versionId)).toEqual(written);
+    for (const invalid of [
+      { allows_multiple_answers: true },
+      { options: detail.options },
+      { correct_option_ids: [firstId] },
+      { submitted_response: { ...written.submitted_response, is_submitted: false } },
+      { submitted_response: { ...written.submitted_response, selected_option_ids: [firstId] } },
+      { submitted_response: { ...written.submitted_response, text_response: " \n\t " } },
+    ]) {
+      expect(() => parseCompletedQuestionReview({ ...written, ...invalid }, attemptId, versionId)).toThrow("Unexpected completed question review");
+    }
   });
   it("uses the authenticated uncached GET endpoint and passes cancellation", async () => {
     const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify(detail), { status: 200 }));

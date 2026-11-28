@@ -78,12 +78,18 @@ describe("CompletedQuestionReviewScreen", () => {
     expect(screen.queryByText("Incorrect selection")).toBeNull();
     expect(screen.getAllByText("Your answer")).toHaveLength(2);
   });
-  it.each(["pending_manual_grading", "manually_graded"] as const)("renders written response in %s state", async (status) => {
-    load.mockResolvedValue({ ...detail, question_type: "short_answer", allows_multiple_answers: false, question_status: status,
-      options: [], correct_option_ids: null, submitted_response: { ...detail.submitted_response!, selected_option_ids: [], text_response: "Réponse 日本語" },
+  it.each([
+    ["short_answer", "pending_manual_grading"],
+    ["short_answer", "manually_graded"],
+    ["essay", "pending_manual_grading"],
+    ["essay", "manually_graded"],
+  ] as const)("renders %s response in %s state", async (kind, status) => {
+    load.mockResolvedValue({ ...detail, question_type: kind, allows_multiple_answers: false, question_status: status,
+      options: [], correct_option_ids: null, submitted_response: { ...detail.submitted_response!, selected_option_ids: [], text_response: "  Réponse\n\n日本語  " },
       grading: status === "manually_graded" ? { outcome: status, points_earned: 2, max_points: 3, feedback: "Good work" } : null });
     show(); await ready();
-    expect(screen.getByText("Réponse 日本語")).toBeTruthy();
+    expect(screen.getByText("Réponse 日本語").textContent).toBe("  Réponse\n\n日本語  ");
+    expect(screen.getByText(kind === "essay" ? "Essay response" : "Written response")).toBeTruthy();
     expect(screen.queryByRole("textbox")).toBeNull();
     expect(screen.queryByRole("list", { name: "Recorded answer options" })).toBeNull();
     if (status === "manually_graded") { expect(screen.getByText("Score: 2 / 3")).toBeTruthy(); expect(screen.getByText("Good work")).toBeTruthy(); }

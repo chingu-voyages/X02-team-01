@@ -54,7 +54,7 @@ class CompletedQuestionReviewOut(BaseModel):
     question_version_id: UUID
     position: Annotated[int, Field(ge=1)]
     question_text: str
-    question_type: Literal["multiple_choice", "short_answer"]
+    question_type: Literal["multiple_choice", "short_answer", "essay"]
     allows_multiple_answers: bool
     question_status: ReviewStatus
     options: list[ExamOptionOut] = Field(default_factory=list)

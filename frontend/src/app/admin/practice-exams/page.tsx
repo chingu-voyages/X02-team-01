@@ -296,7 +296,10 @@ export default function AdminPracticeExamsPage() {
   const listHeadingRef = useRef<HTMLHeadingElement>(null);
   const actionErrorRef = useRef<HTMLDivElement>(null);
   const mobileFocusRef = useRef<"list" | "details" | null>(null);
-  const [successMessage, setSuccessMessage] = useState("");
+  const [successMessage, setSuccessMessage] = useState<{
+    examId: string;
+    message: string;
+  } | null>(null);
 
   const [showForm, setShowForm] = useState(false);
   const [editingExam, setEditingExam] = useState<AdminPracticeExam | null>(null);
@@ -476,7 +479,7 @@ export default function AdminPracticeExamsPage() {
     setMobilePanel("details");
     setSelectedId(examId);
     setActionError(null);
-    setSuccessMessage("");
+    setSuccessMessage(null);
     setDeletionNotice("");
   }
 
@@ -522,6 +525,7 @@ export default function AdminPracticeExamsPage() {
     if (!token || controlsLocked) return;
     const revision = ++examListRevisionRef.current;
     setRefreshing(true);
+    setSuccessMessage(null);
     setActionError(null);
     setDeletionNotice("");
     try {
@@ -559,7 +563,7 @@ export default function AdminPracticeExamsPage() {
     if (!token || !selectedExam || controlsLocked) return;
     setRefreshing(true);
     setActionError(null);
-    setSuccessMessage("");
+    setSuccessMessage(null);
     try {
       const updated = await getAdminPracticeExam(token, selectedExam.id);
       upsertExam(updated);
@@ -598,7 +602,7 @@ export default function AdminPracticeExamsPage() {
     setMobilePanel("details");
     clearFormFeedback();
     setActionError(null);
-    setSuccessMessage("");
+    setSuccessMessage(null);
     setShowForm(true);
   }
 
@@ -630,7 +634,7 @@ export default function AdminPracticeExamsPage() {
     setSaving(true);
     clearFormFeedback();
     setActionError(null);
-    setSuccessMessage("");
+    setSuccessMessage(null);
     const payload = {
       name: normalizedName,
       certification_id: certId,
@@ -647,11 +651,12 @@ export default function AdminPracticeExamsPage() {
       setSearch("");
       setMobilePanel("details");
       closeForm("details");
-      setSuccessMessage(
-        editingExam
+      setSuccessMessage({
+        examId: saved.id,
+        message: editingExam
           ? `Changes saved for “${saved.name}”. Review readiness before publishing.`
           : `“${saved.name}” was created as a Draft. Review readiness before publishing.`,
-      );
+      });
     } catch (error: unknown) {
       if (error instanceof ApiError && error.status === 401) {
         handleError(error);
@@ -676,7 +681,7 @@ export default function AdminPracticeExamsPage() {
     if (!token || changing || saving || refreshing || showForm || !pending || !pendingExam || pending.action === "delete") return;
     setChanging(true);
     setActionError(null);
-    setSuccessMessage("");
+    setSuccessMessage(null);
     const publish = pending.action === "publish";
     try {
       const updated = await setAdminPracticeExamPublication(token, pending.examId, publish);
@@ -686,11 +691,12 @@ export default function AdminPracticeExamsPage() {
       setSearch("");
       setSelectedId(updated.id);
       setMobilePanel("details");
-      setSuccessMessage(
-        publish
+      setSuccessMessage({
+        examId: updated.id,
+        message: publish
           ? `“${updated.name}” is now Published and available to learners.`
           : `“${updated.name}” is now Unpublished. New attempts are blocked.`,
-      );
+      });
     } catch (error: unknown) {
       if (error instanceof ApiError && error.status === 401) {
         setPending(null);
@@ -717,7 +723,7 @@ export default function AdminPracticeExamsPage() {
   function requestDeletion(exam: AdminPracticeExam) {
     if (controlsLocked || role !== "administrator" || exam.status === "published" || protectedExams[exam.id]) return;
     setActionError(null);
-    setSuccessMessage("");
+    setSuccessMessage(null);
     setDeletionNotice("");
     setPending({ examId: exam.id, action: "delete" });
   }
@@ -738,7 +744,7 @@ export default function AdminPracticeExamsPage() {
     deleteRequestRef.current = true;
     setChanging(true);
     setActionError(null);
-    setSuccessMessage("");
+    setSuccessMessage(null);
     setDeletionNotice("");
     try {
       await deleteAdminPracticeExam(token, target.id);
@@ -832,7 +838,7 @@ export default function AdminPracticeExamsPage() {
             returnFocusRef.current = event.currentTarget;
             clearFormFeedback();
             setActionError(null);
-            setSuccessMessage("");
+            setSuccessMessage(null);
             setDeletionNotice("");
             setShowForm(true);
           }}
@@ -1121,10 +1127,10 @@ export default function AdminPracticeExamsPage() {
                 </span>
               </div>
 
-              {successMessage && (
+              {successMessage?.examId === selectedExam.id && (
                 <div role="status" className="flex items-start gap-2 rounded-md border border-[#b8cbbd] bg-[#edf4ee] p-3 text-sm text-[#35583a]">
                   <CheckCircle2 className="mt-0.5 size-5 shrink-0" aria-hidden="true" />
-                  <div className="min-w-0 [overflow-wrap:anywhere]">{successMessage}</div>
+                  <div className="min-w-0 [overflow-wrap:anywhere]">{successMessage.message}</div>
                 </div>
               )}
 

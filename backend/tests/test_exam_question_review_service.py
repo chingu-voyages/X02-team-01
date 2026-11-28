@@ -244,12 +244,13 @@ def test_missing_original_options_fail_safely(review_case):
         case.read()
 
 
+@pytest.mark.parametrize("question_type", ["short_answer", "essay"])
 @pytest.mark.parametrize("outcome", ["ungraded", "manually_graded"])
 def test_written_response_is_preserved_without_a_fake_binary_grade(
-    review_case, outcome
+    review_case, outcome, question_type
 ):
     case = review_case
-    case.version.question_type = "short_answer"
+    case.version.question_type = question_type
     case.version.allows_multiple_answers = False
     case.response.selected_option_ids = None
     case.response.text_response = "  My original answer\n日本語  "
@@ -259,6 +260,7 @@ def test_written_response_is_preserved_without_a_fake_binary_grade(
     case.grade.feedback = "Explain the trade-off."
     case.prepare()
     detail = case.read()
+    assert detail.question_type == question_type
     assert detail.options == []
     assert detail.correct_option_ids is None
     assert detail.submitted_response.text_response == "  My original answer\n日本語  "

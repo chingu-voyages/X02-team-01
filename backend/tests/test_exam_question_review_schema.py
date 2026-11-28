@@ -57,15 +57,23 @@ def test_question_numbers_and_counts_must_be_positive(field, value):
         CompletedQuestionReviewOut(**payload(**{field: value}))
 
 
-def test_written_text_and_mathematics_survive_json_round_trip():
+@pytest.mark.parametrize("question_type", ["short_answer", "essay"])
+def test_written_text_and_mathematics_survive_json_round_trip(question_type):
     response = SubmittedReviewResponseOut(
         text_response="  原文 / مرحبا\n$x^2$ <not executable>  ",
         answered_at=datetime.now(UTC),
     )
-    restored = SubmittedReviewResponseOut.model_validate_json(
-        response.model_dump_json()
+    detail = CompletedQuestionReviewOut(
+        **payload(
+            question_type=question_type,
+            question_status="pending_manual_grading",
+            submitted_response=response,
+        )
     )
-    assert restored.text_response == response.text_response
+    restored = CompletedQuestionReviewOut.model_validate_json(detail.model_dump_json())
+    assert restored.question_type == question_type
+    assert restored.submitted_response is not None
+    assert restored.submitted_response.text_response == response.text_response
 
 
 def test_unknown_grading_outcome_is_rejected():

@@ -10,7 +10,7 @@ export interface CompletedQuestionReview {
   question_version_id: string;
   position: number;
   question_text: string;
-  question_type: "multiple_choice" | "short_answer";
+  question_type: "multiple_choice" | "short_answer" | "essay";
   allows_multiple_answers: boolean;
   question_status: ReviewStatus;
   options: ExamOption[];

@@ -61,9 +61,9 @@ export function parseCompletedQuestionReview(payload: unknown, attemptId: string
       !sameId(payload.question_version_id, versionId) || payload.attempt_status !== "submitted" ||
       !integer(payload.question_count) || !integer(payload.position) || payload.position > payload.question_count ||
       typeof payload.question_text !== "string" || !payload.question_text.trim() ||
-      (payload.question_type !== "multiple_choice" && payload.question_type !== "short_answer") ||
+      (payload.question_type !== "multiple_choice" && payload.question_type !== "short_answer" && payload.question_type !== "essay") ||
       typeof payload.allows_multiple_answers !== "boolean" ||
-      (payload.question_type === "short_answer" && payload.allows_multiple_answers) ||
+      (payload.question_type !== "multiple_choice" && payload.allows_multiple_answers) ||
       !reviewStatuses.some((status) => status === payload.question_status) ||
       !Array.isArray(payload.options) || !Array.isArray(payload.images) || !nullableText(payload.explanation)) return invalid();
 
@@ -79,7 +79,7 @@ export function parseCompletedQuestionReview(payload: unknown, attemptId: string
   }));
   const allowed = new Set(options.map((option) => option.id));
   const correctIds = payload.correct_option_ids === null ? null : optionIds(payload.correct_option_ids, allowed);
-  const written = payload.question_type === "short_answer";
+  const written = payload.question_type !== "multiple_choice";
   if (written ? options.length !== 0 || correctIds !== null : options.length === 0 || correctIds?.length === 0) return invalid();
 
   let response: CompletedQuestionReview["submitted_response"] = null;

@@ -6,20 +6,20 @@ const section = "min-w-0 space-y-3 rounded-2xl border border-brand-border bg-whi
 const body = "min-w-0 whitespace-pre-wrap wrap-anywhere leading-7";
 
 export default function CompletedQuestionContent({ detail }: { detail: CompletedQuestionReview }) {
-  const written = detail.question_type === "short_answer";
+  const written = detail.question_type !== "multiple_choice";
   const selected = new Set(detail.submitted_response?.selected_option_ids ?? []);
   const correct = new Set(detail.correct_option_ids ?? []);
   const keyAvailable = detail.correct_option_ids !== null;
   return (
     <div className="min-w-0 space-y-4">
       <section aria-labelledby="original-question-heading" className={section}>
-        <p className="text-sm font-semibold text-brand-text/80">{written ? "Written response" : detail.allows_multiple_answers ? "Multiple select" : "Single answer"}</p>
+        <p className="text-sm font-semibold text-brand-text/80">{detail.question_type === "essay" ? "Essay response" : written ? "Written response" : detail.allows_multiple_answers ? "Multiple select" : "Single answer"}</p>
         <h2 id="original-question-heading" className={`text-lg font-bold sm:text-xl ${body}`}>{detail.question_text}</h2>
         <QuestionMedia images={detail.images} />
         <h3 className="font-semibold">{written ? "Your answer" : "Answer options"}</h3>
         {!detail.submitted_response && <p className="rounded-xl bg-slate-100 p-3 text-sm font-medium text-slate-800">You did not submit an answer.</p>}
         {written ? (
-          detail.submitted_response && <p className={`rounded-xl border border-brand-border bg-brand-surface p-4 ${body}`}>{detail.submitted_response.text_response}</p>
+          detail.submitted_response && <p data-testid="completed-written-response" className={`rounded-xl border border-brand-border bg-brand-surface p-4 ${body}`}>{detail.submitted_response.text_response}</p>
         ) : (
           <>
             <p className="text-sm leading-6 text-brand-text/80">{keyAvailable ? "Your selections and the correct answers are marked below." : "The correct answer key is unavailable for this question."}</p>

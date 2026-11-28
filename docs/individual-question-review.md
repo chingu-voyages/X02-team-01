@@ -21,7 +21,7 @@ flowchart TD
 - A visible status identifies Correct, Incorrect, Unanswered, Pending Grading, Manually graded or Not graded. Overall status comes from stored grading, not a frontend scoring calculation.
 - Options use static text, including **Your answer**, **Correct answer**, **Correct answer · Not selected**, and **Incorrect selection** where applicable. Selection and correctness are separate concepts; an incorrect chosen option never gets a correct-answer indicator. A missing key is explicitly identified, rather than treating a chosen answer as wrong.
 - Multiple-select uses the existing strict exact-match scoring rule (JHEP-35): all correct options and no incorrect options are required. The review does not recalculate or award credit.
-- Written responses display the recorded text and pending or manually graded status. When available, the recorded score and learner-facing grader feedback appear separately. This screen does not disclose the internal written-answer rubric or invent a model answer.
+- Short-answer and essay responses display the exact recorded text (including paragraphs and whitespace) and pending or manually graded status. When available, the recorded score and learner-facing grader feedback appear separately. This screen does not disclose the internal written-answer rubric or invent a model answer.
 - Explanations appear only when nonblank. The existing `QuestionMedia` component renders original version-associated images and provides alt-text fallback for unavailable images.
 - Back to questions remains available during loading and errors. Previous/next links follow the entire attempt's saved order, not the current filtered subset. At the last question, a link returns to the question list. The list links back to the same results. Filter persistence after navigation/reload is not guaranteed.
 - Static answer content contains no answer-selection, text-entry, flagging or submission controls. Navigation links, headings, text status indicators, wrapping, visible focus and touch targets of at least 44 CSS pixels support keyboard and mobile use.
@@ -77,7 +77,7 @@ Illustrative response (one incorrectly answered question):
 | --- | --- |
 | `attempt_status` | Always `submitted` on success. |
 | `question_status` | Same six status values as the completed question list. |
-| `question_type` | `multiple_choice` or `short_answer`. |
+| `question_type` | `multiple_choice`, `short_answer`, or `essay`. |
 | `options` | Original option IDs, positions and text; empty for written responses. |
 | `images` | Original image IDs, positions, alt text, media types and nullable delivery URLs; no raw storage keys. |
 | `submitted_response` | Submitted response only; `null` when absent. Written responses have an empty selected-option array. |

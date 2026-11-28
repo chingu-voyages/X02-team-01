@@ -6,6 +6,7 @@ from app.api.v1.endpoints import (
     admin_promotion,
     auth,
     categories,
+    dashboard,
     exam_question_review,
     exams,
     learner_practice_exams,
@@ -94,4 +95,9 @@ api_router.include_router(
     admin_promotion.router,
     prefix="/admin/users",
     tags=["admin", "users"],
+)
+
+api_router.include_router(
+    dashboard.router,
+    tags=["admin", "dashboard"],
 )

@@ -352,27 +352,31 @@ def test_unanswered_question_keeps_its_original_position(postgres_session):
     assert detail.correct_option_ids == [options[0]]
 
 
-def test_written_answer_pending_grading_and_later_manual_feedback(postgres_session):
+@pytest.mark.parametrize("question_type", ["short_answer", "essay"])
+@pytest.mark.parametrize("mode", ["immediate", "deferred"])
+def test_written_answer_pending_grading_and_later_manual_feedback(
+    postgres_session, question_type, mode
+):
     session = postgres_session
-    bank = _Bank(session)
-    question, version, _ = bank.question(question_type="short_answer")
+    bank = _Bank(session, mode=mode)
+    question, version, _ = bank.question(question_type=question_type)
     attempt = bank.attempt([(question.id, version.id)])
     service = ExamAttemptService(session)
+    value = "  My saved explanation\n\n日本語 / مرحبا 😀  "
     service.submit_question(
         attempt,
         version.id,
         selected_option_ids=None,
-        text_response="My saved explanation 日本語 / مرحبا",
+        text_response=value,
     )
     service.final_submit(attempt)
     pending = bank.detail(attempt, version)
+    assert pending.question_type == question_type
     assert pending.question_status == "pending_manual_grading"
     assert pending.correct_option_ids is None
     assert pending.options == []
-    assert (
-        pending.submitted_response.text_response
-        == "My saved explanation 日本語 / مرحبا"
-    )
+    expected = value if question_type == "essay" else value.strip()
+    assert pending.submitted_response.text_response == expected
 
     # Fixture-only update of a persisted grading row. This does not simulate
     # or test the separate manual-grading endpoint or its audit workflow.
@@ -391,6 +395,7 @@ def test_written_answer_pending_grading_and_later_manual_feedback(postgres_sessi
     session.commit()
     graded = bank.detail(attempt, version)
     assert graded.question_status == "manually_graded"
+    assert graded.submitted_response.text_response == expected
     assert graded.grading.points_earned == 2
     assert graded.grading.max_points == 4
     assert graded.grading.feedback == "Describe the trade-off."
