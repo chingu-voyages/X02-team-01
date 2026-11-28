@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 import AdminOverviewPage from "@/features/admin/AdminOverviewPage";
@@ -214,5 +215,76 @@ describe("AdminOverviewPage (JHEP-115)", () => {
     expect(screen.getByRole("link", { name: /Create Question/ })).toBeTruthy();
     expect(screen.getByRole("link", { name: /Manage Exams/ })).toBeTruthy();
     expect(screen.getByRole("link", { name: /Manage Users/ })).toBeTruthy();
+  });
+});
+
+describe("AdminOverviewPage custom-date gating (JHEP-115)", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(useDemoSession).mockReturnValue({
+      token: "admin-token",
+      ready: true,
+      handleError: mockHandleError,
+    } as unknown as ReturnType<typeof useDemoSession>);
+  });
+
+  afterEach(cleanup);
+
+  it("does not call the API when the custom period opens without dates", async () => {
+    vi.mocked(getDashboardOverview).mockResolvedValue(sampleOverview);
+
+    const user = userEvent.setup();
+    render(<AdminOverviewPage />);
+
+    await screen.findByText("Registered Learners");
+    const callsBefore = vi.mocked(getDashboardOverview).mock.calls.length;
+
+    await user.selectOptions(screen.getByLabelText("Reporting period"), "custom");
+
+    // The incomplete range never reaches the API; the previous data and
+    // a hint stay visible instead of a 422 error page.
+    await waitFor(() => {
+      expect(
+        screen.getByText(/Select a start and end date/),
+      ).toBeTruthy();
+    });
+    expect(vi.mocked(getDashboardOverview).mock.calls.length).toBe(callsBefore);
+    expect(screen.getByText("Registered Learners")).toBeTruthy();
+    expect(mockHandleError).not.toHaveBeenCalled();
+  });
+
+  it("fetches exactly once once both custom dates are set", async () => {
+    vi.mocked(getDashboardOverview).mockResolvedValue(sampleOverview);
+
+    const user = userEvent.setup();
+    render(<AdminOverviewPage />);
+
+    await screen.findByText("Registered Learners");
+    const callsBefore = vi.mocked(getDashboardOverview).mock.calls.length;
+
+    await user.selectOptions(screen.getByLabelText("Reporting period"), "custom");
+    await screen.findByText(/Select a start and end date/);
+
+    fireEvent.change(screen.getByLabelText("Period start date"), {
+      target: { value: "2026-01-01" },
+    });
+    await waitFor(() => {
+      expect(
+        screen.getByText(/Select a start and end date/),
+      ).toBeTruthy();
+    });
+    fireEvent.change(screen.getByLabelText("Period end date"), {
+      target: { value: "2026-01-31" },
+    });
+
+    await waitFor(() => {
+      expect(vi.mocked(getDashboardOverview).mock.calls.length).toBe(
+        callsBefore + 1,
+      );
+    });
+    expect(vi.mocked(getDashboardOverview).mock.calls.at(-1)).toEqual([
+      "admin-token",
+      { period: "custom", from: "2026-01-01", to: "2026-01-31", exam_id: undefined },
+    ]);
   });
 });

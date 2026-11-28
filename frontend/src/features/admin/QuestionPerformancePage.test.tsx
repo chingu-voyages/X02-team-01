@@ -186,7 +186,6 @@ describe("QuestionPerformancePage (JHEP-117)", () => {
     // Switching periods re-fetches; the date inputs remount after the
     // loading state resolves.
     const startInput = await screen.findByLabelText("Period start date");
-    const endInput = screen.getByLabelText("Period end date");
 
     // Date inputs do not accept character-by-character typing in jsdom.
     fireEvent.change(startInput, { target: { value: "2026-01-01" } });
@@ -214,5 +213,45 @@ describe("QuestionPerformancePage (JHEP-117)", () => {
         q: "process",
       });
     });
+  });
+});
+
+describe("QuestionPerformancePage custom-date gating (JHEP-117)", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(useDemoSession).mockReturnValue({
+      token: "admin-token",
+      ready: true,
+      handleError: mockHandleError,
+    } as unknown as ReturnType<typeof useDemoSession>);
+  });
+
+  afterEach(cleanup);
+
+  it("does not call the API when the custom period opens without dates", async () => {
+    vi.mocked(getQuestionAnswerRates).mockResolvedValue({
+      items: sampleRows,
+      count: 2,
+    });
+
+    const user = userEvent.setup();
+    render(<QuestionPerformancePage />);
+
+    await screen.findByText("What is a process?");
+    const callsBefore = vi.mocked(getQuestionAnswerRates).mock.calls.length;
+
+    await user.selectOptions(
+      screen.getByLabelText("Reporting period"),
+      "custom",
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText(/Select a start and end date/)).toBeTruthy();
+    });
+    expect(vi.mocked(getQuestionAnswerRates).mock.calls.length).toBe(
+      callsBefore,
+    );
+    expect(screen.getByText("What is a process?")).toBeTruthy();
+    expect(mockHandleError).not.toHaveBeenCalled();
   });
 });

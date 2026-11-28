@@ -40,6 +40,12 @@ export default function AdminOverviewPage() {
   const [toDate, setToDate] = useState("");
   const [examFilter, setExamFilter] = useState("");
 
+  // AC8: an incomplete custom range is a filter-form state, not an API
+  // error — the fetch waits until both dates exist so the user never
+  // sees a 422 for simply opening the custom mode.
+  const filtersIncomplete =
+    period === "custom" && !(fromDate && toDate);
+
   const load = useCallback(
     async (activeToken: string, filters: DashboardFilters) => {
       setStatus("loading");
@@ -71,6 +77,10 @@ export default function AdminOverviewPage() {
   useEffect(() => {
     if (!ready || !token) return;
 
+    // An incomplete custom range never reaches the API — the previous
+    // data stays on screen while the user completes the date inputs.
+    if (filtersIncomplete) return;
+
     const filters = {
       period,
       from: fromDate || undefined,
@@ -83,7 +93,7 @@ export default function AdminOverviewPage() {
     void (async () => {
       await load(token, filters);
     })();
-  }, [ready, token, period, fromDate, toDate, examFilter, load]);
+  }, [ready, token, period, fromDate, toDate, examFilter, filtersIncomplete, load]);
 
   if (!ready || !token || status === "loading") {
     return (
@@ -276,6 +286,11 @@ export default function AdminOverviewPage() {
               ))}
           </select>
         </label>
+        {filtersIncomplete && (
+          <p role="status" className="text-sm text-brand-text/60">
+            Select a start and end date to apply the custom period.
+          </p>
+        )}
       </form>
 
       {/* Four KPI cards */}
