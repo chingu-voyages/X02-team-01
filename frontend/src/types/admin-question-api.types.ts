@@ -8,7 +8,8 @@ export type AdminReviewStatus =
   | "submitted"
   | "in_review"
   | "approved"
-  | "rejected";
+  | "rejected"
+  | "review_queue";
 
 export type AdminPublicationStatus =
   | "draft"

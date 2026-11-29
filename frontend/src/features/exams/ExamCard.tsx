@@ -182,20 +182,6 @@ export default function ExamCard({ attemptId }: ExamCardProps) {
           <Button type="button" variant="outline" onClick={backToPracticeExams} disabled={saveState.pendingCount > 0} className="min-h-11">Back to practice exams</Button>
         </div>
       )}
-      {(!isAttemptSubmitted || saveState.pendingCount > 0) && <ExamSaveStatus
-        state={saveState}
-        errorMessage={saveErrorMessage}
-        canRetry={canRetrySave}
-        disabled={isSubmitting || isFinishing || isLeaving}
-        onRetry={retrySave}
-        onLeave={isAttemptSubmitted ? undefined : handleSaveAndLeave}
-        canLeave={canSaveAndLeave}
-        isLeaving={isLeaving}
-        leaveError={leaveError}
-        deviceCopySaved={deviceCopySaved}
-        recoveryError={recoveryError}
-        onReviewDeviceCopy={canReviewDeviceCopy ? reviewDeviceCopy : undefined}
-      />}
 
       <ExamSidebar
         variant="mobile"
@@ -257,6 +243,21 @@ export default function ExamCard({ attemptId }: ExamCardProps) {
             onNext={() => goToQuestion(currentQuestionIndex + 1)}
             onReviewUnsubmitted={() => goToQuestion(firstUnsubmittedIndex)}
           />
+
+          {(!isAttemptSubmitted || saveState.pendingCount > 0) && <ExamSaveStatus
+            state={saveState}
+            errorMessage={saveErrorMessage}
+            canRetry={canRetrySave}
+            disabled={isSubmitting || isFinishing || isLeaving}
+            onRetry={retrySave}
+            onLeave={isAttemptSubmitted ? undefined : handleSaveAndLeave}
+            canLeave={canSaveAndLeave}
+            isLeaving={isLeaving}
+            leaveError={leaveError}
+            deviceCopySaved={deviceCopySaved}
+            recoveryError={recoveryError}
+            onReviewDeviceCopy={canReviewDeviceCopy ? reviewDeviceCopy : undefined}
+          />}
         </div>
 
         <ExamSidebar

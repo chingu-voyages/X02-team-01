@@ -1,3 +1,4 @@
+import { useId } from "react";
 import { Button } from "@/components/ui/button";
 import type { ExamSaveState } from "@/lib/exam-save-queue";
 
@@ -18,16 +19,17 @@ interface ExamSaveStatusProps {
 
 /** Saving a draft is distinct from submitting an answer or finishing an exam. */
 export default function ExamSaveStatus({ state, errorMessage, canRetry, disabled, onRetry, onLeave, canLeave = false, isLeaving = false, leaveError = "", deviceCopySaved = null, recoveryError = "", onReviewDeviceCopy }: ExamSaveStatusProps) {
+  const leaveHelpId = useId();
   const failed = state.status === "error";
   const pending = state.status === "pending" || state.status === "saving";
   const message = pending ? "Saving progress…" : state.status === "saved"
-    ? "Progress saved" : "Your drafts and question position save automatically.";
+    ? "Progress saved" : "Autosave on";
 
   return (
-    <div className="flex min-w-0 flex-col gap-2 rounded-xl border border-brand-border bg-white px-4 py-3 text-sm text-brand-text sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
+    <div role="group" aria-label="Exam save controls" className="flex min-w-0 flex-col gap-2 text-sm text-brand-text sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
       <div className="min-w-0 flex-1 wrap-anywhere">
         {/* Keep one live region for routine progress; errors are urgent. */}
-        <p role="status" aria-live="polite" aria-atomic="true" className={failed ? "sr-only" : "font-medium"}>
+        <p role="status" aria-live="polite" aria-atomic="true" className={failed ? "sr-only" : "text-xs text-brand-text/75"}>
           {failed ? "" : message}
         </p>
         {failed && (
@@ -36,11 +38,10 @@ export default function ExamSaveStatus({ state, errorMessage, canRetry, disabled
             <p>{errorMessage}</p>
           </div>
         )}
-        {state.status === "saved" && <p className="mt-1 text-xs text-brand-text/75">Drafts and question position are saved separately from answer submission.</p>}
         {deviceCopySaved === true && state.pendingCount > 0 && <p className="mt-1 text-xs text-brand-text/75">Pending changes backed up on this device.</p>}
         {deviceCopySaved === false && state.pendingCount > 0 && <p className="mt-1 text-xs font-medium text-red-700">Device backup unavailable. Keep this page open until Progress saved appears.</p>}
         {recoveryError && <p className="mt-1 text-xs text-red-700">{recoveryError}</p>}
-        {onLeave && <p className="mt-1 text-xs text-brand-text/75">Take a break and continue later without submitting your exam.</p>}
+        {onLeave && <p id={leaveHelpId} className="sr-only">Take a break and continue later without submitting your exam.</p>}
         {leaveError && <p role="alert" className="mt-1 text-red-700">{leaveError}</p>}
       </div>
       {((failed && canRetry) || onLeave || onReviewDeviceCopy) && (
@@ -58,8 +59,9 @@ export default function ExamSaveStatus({ state, errorMessage, canRetry, disabled
             </Button>
           )}
           {onLeave && (
-            <Button type="button" variant="outline" disabled={disabled || !canLeave} onClick={onLeave}
-              className="min-h-11 w-full border-brand-primary/45 text-brand-primary hover:bg-brand-surface sm:w-auto">
+            <Button type="button" variant="ghost" disabled={disabled || !canLeave} onClick={onLeave}
+              aria-describedby={leaveHelpId}
+              className="min-h-11 w-full text-brand-primary hover:bg-brand-surface sm:w-auto">
               {isLeaving ? "Saving and leaving…" : "Save and leave"}
             </Button>
           )}
