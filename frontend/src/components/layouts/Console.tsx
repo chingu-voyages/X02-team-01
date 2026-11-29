@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import {
+  Bookmark,
   ClipboardCheck,
   ClipboardList,
   FileQuestion,
@@ -88,6 +89,12 @@ const navSections: NavSection[] = [
         label: "My History",
         href: "/history",
         icon: History,
+        roles: ["learner", "contributor", "administrator"],
+      },
+      {
+        label: "Journal",
+        href: "/journal",
+        icon: Bookmark,
         roles: ["learner", "contributor", "administrator"],
       },
     ],
@@ -276,7 +283,7 @@ export default function Console({ children }: { children: React.ReactNode }) {
                     key={item.label}
                     href={item.href}
                     aria-current={pathname === item.href ? "page" : undefined}
-                    prefetch={item.href === "/history" ? false : undefined}
+                    prefetch={item.href === "/history" || item.href === "/journal" ? false : undefined}
                     onClick={() => setMobileOpen(false)}
                     className={`flex min-h-11 items-center gap-3 rounded-lg px-3 py-2.5 text-sm transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white ${
                       isActive

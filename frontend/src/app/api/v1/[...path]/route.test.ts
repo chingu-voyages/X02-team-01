@@ -1,5 +1,6 @@
 import {
   afterEach,
+  beforeEach,
   describe,
   expect,
   it,
@@ -15,21 +16,15 @@ import {
 } from "./route";
 
 
-const originalEnv =
-  process.env.BACKEND_PROXY_TARGET;
+// A caller may export a custom backend (including the journal E2E port).
+// Each unit test owns its configuration; restore the caller's value afterwards.
+beforeEach(() => {
+  vi.stubEnv("BACKEND_PROXY_TARGET", undefined);
+});
 
 
 afterEach(() => {
-  if (
-    originalEnv === undefined
-  ) {
-    delete process.env
-      .BACKEND_PROXY_TARGET;
-  } else {
-    process.env.BACKEND_PROXY_TARGET =
-      originalEnv;
-  }
-
+  vi.unstubAllEnvs();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
@@ -52,8 +47,7 @@ describe(
     it(
       "forwards to BACKEND_PROXY_TARGET at request time",
       async () => {
-        process.env.BACKEND_PROXY_TARGET =
-          "https://backend.example.com";
+        vi.stubEnv("BACKEND_PROXY_TARGET", "https://backend.example.com");
 
         const fetchMock =
           vi.fn<typeof fetch>();
@@ -121,8 +115,7 @@ describe(
     it(
       "falls back to port 8010 when BACKEND_PROXY_TARGET is unset",
       async () => {
-        delete process.env
-          .BACKEND_PROXY_TARGET;
+        vi.stubEnv("BACKEND_PROXY_TARGET", undefined);
 
         const fetchMock =
           vi.fn<typeof fetch>();
@@ -171,8 +164,7 @@ describe(
     it(
       "normalizes whitespace, trailing slash, and accidental api prefix",
       async () => {
-        process.env.BACKEND_PROXY_TARGET =
-          "  http://127.0.0.1:8010/api/v1/  ";
+        vi.stubEnv("BACKEND_PROXY_TARGET", "  http://127.0.0.1:8010/api/v1/  ");
 
         const fetchMock =
           vi.fn<typeof fetch>();
@@ -218,9 +210,14 @@ describe(
     );
 
 
-    it(
-      "forwards POST bodies and drops hop-by-hop headers",
-      async () => {
+    it.each([
+      { target: undefined, expectedOrigin: "http://127.0.0.1:8010" },
+      { target: "http://127.0.0.1:8020", expectedOrigin: "http://127.0.0.1:8020" },
+    ])(
+      "forwards POST bodies and drops hop-by-hop headers ($expectedOrigin)",
+      async ({ target, expectedOrigin }) => {
+        vi.stubEnv("BACKEND_PROXY_TARGET", target);
+
         const fetchMock =
           vi.fn<typeof fetch>();
 
@@ -294,7 +291,7 @@ describe(
         expect(
           calledUrl,
         ).toBe(
-          "http://127.0.0.1:8010/api/v1/auth/login",
+          `${expectedOrigin}/api/v1/auth/login`,
         );
 
         expect(

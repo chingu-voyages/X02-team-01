@@ -9,6 +9,9 @@ import { detail, attemptId, versionId, otherId } from "@/lib/exam-question-revie
 import type { CompletedQuestionReview } from "@/types/exam-question-review.types";
 
 const { logout } = vi.hoisted(() => ({ logout: vi.fn() }));
+// Isolate read-only answer rendering here. The real save controls are covered
+// with this screen in CompletedQuestionJournal.integration.test.tsx.
+vi.mock("@/features/answer-journal/SaveQuestionControl", () => ({ default: () => null }));
 vi.mock("@/features/auth/AuthProvider", () => ({ useAuth: () => ({ logout }) }));
 vi.mock("@/lib/exam-question-review", async (importOriginal) => ({ ...await importOriginal<typeof import("@/lib/exam-question-review")>(), getCompletedQuestionReview: vi.fn() }));
 vi.mock("@/lib/exam-review", async (importOriginal) => ({ ...await importOriginal<typeof import("@/lib/exam-review")>(), getCompletedExamReview: vi.fn() }));

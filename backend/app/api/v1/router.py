@@ -9,6 +9,7 @@ from app.api.v1.endpoints import (
     dashboard,
     exam_question_review,
     exams,
+    journal,
     learner_practice_exams,
     manual_grading,
     question_import_actions,
@@ -100,4 +101,10 @@ api_router.include_router(
 api_router.include_router(
     dashboard.router,
     tags=["admin", "dashboard"],
+)
+
+api_router.include_router(
+    journal.router,
+    prefix="/journal",
+    tags=["journal"],
 )
