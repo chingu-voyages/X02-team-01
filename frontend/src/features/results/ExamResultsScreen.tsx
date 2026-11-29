@@ -6,6 +6,7 @@ import QuestionResultsList from "./QuestionResultsList";
 import ResultCard from "./ResultCard";
 import { Button } from "@/components/ui/button";
 import { getExamResults } from "@/lib/exam-results";
+import { getCompletedReviewHref } from "@/lib/completed-review-entry";
 import { ApiError } from "@/lib/api-client";
 import { useAuth } from "@/features/auth/AuthProvider";
 
@@ -120,11 +121,16 @@ export default function ExamResultsScreen({
 
   const results = state.data;
   const questions = results.questions ?? [];
+  const completedReviewHref = getCompletedReviewHref(
+    attemptId,
+    results,
+    reviewHref,
+  );
 
   return (
     <div className="space-y-6">
       <ResultCard
-        reviewHref={reviewHref}
+        reviewHref={completedReviewHref}
         scorePercent={results.score_percent}
         correctCount={results.correct_count}
         incorrectCount={results.incorrect_count}
