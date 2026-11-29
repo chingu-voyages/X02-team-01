@@ -8,6 +8,8 @@ from sqlmodel import Session
 
 from app.api.deps import require_administrator
 from app.db.session import get_session
+from app.models import Category, Certification
+from app.repositories.exam_question_mix_repository import eligible_type_counts
 from app.schemas.admin_practice_exam import (
     AdminPracticeExamListOut,
     AdminPracticeExamOut,
@@ -15,6 +17,7 @@ from app.schemas.admin_practice_exam import (
     PracticeExamCreate,
     PracticeExamPublicationUpdate,
     PracticeExamReadinessOut,
+    QuestionTypeAvailabilityOut,
 )
 from app.services.admin_practice_exam_service import (
     PracticeExamDeletionError,
@@ -62,6 +65,29 @@ def create_managed_practice_exam(
     except PracticeExamNameConflictError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
     return _out(record)
+
+
+@router.get("/question-availability", response_model=QuestionTypeAvailabilityOut)
+def question_type_availability(
+    certification_id: UUID,
+    category_id: UUID,
+    session: Annotated[Session, Depends(get_session)],
+) -> QuestionTypeAvailabilityOut:
+    certification = session.get(Certification, certification_id)
+    category = session.get(Category, category_id)
+    if (
+        certification is None
+        or category is None
+        or category.certification_id != certification_id
+    ):
+        raise HTTPException(status_code=404, detail="Certification/category not found")
+    return QuestionTypeAvailabilityOut(
+        certification_id=certification_id,
+        category_id=category_id,
+        certification_published=certification.is_published,
+        category_published=category.is_published,
+        **eligible_type_counts(session, certification_id, category_id),
+    )
 
 
 @router.get("/{exam_id}", response_model=AdminPracticeExamOut)

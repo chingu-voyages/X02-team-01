@@ -21,6 +21,8 @@ export interface AdminPracticeExam {
   category_name: string;
   name: string;
   question_count: number | null;
+  short_answer_count?: number | null;
+  essay_count?: number | null;
   status: PracticeExamStatus;
   readiness: PracticeExamReadiness;
 }
@@ -36,6 +38,8 @@ export interface AdminPracticeExamCreateRequest {
   category_id: string;
   name: string;
   question_count: number;
+  short_answer_count?: number | null;
+  essay_count?: number | null;
 }
 
 /** JHEP-107: full configuration replacement; a valid count is required. */
