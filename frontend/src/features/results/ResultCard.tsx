@@ -24,7 +24,7 @@ export default function ResultCard({
   incorrectCount,
   isPassed,
   passingScorePercent,
-  categoryTitle = "Agile Fundamentals",
+  categoryTitle,
   onReviewAnswers,
   reviewHref,
   isGradingComplete = true,
@@ -41,8 +41,8 @@ export default function ResultCard({
       className="w-full bg-brand-surface space-y-6 text-brand-text"
     >
       <header className="space-y-1.5">
-        <p className="text-xs font-bold uppercase tracking-widest text-brand-primary">
-          {categoryTitle} · Practice Exam
+        <p className="wrap-anywhere text-xs font-bold uppercase tracking-widest text-brand-primary">
+          {categoryTitle ? `${categoryTitle} · Practice Exam` : "Practice Exam"}
         </p>
 
         <h1

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
 
@@ -23,13 +23,15 @@ vi.mock("next/link", () => ({
     children,
     onClick,
     className,
+    "aria-current": ariaCurrent,
   }: {
     href: string;
     children: ReactNode;
     onClick?: () => void;
     className?: string;
+    "aria-current"?: "page" | "location";
   }) => (
-    <a href={href} onClick={onClick} className={className}>
+    <a href={href} aria-current={ariaCurrent} onClick={(event) => { event.preventDefault(); onClick?.(); }} className={className}>
       {children}
     </a>
   ),
@@ -237,6 +239,53 @@ describe("Console layout shell", () => {
     },
   );
 
+  it.each(["learner", "contributor", "administrator"] as const)(
+    "offers personal history next to Practice Exams for %s",
+    (role) => {
+      setAuthState(role);
+      mockUsePathname.mockReturnValue("/history");
+      render(<Console><div>History content</div></Console>);
+
+      const history = screen.getByRole("link", { name: "My History" });
+      const practice = screen.getByRole("link", { name: "Practice Exams" });
+      expect(history.getAttribute("href")).toBe("/history");
+      expect(history.getAttribute("aria-current")).toBe("page");
+      expect(history.className).toContain("bg-brand-accent");
+      expect(practice.getAttribute("aria-current")).toBeNull();
+      expect(practice.parentElement).toBe(history.parentElement);
+      expect(practice.nextElementSibling).toBe(history);
+    },
+  );
+
+  it("opens history from the mobile drawer and closes the menu", async () => {
+    const user = userEvent.setup();
+    render(<Console><div>Practice content</div></Console>);
+    await user.click(screen.getByRole("button", { name: "Open navigation menu" }));
+    const drawer = screen.getByRole("complementary", { name: "Mobile navigation" });
+    const history = within(drawer).getByRole("link", { name: "My History" });
+    expect(history.getAttribute("href")).toBe("/history");
+    expect(history.getAttribute("aria-current")).toBeNull();
+    await user.click(history);
+    expect(screen.queryByRole("complementary", { name: "Mobile navigation" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Open navigation menu" }).getAttribute("aria-expanded")).toBe("false");
+  });
+
+  it("supports keyboard opening, Escape dismissal and a reachable close button", async () => {
+    const user = userEvent.setup();
+    render(<Console><div>Practice content</div></Console>);
+    const trigger = screen.getByRole("button", { name: "Open navigation menu" });
+    trigger.focus();
+    await user.keyboard("{Enter}");
+    const close = screen.getByRole("button", { name: "Close menu" });
+    expect(document.activeElement).toBe(close);
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("button", { name: "Close menu" })).toBeNull();
+    expect(document.activeElement).toBe(trigger);
+    await user.keyboard("{Enter}");
+    await user.click(screen.getByRole("button", { name: "Close menu" }));
+    expect(document.activeElement).toBe(trigger);
+  });
+
   it("marks upcoming sprint features and My Account as disabled", () => {
     setAuthState("administrator");
 
@@ -313,6 +362,7 @@ describe("Enrollment-only navigation", () => {
     setAuthState("administrator", `header.${claims}.signature`);
     render(<Console><div>Privileged content</div></Console>);
     expect(screen.queryByText("Privileged content")).toBeNull();
+    expect(screen.queryByRole("link", { name: "My History" })).toBeNull();
     expect(screen.queryByRole("link", { name: "Users & Access" })).toBeNull();
     expect(mockReplace).toHaveBeenCalledWith("/account/security");
   });

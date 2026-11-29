@@ -58,6 +58,8 @@ export type InsufficientQuestionsError = {
 export type ExamResultsResponse = {
   attempt_id: string;
   status: "submitted";
+  exam_name?: string | null;
+  certification_name?: string | null;
   correct_count: number;
   incorrect_count: number;
   score_percent: number | null;
