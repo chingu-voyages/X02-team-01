@@ -22,6 +22,7 @@ from app.models import (
     QuestionVersion,
     User,
 )
+from app.repositories.exam_question_mix_repository import select_question_mix
 from app.repositories.question_repository import ExamQuestionSelector
 from app.repositories.sqlmodel_repository import SQLModelQuestionRepository
 from app.services.media_url import resolve_media_url
@@ -153,6 +154,7 @@ class ExamService:
         question_count: int,
         category_id: UUID | None = None,
         practice_exam_id: UUID | None = None,
+        question_mix: dict[str, int] | None = None,
     ) -> CreatedExam:
         """Create and persist one randomized exam."""
 
@@ -239,7 +241,15 @@ class ExamService:
             if existing_active is not None:
                 raise AttemptInProgressError(existing_active.id)
 
-            if category_id is None:
+            if question_mix is not None:
+                selected = select_question_mix(
+                    self._session,
+                    certification_id,
+                    category_id,
+                    question_mix,
+                    question_count,
+                )
+            elif category_id is None:
                 selected = self._selector.select_random_eligible(
                     certification_id=(certification_id),
                     question_count=(question_count),

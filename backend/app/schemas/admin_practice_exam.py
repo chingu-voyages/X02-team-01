@@ -1,12 +1,15 @@
 """Administrator contracts for practice-exam configuration and publication."""
 
+from typing import Self
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+
+from app.core.exam_question_mix import configured_question_mix
 
 
 class PracticeExamCreate(BaseModel):
-    """Create a draft; an incomplete draft may omit the question count."""
+    """Omitted mix fields retain the legacy API contract; zero excludes a type."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -14,6 +17,8 @@ class PracticeExamCreate(BaseModel):
     category_id: UUID
     name: str = Field(min_length=1, max_length=255)
     question_count: int | None = Field(default=None, strict=True, ge=1, le=100)
+    short_answer_count: int | None = Field(default=None, strict=True, ge=0, le=100)
+    essay_count: int | None = Field(default=None, strict=True, ge=0, le=100)
 
     @field_validator("name")
     @classmethod
@@ -23,9 +28,19 @@ class PracticeExamCreate(BaseModel):
             raise ValueError("Exam name must not be blank")
         return name
 
+    @model_validator(mode="after")
+    def validate_question_mix(self) -> Self:
+        supplied = self.model_fields_set & {"short_answer_count", "essay_count"}
+        if len(supplied) == 1:
+            raise ValueError("Supply short_answer_count and essay_count together.")
+        configured_question_mix(
+            self.question_count, self.short_answer_count, self.essay_count
+        )
+        return self
+
 
 class PracticeExamConfigurationUpdate(PracticeExamCreate):
-    """Save configuration with an explicitly supplied, valid question count."""
+    """A valid total is required; omitted mix fields preserve the stored mix."""
 
     question_count: int = Field(strict=True, ge=1, le=100)
 
@@ -57,8 +72,20 @@ class AdminPracticeExamOut(BaseModel):
     question_count: int | None
     status: str
     readiness: PracticeExamReadinessOut
+    short_answer_count: int | None = None
+    essay_count: int | None = None
 
 
 class AdminPracticeExamListOut(BaseModel):
     items: list[AdminPracticeExamOut]
     count: int
+
+
+class QuestionTypeAvailabilityOut(BaseModel):
+    certification_id: UUID
+    category_id: UUID
+    multiple_choice: int
+    short_answer: int
+    essay: int
+    certification_published: bool
+    category_published: bool
