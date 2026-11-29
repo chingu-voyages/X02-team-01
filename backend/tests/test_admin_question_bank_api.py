@@ -987,12 +987,31 @@ def test_review_queue_filters_by_review_status_and_author(
         submitted.question_id,
         actor=contributor,
     )
+    in_review = create_draft(
+        session,
+        owner=contributor,
+        certification=certification,
+        category=category,
+    )
+    submit_question_for_review(
+        session,
+        in_review.question_id,
+        actor=contributor,
+    )
+    from app.services.admin_question_service import start_question_review
+
+    start_question_review(
+        session,
+        in_review.question_id,
+        actor=administrator,
+    )
 
     admin_headers = auth_header(administrator)
 
-    # the unfiltered list still returns everything
+    # the unfiltered list still returns everything (pending, submitted,
+    # and the in-review question added for the JHEP-115 combined filter)
     all_items = client.get("/admin/questions", headers=admin_headers).json()["items"]
-    assert len(all_items) == 2
+    assert len(all_items) == 3
 
     # the queue filter: only the submitted question
     queue = client.get(
@@ -1003,13 +1022,23 @@ def test_review_queue_filters_by_review_status_and_author(
     assert len(queue) == 1
     assert queue[0]["question_id"] == str(submitted.question_id)
 
-    # the author filter
+    # JHEP-115: the combined review-queue shortcut surfaces both pending
+    # review states (submitted and in_review) in one query.
+    combined = client.get(
+        "/admin/questions",
+        params={"review_status": "review_queue"},
+        headers=admin_headers,
+    ).json()["items"]
+    assert len(combined) == 2
+    assert {item["review_status"] for item in combined} == {"submitted", "in_review"}
+
+    # the author filter (all three drafts belong to the contributor)
     by_author = client.get(
         "/admin/questions",
         params={"author_email": contributor.email},
         headers=admin_headers,
     ).json()["items"]
-    assert len(by_author) == 2
+    assert len(by_author) == 3
 
     # a learner's scoping is unaffected
     learner = create_user(session, UserRole.LEARNER)
