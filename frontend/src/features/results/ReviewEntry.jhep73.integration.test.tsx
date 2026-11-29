@@ -138,7 +138,7 @@ describe("JHEP-73 results-to-review integration", () => {
     expectNoReview();
   });
 
-  it.each([undefined, "", "not-a-uuid"])(
+  it.each([undefined, "", "not-a-uuid", `${attemptId}\n`])(
     "does not request results for invalid route attempt %j",
     (invalidAttemptId) => {
       useParams.mockReturnValue({ attemptId: invalidAttemptId });
@@ -190,6 +190,18 @@ describe("JHEP-73 results-to-review integration", () => {
     await user.click(screen.getByRole("button", { name: "Retry loading results" }));
     expect((await screen.findByRole("link", reviewName)).getAttribute("href")).toBe(reviewHref);
     expect(load).toHaveBeenCalledTimes(2);
+  });
+
+  it("normalizes a valid uppercase UUID on a direct results visit", async () => {
+    const canonicalId = "abcdefab-cdef-4abc-8def-abcdefabcdef";
+    useParams.mockReturnValue({ attemptId: canonicalId.toUpperCase() });
+    load.mockResolvedValueOnce({ ...response, attempt_id: canonicalId });
+    render(<ExamResultsPage />);
+
+    expect(load).toHaveBeenCalledWith(canonicalId, "owner-token");
+    expect((await screen.findByRole("link", reviewName)).getAttribute("href")).toBe(
+      `/exams/${canonicalId}/review`,
+    );
   });
 
   it("resolves the entry from the URL on a fresh mount, without navigation state", async () => {

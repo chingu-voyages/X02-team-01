@@ -10,7 +10,7 @@ const uuidPattern =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 function ResultsPageContent() {
-  const { attemptId } = useParams<{ attemptId: string }>();
+  const { attemptId: routeAttemptId } = useParams<{ attemptId: string }>();
   const { token, ready } = useDemoSession();
 
   if (!ready || !token) {
@@ -21,13 +21,21 @@ function ResultsPageContent() {
     );
   }
 
-  if (!attemptId || !uuidPattern.test(attemptId)) {
+  if (
+    !routeAttemptId ||
+    routeAttemptId.length !== 36 ||
+    !uuidPattern.test(routeAttemptId)
+  ) {
     return (
       <main className="min-h-screen bg-[#f3f4f5] p-6">
         <p role="alert">Invalid exam attempt ID.</p>
       </main>
     );
   }
+
+  // UUID text is case-insensitive; the API serializes UUIDs in lowercase.
+  // Use a canonical ID for the request, component scope and review destination.
+  const attemptId = routeAttemptId.toLowerCase();
 
   return (
     <main
