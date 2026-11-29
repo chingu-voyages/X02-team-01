@@ -18,7 +18,7 @@ import type {
   AdminQuestionType,
 } from "@/types/admin-question-api.types";
 
-type WorkflowFilter = "all" | "pending" | "submitted" | "in_review" | "approved_draft" | "rejected" | "published" | "retired";
+type WorkflowFilter = "all" | "pending" | "submitted" | "in_review" | "review_queue" | "approved_draft" | "rejected" | "published" | "retired";
 type MediaFilter = "all" | "with_image" | "without_image";
 type Filters = {
   certification: string;
@@ -46,6 +46,7 @@ function workflowQuery(workflow: WorkflowFilter): Pick<AdminQuestionBankQuery, "
   switch (workflow) {
     case "pending": case "submitted": case "in_review": case "rejected":
       return { review_status: workflow };
+    case "review_queue": return { review_status: "review_queue" };
     case "approved_draft": return { review_status: "approved", publication_status: "draft" };
     case "published": return { publication_status: "active" };
     case "retired": return { publication_status: "retired" };
@@ -239,7 +240,7 @@ export default function AdminQuestionsPage() {
               onChange={(value) => updateFilter("category", value)} />
             <SelectFilter label="Question type" value={filters.questionType} options={[{ value: "all", label: "All Types" }, { value: "multiple_choice", label: "Multiple Choice" }, { value: "short_answer", label: "Short Answer" }]} onChange={(value) => updateFilter("questionType", value as Filters["questionType"])} />
             <SelectFilter label="Difficulty" value={filters.difficulty} options={[{ value: "all", label: "All Difficulties" }, { value: "easy", label: "Easy" }, { value: "medium", label: "Medium" }, { value: "hard", label: "Hard" }]} onChange={(value) => updateFilter("difficulty", value as Filters["difficulty"])} />
-            <SelectFilter label="Workflow status" value={filters.workflow} options={[{ value: "all", label: "All Workflow States" }, { value: "pending", label: "Draft (not submitted)" }, { value: "submitted", label: "Submitted" }, { value: "in_review", label: "In Review" }, { value: "approved_draft", label: "Approved Draft" }, { value: "rejected", label: "Rejected" }, { value: "published", label: "Published" }, { value: "retired", label: "Retired" }]} onChange={(value) => updateFilter("workflow", value as WorkflowFilter)} />
+            <SelectFilter label="Workflow status" value={filters.workflow} options={[{ value: "all", label: "All Workflow States" }, { value: "pending", label: "Draft (not submitted)" }, { value: "submitted", label: "Submitted" }, { value: "in_review", label: "In Review" }, { value: "review_queue", label: "Review Queue (Submitted + In Review)" }, { value: "approved_draft", label: "Approved Draft" }, { value: "rejected", label: "Rejected" }, { value: "published", label: "Published" }, { value: "retired", label: "Retired" }]} onChange={(value) => updateFilter("workflow", value as WorkflowFilter)} />
             <SelectFilter label="Media" value={filters.media} options={[{ value: "all", label: "All Media" }, { value: "with_image", label: "With Image" }, { value: "without_image", label: "Without Image" }]} onChange={(value) => updateFilter("media", value as MediaFilter)} />
             {!catalog && <p role="status" className="text-xs text-brand-text/70">Loading certification and category options...</p>}
           </div>
