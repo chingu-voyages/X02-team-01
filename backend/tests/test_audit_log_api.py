@@ -1,0 +1,186 @@
+"""Real HTTP routing, role guard, filter and safe-response integration tests."""
+
+from types import SimpleNamespace
+from uuid import uuid4
+
+import pytest
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+from sqlmodel import Session, SQLModel, create_engine
+from sqlmodel.pool import StaticPool
+
+from app.api.deps import get_current_user
+from app.api.v1.endpoints.audit_log import router
+from app.db.session import get_session
+from app.models.audit_log import AuditLogEvent
+from app.schemas.audit_log import AuditEventInput
+from app.services.audit_log_service import record_audit_event
+
+PATH = "/admin/audit-logs"
+
+
+@pytest.fixture
+def api():
+    engine = create_engine(
+        "sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool
+    )
+    SQLModel.metadata.create_all(engine, tables=[AuditLogEvent.__table__])
+    app = FastAPI()
+    app.include_router(router, prefix=PATH)
+
+    def database():
+        with Session(engine) as session:
+            yield session
+
+    app.dependency_overrides[get_session] = database
+    with TestClient(app) as client:
+        yield app, client, engine
+    app.dependency_overrides.clear()
+    engine.dispose()
+
+
+def sign_in(app, role):
+    # Keep the REAL require_administrator guard; override only user resolution.
+    app.dependency_overrides[get_current_user] = lambda: SimpleNamespace(
+        id=uuid4(), role=role
+    )
+
+
+def test_anonymous_user_cannot_read_audit_log(api):
+    _, client, _ = api
+    response = client.get(PATH)
+    assert response.status_code == 401
+    assert "items" not in response.json()
+
+
+@pytest.mark.parametrize("role", ["learner", "contributor"])
+def test_non_admin_cannot_read_even_by_direct_api_request(api, role):
+    app, client, _ = api
+    sign_in(app, role)
+    response = client.get(PATH)
+    assert response.status_code == 403
+    assert "items" not in response.json()
+
+
+def test_admin_gets_empty_state_and_no_store_header(api):
+    app, client, _ = api
+    sign_in(app, "administrator")
+    response = client.get(PATH)
+    assert response.status_code == 200
+    assert response.json() == {
+        "items": [],
+        "total": 0,
+        "limit": 25,
+        "offset": 0,
+        "has_more": False,
+    }
+    assert "no-store" in response.headers["cache-control"]
+
+
+def test_response_has_only_approved_metadata(api):
+    app, client, engine = api
+    sign_in(app, "administrator")
+    event = AuditEventInput(
+        action="account.role_changed",
+        actor_id=uuid4(),
+        target_type="account",
+        target_id=uuid4(),
+        outcome="success",
+        result_code="completed",
+    )
+    with Session(engine) as session:
+        record_audit_event(session, event)
+        session.commit()
+    response = client.get(PATH, params={"actor_id": str(event.actor_id)})
+    assert response.status_code == 200
+    item = response.json()["items"][0]
+    assert set(item) == {
+        "id",
+        "occurred_at",
+        "action",
+        "actor_id",
+        "target_type",
+        "target_id",
+        "outcome",
+        "result_code",
+    }
+    assert item["occurred_at"].endswith("Z")
+    assert response.json()["total"] == 1
+
+
+@pytest.mark.parametrize(
+    "params",
+    [
+        {"limit": 0},
+        {"limit": 101},
+        {"offset": -1},
+        {"actor_id": "invalid"},
+        {"action": "unknown"},
+        {"outcome": "unknown"},
+        {"date_from": "invalid"},
+        {"date_from": "2026-11-29", "date_to": "2026-11-28"},
+    ],
+)
+def test_invalid_filters_return_422_without_results(api, params):
+    app, client, _ = api
+    sign_in(app, "administrator")
+    response = client.get(PATH, params=params)
+    assert response.status_code == 422
+    assert "items" not in response.json()
+
+
+@pytest.mark.parametrize("method", ["POST", "PUT", "PATCH", "DELETE"])
+def test_no_public_log_mutation_endpoint_exists(api, method):
+    app, client, _ = api
+    sign_in(app, "administrator")
+    assert client.request(method, PATH, json={"outcome": "success"}).status_code == 405
+
+
+@pytest.mark.parametrize(
+    ("role", "expected_status"),
+    [
+        pytest.param(None, 401, id="anonymous"),
+        pytest.param("learner", 403, id="learner"),
+        pytest.param("contributor", 403, id="contributor"),
+        pytest.param("administrator", 200, id="administrator"),
+    ],
+)
+def test_route_is_registered_in_the_application_router(api, role, expected_status):
+    from app.api.v1.router import api_router
+
+    _, _, engine = api
+
+    # Use a fresh app with ONLY the application's aggregate router. Reusing the
+    # fixture's app would hide missing registration because it already mounts
+    # the audit router directly. Do not inspect FastAPI's private route tree.
+    application = FastAPI()
+    application.include_router(api_router)
+
+    def database():
+        with Session(engine) as session:
+            yield session
+
+    # Reuse the isolated in-memory database, never the configured project DB.
+    # Keep the real require_administrator guard, including on the aggregate path.
+    application.dependency_overrides[get_session] = database
+    if role is not None:
+        sign_in(application, role)
+
+    try:
+        with TestClient(application) as client:
+            response = client.get(PATH, follow_redirects=False)
+
+        assert response.status_code == expected_status, response.text
+        if expected_status == 200:
+            assert response.json() == {
+                "items": [],
+                "total": 0,
+                "limit": 25,
+                "offset": 0,
+                "has_more": False,
+            }
+            assert "no-store" in response.headers["cache-control"]
+        else:
+            assert "items" not in response.json()
+    finally:
+        application.dependency_overrides.clear()

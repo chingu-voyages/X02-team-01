@@ -1,4 +1,5 @@
 from .answer_option import AnswerOption as AnswerOption
+from .audit_log import AuditLogEvent as AuditLogEvent
 from .category import Category as Category
 from .certification import Certification as Certification
 from .email_verification_token import EmailVerificationToken as EmailVerificationToken
