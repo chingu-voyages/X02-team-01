@@ -76,6 +76,12 @@ describe("AdminOverviewPage (JHEP-115)", () => {
     expect(screen.getByText("Submitted")).toBeTruthy();
     expect(screen.getByText("In review")).toBeTruthy();
 
+    // JHEP-115: the card's link opens the review queue (both states).
+    const queueLink = screen.getByRole("link", { name: "Open Review Queue" });
+    expect(queueLink.getAttribute("href")).toBe(
+      "/admin/questions?review_status=review_queue",
+    );
+
     expect(screen.getAllByText("Scrum Master Practice").length).toBeGreaterThan(0);
     expect(screen.getByText("Legacy (earlier exams)")).toBeTruthy();
 

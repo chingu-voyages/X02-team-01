@@ -24,6 +24,13 @@ import {
 } from "@/lib/admin-practice-exam-api";
 import type { AdminPracticeExam } from "@/types/admin-practice-exam-api.types";
 
+vi.mock("@/lib/exam-question-mix-api", () => ({
+  getQuestionTypeAvailability: (_token: string, certificationId: string, categoryId: string) => Promise.resolve({
+    certification_id: certificationId, category_id: categoryId, multiple_choice: 5, short_answer: 0, essay: 0,
+    certification_published: true, category_published: true,
+  }),
+}));
+
 const auth = vi.hoisted(() => ({
   role: "administrator" as "administrator" | "contributor" | "learner",
   handleError: vi.fn(),
@@ -259,6 +266,8 @@ describe("JHEP-126 administrator practice exam publishing UI", () => {
         certification_id: certification.id,
         category_id: category.id,
         question_count: 2,
+        short_answer_count: 0,
+        essay_count: 0,
       });
     });
     expect(await screen.findByRole("button", { name: "Manage Science practice" })).toBeTruthy();
@@ -306,6 +315,8 @@ describe("JHEP-126 administrator practice exam publishing UI", () => {
         certification_id: certification.id,
         category_id: category.id,
         question_count: 2,
+        short_answer_count: 0,
+        essay_count: 0,
       });
 
       // Before the fix this either replaces the new exam with BIG, or hides
