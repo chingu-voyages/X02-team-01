@@ -560,6 +560,8 @@ def list_managed_questions(
         "in_review",
         "approved",
         "rejected",
+        # JHEP-115 dashboard shortcut: both pending-review states at once.
+        "review_queue",
     ]
     | None = None,
     publication_status: Literal[

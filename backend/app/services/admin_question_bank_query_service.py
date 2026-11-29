@@ -171,7 +171,14 @@ def query_question_bank(
         statement = statement.where(QuestionVersion.question_type == question_type)
 
     if review_status is not None:
-        statement = statement.where(QuestionVersion.review_status == review_status)
+        # JHEP-115: "review_queue" is the dashboard shortcut that surfaces
+        # both pending-review states (Submitted and In Review) at once.
+        if review_status == "review_queue":
+            statement = statement.where(
+                QuestionVersion.review_status.in_(["submitted", "in_review"])
+            )
+        else:
+            statement = statement.where(QuestionVersion.review_status == review_status)
 
     if publication_status is not None:
         statement = statement.where(

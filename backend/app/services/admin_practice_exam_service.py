@@ -12,7 +12,9 @@ from sqlalchemy.exc import IntegrityError
 from sqlmodel import Session, select
 
 from app.core.config import settings
+from app.core.exam_question_mix import configured_question_mix, mix_shortages
 from app.models import Category, Certification, ExamAttempt, PracticeExam
+from app.repositories.exam_question_mix_repository import eligible_type_counts
 from app.repositories.question_eligibility import eligible_exam_questions_statement
 from app.schemas.admin_practice_exam import (
     PracticeExamConfigurationUpdate,
@@ -77,6 +79,8 @@ class PracticeExamDetails:
     question_count: int | None
     status: str
     readiness: ExamReadiness
+    short_answer_count: int | None = None
+    essay_count: int | None = None
 
 
 def _eligible_question_count(session: Session, exam: PracticeExam) -> int:
@@ -151,6 +155,18 @@ def _readiness(
             )
         )
 
+    required_mix = configured_question_mix(
+        count, exam.short_answer_count, exam.essay_count
+    )
+    if required_mix is not None:
+        available_by_type = eligible_type_counts(
+            session, exam.certification_id, exam.category_id
+        )
+        for index, message in enumerate(mix_shortages(required_mix, available_by_type)):
+            issues.append(
+                ReadinessIssue(f"INSUFFICIENT_QUESTION_TYPE_{index}", message)
+            )
+
     return ExamReadiness(
         ready=not issues,
         required_question_count=count,
@@ -175,6 +191,8 @@ def _details(
         question_count=exam.question_count,
         status=exam.status,
         readiness=_readiness(session, exam, certification, category),
+        short_answer_count=exam.short_answer_count,
+        essay_count=exam.essay_count,
     )
 
 
@@ -229,6 +247,8 @@ def create_practice_exam(
         category_id=payload.category_id,
         name=payload.name,
         question_count=payload.question_count,
+        short_answer_count=payload.short_answer_count,
+        essay_count=payload.essay_count,
         status="draft",
     )
     try:
@@ -272,7 +292,7 @@ def update_practice_exam(
             or payload.name != exam.name
         ):
             raise PracticeExamNotEditableError(
-                "Only the question count can be changed for an unpublished practice exam"
+                "Only the question count and mix can be changed for an unpublished practice exam"
             )
 
         certification = session.get(Certification, payload.certification_id)
@@ -292,6 +312,18 @@ def update_practice_exam(
         if existing is not None:
             raise PracticeExamNameConflictError("Exam name already exists in category")
 
+        # An older client omitting both fields must not clear a custom mix.
+        mix_supplied = "short_answer_count" in payload.model_fields_set
+        short_count = (
+            payload.short_answer_count if mix_supplied else exam.short_answer_count
+        )
+        essay_count = payload.essay_count if mix_supplied else exam.essay_count
+        try:
+            configured_question_mix(payload.question_count, short_count, essay_count)
+        except ValueError as exc:
+            raise PracticeExamNotEditableError(str(exc)) from exc
+        exam.short_answer_count = short_count
+        exam.essay_count = essay_count
         exam.certification_id = payload.certification_id
         exam.category_id = payload.category_id
         exam.name = payload.name
