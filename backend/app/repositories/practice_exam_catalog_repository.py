@@ -1,17 +1,13 @@
-"""Learner-visible published practice exams backed by live question eligibility.
-
-A published flag alone does not imply an exam is currently startable: parents
-must still be published and sufficient active, approved questions must remain.
-"""
+"""Learner-visible exams whose live eligible pool satisfies their saved mix."""
 
 from dataclasses import dataclass
 from uuid import UUID
 
-from sqlalchemy import and_, func
+from sqlalchemy import and_, case, func, or_
 from sqlmodel import Session, select
 
 from app.core.config import settings
-from app.models import Category, Certification, PracticeExam
+from app.models import Category, Certification, PracticeExam, QuestionVersion
 from app.repositories.question_eligibility import eligible_exam_questions_statement
 
 
@@ -32,19 +28,43 @@ class SQLModelPracticeExamCatalogRepository:
         self._session = session
 
     def list_available(self) -> list[AvailablePracticeExam]:
-        """List only exams that can currently produce a complete new attempt."""
         eligible = eligible_exam_questions_statement().subquery()
+
+        def type_count(kind: str):
+            return func.count(
+                case(
+                    (QuestionVersion.question_type == kind, eligible.c.question_id),
+                    else_=None,
+                ).distinct()
+            ).label(kind)
+
         counts = (
             select(
                 eligible.c.certification_id.label("certification_id"),
                 eligible.c.category_id.label("category_id"),
                 func.count(eligible.c.question_id.distinct()).label("available"),
+                type_count("multiple_choice"),
+                type_count("short_answer"),
+                type_count("essay"),
             )
+            .select_from(eligible)
+            .join(QuestionVersion, QuestionVersion.id == eligible.c.question_version_id)
             .where(eligible.c.category_id.is_not(None))
             .group_by(eligible.c.certification_id, eligible.c.category_id)
             .subquery()
         )
-
+        legacy_mix = and_(
+            PracticeExam.short_answer_count.is_(None),
+            PracticeExam.essay_count.is_(None),
+        )
+        exact_mix_available = and_(
+            counts.c.short_answer >= PracticeExam.short_answer_count,
+            counts.c.essay >= PracticeExam.essay_count,
+            counts.c.multiple_choice
+            >= PracticeExam.question_count
+            - PracticeExam.short_answer_count
+            - PracticeExam.essay_count,
+        )
         rows = self._session.exec(
             select(
                 PracticeExam.id,
@@ -81,6 +101,7 @@ class SQLModelPracticeExamCatalogRepository:
                 Category.is_published.is_(True),
                 Certification.passing_threshold_pct.is_not(None),
                 counts.c.available >= PracticeExam.question_count,
+                or_(legacy_mix, exact_mix_available),
             )
             .order_by(
                 func.lower(Certification.name),
@@ -89,7 +110,6 @@ class SQLModelPracticeExamCatalogRepository:
                 PracticeExam.id,
             )
         ).all()
-
         return [
             AvailablePracticeExam(
                 id=row.id,

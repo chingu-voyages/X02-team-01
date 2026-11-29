@@ -13,6 +13,13 @@ import {
 } from "@/lib/admin-practice-exam-api";
 import type { AdminPracticeExam } from "@/types/admin-practice-exam-api.types";
 
+vi.mock("@/lib/exam-question-mix-api", () => ({
+  getQuestionTypeAvailability: (_token: string, certificationId: string, categoryId: string) => Promise.resolve({
+    certification_id: certificationId, category_id: categoryId, multiple_choice: 5, short_answer: 0, essay: 0,
+    certification_published: true, category_published: true,
+  }),
+}));
+
 const auth = vi.hoisted(() => ({
   role: "administrator" as "administrator" | "contributor" | "learner",
   handleError: vi.fn(),
@@ -140,6 +147,8 @@ describe("JHEP-107 exam configuration editing", () => {
       certification_id: certification.id,
       category_id: category.id,
       question_count: 6,
+      short_answer_count: null,
+      essay_count: null,
     }));
     expect((await screen.findByRole("button", { name: "Manage Updated exam" })).textContent).toContain("6 questions");
     expect(screen.queryByRole("button", { name: "Manage Science practice" })).toBeNull();
@@ -163,6 +172,8 @@ describe("JHEP-107 exam configuration editing", () => {
       certification_id: secondCertification.id,
       category_id: secondCategory.id,
       question_count: 2,
+      short_answer_count: null,
+      essay_count: null,
     }));
   });
 
@@ -206,7 +217,7 @@ describe("JHEP-107 exam configuration editing", () => {
     expect(fields.getByRole("button", { name: "Save changes" })).toHaveProperty("disabled", false);
     await user.selectOptions(fields.getByLabelText("Certification"), secondCertification.id);
     expect(fields.queryByText("5 eligible published questions")).toBeNull();
-    expect(fields.getByText("Question availability will be checked after you save.")).toBeTruthy();
+    expect(fields.getByText("See the question mix below for live availability by type.")).toBeTruthy();
   });
 
   it("returns keyboard focus to the edit button after cancellation", async () => {
@@ -237,6 +248,7 @@ describe("JHEP-107 exam configuration editing", () => {
     await user.click(fields.getByRole("button", { name: "Save changes" }));
     await waitFor(() => expect(update).toHaveBeenCalledWith("admin-token", draft.id, {
       name: draft.name, certification_id: certification.id, category_id: category.id, question_count: 3,
+      short_answer_count: null, essay_count: null,
     }));
   });
 

@@ -19,6 +19,8 @@ import {
 } from "lucide-react";
 
 import PageHeader from "@/components/layouts/PageHeader";
+import ExamQuestionMixFields from "@/features/admin/ExamQuestionMixFields";
+import { savedQuestionMixSummary, validateQuestionMix } from "@/lib/exam-question-mix";
 import { useDemoSession } from "@/features/auth/AuthProvider";
 import { ApiError } from "@/lib/api-client";
 import {
@@ -246,7 +248,7 @@ function ExamActionConfirmation({
         ) : (
           <p id="exam-confirm-description" className="mt-3 text-sm leading-6 text-[#606b72]">
             {publishing
-              ? `Publish “${exam.name}” with ${exam.question_count ?? "the configured number of"} questions? Learners will be able to see and start it.`
+              ? `Publish “${exam.name}” with ${exam.question_count ?? "the configured number of"} questions? ${savedQuestionMixSummary(exam)}. Learners will be able to see and start it.`
               : `Unpublish “${exam.name}”? New learner attempts will be blocked. Started attempts can finish and completed results remain available.`}
           </p>
         )}
@@ -316,6 +318,9 @@ export default function AdminPracticeExamsPage() {
   const [certificationId, setCertificationId] = useState("");
   const [categoryId, setCategoryId] = useState("");
   const [questionCount, setQuestionCount] = useState("10");
+  const [exactQuestionMix, setExactQuestionMix] = useState(true);
+  const [shortAnswerCount, setShortAnswerCount] = useState("0");
+  const [essayCount, setEssayCount] = useState("0");
   const [formError, setFormError] = useState("");
   const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
   const [saving, setSaving] = useState(false);
@@ -587,6 +592,9 @@ export default function AdminPracticeExamsPage() {
     setCertificationId(certifications[0]?.id ?? "");
     setCategoryId("");
     setQuestionCount("10");
+    setExactQuestionMix(true);
+    setShortAnswerCount("0");
+    setEssayCount("0");
     clearFormFeedback();
   }
 
@@ -599,6 +607,9 @@ export default function AdminPracticeExamsPage() {
     setCertificationId(exam.certification_id);
     setCategoryId(exam.category_id);
     setQuestionCount(exam.question_count === null ? "" : String(exam.question_count));
+    setExactQuestionMix(typeof exam.short_answer_count === "number" && typeof exam.essay_count === "number");
+    setShortAnswerCount(String(exam.short_answer_count ?? 0));
+    setEssayCount(String(exam.essay_count ?? 0));
     setMobilePanel("details");
     clearFormFeedback();
     setActionError(null);
@@ -631,6 +642,15 @@ export default function AdminPracticeExamsPage() {
       return;
     }
 
+    const mix = validateQuestionMix(questionCount, shortAnswerCount, essayCount);
+    if (exactQuestionMix && !mix.counts) {
+      setFieldErrors({});
+      setFormError(mix.error);
+      const inputId = mix.field === "essay" ? "exam-essay-count" : "exam-short-answer-count";
+      event.currentTarget.querySelector<HTMLInputElement>(`#${inputId}`)?.focus();
+      return;
+    }
+
     setSaving(true);
     clearFormFeedback();
     setActionError(null);
@@ -640,6 +660,8 @@ export default function AdminPracticeExamsPage() {
       certification_id: certId,
       category_id: catId,
       question_count: count,
+      short_answer_count: exactQuestionMix ? mix.counts!.short_answer : null,
+      essay_count: exactQuestionMix ? mix.counts!.essay : null,
     };
     try {
       const saved = editingExam
@@ -866,7 +888,7 @@ export default function AdminPracticeExamsPage() {
           </h2>
           <p className="mt-1 text-sm text-[#687178]">
             {countOnly
-              ? "Only the question count can be changed for an unpublished exam. Existing attempts retain their original questions and order."
+              ? "Only the question count and mix can be changed for an unpublished exam. Existing attempts retain their original questions and order."
               : editingExam
                 ? "Update this draft configuration. Saving does not publish the exam."
                 : "Exams start as Draft. Publication requires valid configuration and enough published questions."}
@@ -990,11 +1012,21 @@ export default function AdminPracticeExamsPage() {
                     )}
                   </>
                 ) : (
-                  <p className="text-[#687178]">Question availability will be checked after you save.</p>
+                  <p className="text-[#687178]">See the question mix below for live availability by type.</p>
                 )}
               </div>
             </div>
           </div>
+          <ExamQuestionMixFields
+            token={token} certificationId={certificationId} categoryId={categoryId}
+            total={questionCount} shortAnswers={shortAnswerCount} essays={essayCount}
+            exact={exactQuestionMix}
+            allowAutomatic={Boolean(editingExam && (editingExam.short_answer_count ?? null) === null && (editingExam.essay_count ?? null) === null)}
+            disabled={saving}
+            onExactChange={(value) => { setExactQuestionMix(value); clearFormFeedback(); }}
+            onShortAnswersChange={(value) => { setShortAnswerCount(value); clearFormFeedback(); }}
+            onEssaysChange={(value) => { setEssayCount(value); clearFormFeedback(); }}
+          />
           <div className="mt-5 flex flex-col gap-2 border-t border-[#d9dde0] pt-4 sm:flex-row sm:justify-end">
             <button
               type="button"
@@ -1149,7 +1181,7 @@ export default function AdminPracticeExamsPage() {
                   )}
                 </div>
                 {selectedExam.status === "published" && (
-                  <p className="mb-3 text-xs text-[#687178]">Unpublish the exam before editing its question count.</p>
+                  <p className="mb-3 text-xs text-[#687178]">Unpublish the exam before editing its question count or mix.</p>
                 )}
                 <dl className="grid grid-cols-1 gap-y-1 text-sm sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] sm:gap-x-4 sm:gap-y-3">
                   <dt className="text-[#687178]">Certification</dt>
@@ -1158,6 +1190,8 @@ export default function AdminPracticeExamsPage() {
                   <dd className="mb-2 min-w-0 font-medium [overflow-wrap:anywhere] sm:mb-0 sm:text-right">{selectedExam.category_name}</dd>
                   <dt className="text-[#687178]">Question count</dt>
                   <dd className="mb-2 min-w-0 font-medium [overflow-wrap:anywhere] sm:mb-0 sm:text-right">{selectedExam.question_count ?? "Not configured"}</dd>
+                  <dt className="text-[#687178]">Question mix</dt>
+                  <dd className="mb-2 min-w-0 font-medium [overflow-wrap:anywhere] sm:mb-0 sm:text-right">{savedQuestionMixSummary(selectedExam)}</dd>
                   <dt className="text-[#687178]">Passing threshold</dt>
                   <dd className="mb-2 min-w-0 font-medium [overflow-wrap:anywhere] sm:mb-0 sm:text-right">
                     {selectedCertification?.passing_threshold_pct === null ||

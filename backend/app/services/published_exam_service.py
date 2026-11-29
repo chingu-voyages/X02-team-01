@@ -11,7 +11,9 @@ from uuid import UUID
 
 from sqlmodel import select
 
+from app.core.exam_question_mix import configured_question_mix
 from app.models import Category, Certification, PracticeExam
+from app.repositories.exam_question_mix_repository import QuestionMixUnavailableError
 from app.services.exam_service import CreatedExam, ExamService
 
 
@@ -109,7 +111,15 @@ class PublishedExamService(ExamService):
                 question_count=published.question_count,
                 category_id=published.category_id,
                 practice_exam_id=published.id,
+                question_mix=configured_question_mix(
+                    published.question_count,
+                    published.short_answer_count,
+                    published.essay_count,
+                ),
             )
+        except QuestionMixUnavailableError as exc:
+            self._session.rollback()
+            raise PracticeExamUnavailableError(str(exc)) from exc
         except Exception:
             # In the base service errors roll back internally. For early
             # availability rejections, this releases any FOR SHARE lock.
