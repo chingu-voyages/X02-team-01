@@ -282,7 +282,18 @@ test.describe("JHEP-72 individual completed question review", () => {
         await expect(list(page).getByRole("listitem")).toHaveCount(6);
       }
       await openFromList(page, attempt, details[0]);
+      // JHEP-200 adds two controls before the question navigation.
+      // Wait for the saved-state read before checking the actual tab order.
+      const journalControls = page.getByRole("region", { name: "Save this question", exact: true });
+      const saveQuestion = journalControls.getByRole("button", { name: "Save question", exact: true });
+      const openJournal = journalControls.getByRole("link", { name: "Open journal", exact: true });
+      await expect(saveQuestion).toBeEnabled();
       await back(page).focus();
+      await expect(back(page)).toBeFocused();
+      await page.keyboard.press("Tab");
+      await expect(saveQuestion).toBeFocused();
+      await page.keyboard.press("Tab");
+      await expect(openJournal).toBeFocused();
       await page.keyboard.press("Tab");
       await expect(page.getByRole("link", { name: "Next question", exact: true })).toBeFocused();
       await page.keyboard.press("Enter");
