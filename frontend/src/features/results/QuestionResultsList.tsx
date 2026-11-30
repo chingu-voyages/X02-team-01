@@ -180,13 +180,13 @@ export default function QuestionResultsList({
 
               {/* Card Body */}
               <div className="space-y-3.5 p-4 sm:p-5">
-                <p className="whitespace-pre-wrap text-sm leading-6 text-brand-text [overflow-wrap:anywhere]">
+                <p className="whitespace-pre-wrap text-sm leading-6 text-brand-text wrap-anywhere">
                   {question.question_text}
                 </p>
 
                 {question.learner_response && (
                   <div className="rounded-xl border border-brand-border border-l-3 border-l-brand-primary/50 bg-brand-surface/55 p-3.5">
-                    <p className="whitespace-pre-wrap text-sm leading-6 text-brand-text/90 [overflow-wrap:anywhere]">
+                    <p className="whitespace-pre-wrap text-sm leading-6 text-brand-text/90 wrap-anywhere">
                       <span className="font-bold text-brand-primary">
                         Your response:
                       </span>{" "}
@@ -221,12 +221,12 @@ export default function QuestionResultsList({
                 )}
 
                 {question.feedback && (
-                  <div className="flex items-start gap-2.5 rounded-xl border border-brand-primary/25 border-l-3 border-l-brand-primary bg-brand-primary/[0.05] p-3.5 text-sm leading-6 text-brand-text">
+                  <div className="flex items-start gap-2.5 rounded-xl border border-brand-primary/25 border-l-3 border-l-brand-primary bg-brand-primary/5 p-3.5 text-sm leading-6 text-brand-text">
                     <MessageSquareText
                       aria-hidden="true"
                       className="mt-1 size-4 shrink-0 text-brand-primary"
                     />
-                    <p className="min-w-0 whitespace-pre-wrap [overflow-wrap:anywhere]">
+                    <p className="min-w-0 whitespace-pre-wrap wrap-anywhere">
                       <span className="font-bold text-brand-primary">
                         Feedback:
                       </span>{" "}
