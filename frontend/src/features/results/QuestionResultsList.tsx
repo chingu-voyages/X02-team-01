@@ -1,14 +1,114 @@
+import {
+  CheckCircle2,
+  ClipboardCheck,
+  Clock,
+  Info,
+  MessageSquareText,
+  Sparkles,
+  XCircle,
+} from "lucide-react";
+
 import type { QuestionResult } from "@/types/exam-api.types";
 
 interface QuestionResultsListProps {
   questions: QuestionResult[];
 }
 
-const statusLabels: Record<QuestionResult["status"], string> = {
-  graded: "Graded",
-  pending_manual_grading: "Awaiting manual review",
+type OutcomeTone = "full" | "partial" | "zero" | "pending" | "unavailable";
+
+const outcomeLabels: Record<OutcomeTone, string> = {
+  full: "Correct",
+  partial: "Partial credit",
+  zero: "Incorrect",
+  pending: "Awaiting manual review",
   unavailable: "Not graded",
 };
+
+function getOutcomeTone(question: QuestionResult): OutcomeTone {
+  if (question.status === "pending_manual_grading") return "pending";
+  if (question.status === "unavailable") return "unavailable";
+  if (question.points_earned >= question.max_points && question.max_points > 0) {
+    return "full";
+  }
+  if (question.points_earned > 0) return "partial";
+  return "zero";
+}
+
+const cardToneStyles: Record<
+  OutcomeTone,
+  {
+    card: string;
+    header: string;
+    badge: string;
+    scorePill: string;
+  }
+> = {
+  full: {
+    card: "border-emerald-200/90 border-l-4 border-l-emerald-600",
+    header: "border-emerald-100 bg-emerald-50/65",
+    badge: "border-emerald-200 bg-white text-emerald-800",
+    scorePill: "border-emerald-200 bg-emerald-100/80 text-emerald-900",
+  },
+  partial: {
+    card: "border-amber-200/90 border-l-4 border-l-amber-500",
+    header: "border-amber-100 bg-amber-50/65",
+    badge: "border-amber-200 bg-white text-amber-900",
+    scorePill: "border-amber-200 bg-amber-100/80 text-amber-950",
+  },
+  zero: {
+    card: "border-rose-200/90 border-l-4 border-l-rose-500",
+    header: "border-rose-100 bg-rose-50/65",
+    badge: "border-rose-200 bg-white text-rose-800",
+    scorePill: "border-rose-200 bg-rose-100/80 text-rose-900",
+  },
+  pending: {
+    card: "border-brand-accent/45 border-l-4 border-l-brand-accent",
+    header: "border-brand-accent/25 bg-brand-accent-tint/65",
+    badge: "border-brand-accent/45 bg-white text-amber-950",
+    scorePill: "",
+  },
+  unavailable: {
+    card: "border-brand-border border-l-4 border-l-brand-secondary",
+    header: "border-brand-border/80 bg-brand-surface/70",
+    badge: "border-brand-border bg-white text-brand-text/75",
+    scorePill: "",
+  },
+};
+
+function OutcomeStatusIcon({ tone }: { tone: OutcomeTone }) {
+  if (tone === "full") {
+    return (
+      <CheckCircle2
+        aria-hidden="true"
+        className="size-3.5 shrink-0 text-emerald-600"
+      />
+    );
+  }
+  if (tone === "partial") {
+    return (
+      <Sparkles
+        aria-hidden="true"
+        className="size-3.5 shrink-0 text-amber-600"
+      />
+    );
+  }
+  if (tone === "zero") {
+    return (
+      <XCircle aria-hidden="true" className="size-3.5 shrink-0 text-rose-600" />
+    );
+  }
+  if (tone === "pending") {
+    return (
+      <Clock aria-hidden="true" className="size-3.5 shrink-0 text-amber-800" />
+    );
+  }
+  return (
+    <Info
+      aria-hidden="true"
+      className="size-3.5 shrink-0 text-brand-text/60"
+    />
+  );
+}
 
 export default function QuestionResultsList({
   questions,
@@ -18,67 +118,126 @@ export default function QuestionResultsList({
   return (
     <section
       aria-labelledby="question-results-heading"
-      className="min-w-0 rounded-md border border-[#cbd0d3] bg-white p-5"
+      className="min-w-0 overflow-hidden rounded-2xl border border-brand-border bg-white shadow-2xs"
     >
-      <h2
-        id="question-results-heading"
-        className="text-lg font-bold text-[#303639]"
-      >
-        Question breakdown
-      </h2>
-      <ul className="mt-4 min-w-0 space-y-4">
-        {questions.map((question) => (
-          <li
-            key={question.question_version_id}
-            className="min-w-0 rounded-md border border-[#e2e5e7] p-4"
+      <div className="flex items-center gap-3 border-b border-brand-border bg-brand-surface/55 px-5 py-4 sm:px-6">
+        <div className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-brand-primary text-white shadow-2xs">
+          <ClipboardCheck aria-hidden="true" className="size-5" />
+        </div>
+        <div>
+          <p className="text-[11px] font-bold uppercase tracking-wider text-brand-primary">
+            Attempt Review
+          </p>
+          <h2
+            id="question-results-heading"
+            className="text-lg font-bold text-brand-text sm:text-xl"
           >
-            <div className="flex flex-wrap items-start justify-between gap-3">
-              <p className="text-sm font-semibold text-[#303639]">
-                Question {question.position}
-              </p>
-              <p
-                className={`text-xs font-semibold uppercase tracking-wide ${
-                  question.status === "graded"
-                    ? "text-emerald-700"
-                    : question.status === "pending_manual_grading"
-                      ? "text-amber-700"
-                      : "text-[#687178]"
-                }`}
+            Question breakdown
+          </h2>
+        </div>
+      </div>
+
+      <ul className="min-w-0 space-y-4 p-4 sm:p-6">
+        {questions.map((question) => {
+          const tone = getOutcomeTone(question);
+          const styles = cardToneStyles[tone];
+
+          return (
+            <li
+              key={question.question_version_id}
+              className={`min-w-0 overflow-hidden rounded-xl border bg-white shadow-2xs transition-colors ${styles.card}`}
+            >
+              {/* Tinted Card Header */}
+              <div
+                className={`flex flex-wrap items-center justify-between gap-2.5 border-b px-4 py-3 sm:px-5 ${styles.header}`}
               >
-                {statusLabels[question.status]}
-              </p>
-            </div>
-            <p className="mt-2 whitespace-pre-wrap text-sm leading-6 text-[#303639] [overflow-wrap:anywhere]">
-              {question.question_text}
-            </p>
-            {question.learner_response && (
-              <p className="mt-2 whitespace-pre-wrap rounded-md bg-[#f8f9fa] p-3 text-sm leading-6 text-[#687178] [overflow-wrap:anywhere]">
-                Your response: {question.learner_response}
-              </p>
-            )}
-            {question.status === "graded" && (
-              <p className="mt-2 text-sm font-medium text-[#303639]">
-                Score: {question.points_earned}/{question.max_points}
-              </p>
-            )}
-            {question.status === "pending_manual_grading" && (
-              <p className="mt-2 text-sm text-[#687178]">
-                A final human grade is still pending for this response.
-              </p>
-            )}
-            {question.status === "unavailable" && (
-              <p className="mt-2 text-sm text-[#687178]">
-                This question has no gradable response and is not counted as a
-                failure.
-              </p>
-            )}
-            {question.feedback && (
-              <p className="mt-2 whitespace-pre-wrap text-sm leading-6 text-[#303639] [overflow-wrap:anywhere]">
-                Feedback: {question.feedback}
-              </p>
-            )}
-          </li>
-        ))}
+                <div className="flex items-center gap-2.5">
+                  <span className="inline-flex size-6 items-center justify-center rounded-full bg-brand-primary text-xs font-bold text-white">
+                    {question.position}
+                  </span>
+                  <p className="text-sm font-bold text-brand-text">
+                    Question {question.position}
+                  </p>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  {question.status === "graded" && question.max_points > 1 && (
+                    <p
+                      className={`rounded-full border px-2.5 py-0.5 text-xs font-bold ${styles.scorePill}`}
+                    >
+                      {question.points_earned}/{question.max_points} pts
+                    </p>
+                  )}
+
+                  <span
+                    className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-bold shadow-2xs ${styles.badge}`}
+                  >
+                    <OutcomeStatusIcon tone={tone} />
+                    <span>{outcomeLabels[tone]}</span>
+                  </span>
+                </div>
+              </div>
+
+              {/* Card Body */}
+              <div className="space-y-3.5 p-4 sm:p-5">
+                <p className="whitespace-pre-wrap text-sm leading-6 text-brand-text [overflow-wrap:anywhere]">
+                  {question.question_text}
+                </p>
+
+                {question.learner_response && (
+                  <div className="rounded-xl border border-brand-border border-l-3 border-l-brand-primary/50 bg-brand-surface/55 p-3.5">
+                    <p className="whitespace-pre-wrap text-sm leading-6 text-brand-text/90 [overflow-wrap:anywhere]">
+                      <span className="font-bold text-brand-primary">
+                        Your response:
+                      </span>{" "}
+                      {question.learner_response}
+                    </p>
+                  </div>
+                )}
+
+                {question.status === "pending_manual_grading" && (
+                  <p className="flex items-start gap-2 rounded-xl border border-brand-accent/40 bg-brand-accent-tint/60 px-3.5 py-2.5 text-xs font-medium text-amber-950 sm:text-sm">
+                    <Clock
+                      aria-hidden="true"
+                      className="mt-0.5 size-4 shrink-0 text-amber-800"
+                    />
+                    <span>
+                      A final human grade is still pending for this response.
+                    </span>
+                  </p>
+                )}
+
+                {question.status === "unavailable" && (
+                  <p className="flex items-start gap-2 rounded-xl border border-brand-border bg-brand-surface/50 px-3.5 py-2.5 text-xs text-brand-text/75 sm:text-sm">
+                    <Info
+                      aria-hidden="true"
+                      className="mt-0.5 size-4 shrink-0 text-brand-text/60"
+                    />
+                    <span>
+                      This question has no gradable response and is not counted
+                      as a failure.
+                    </span>
+                  </p>
+                )}
+
+                {question.feedback && (
+                  <div className="flex items-start gap-2.5 rounded-xl border border-brand-primary/25 border-l-3 border-l-brand-primary bg-brand-primary/[0.05] p-3.5 text-sm leading-6 text-brand-text">
+                    <MessageSquareText
+                      aria-hidden="true"
+                      className="mt-1 size-4 shrink-0 text-brand-primary"
+                    />
+                    <p className="min-w-0 whitespace-pre-wrap [overflow-wrap:anywhere]">
+                      <span className="font-bold text-brand-primary">
+                        Feedback:
+                      </span>{" "}
+                      {question.feedback}
+                    </p>
+                  </div>
+                )}
+              </div>
+            </li>
+          );
+        })}
       </ul>
     </section>
   );
