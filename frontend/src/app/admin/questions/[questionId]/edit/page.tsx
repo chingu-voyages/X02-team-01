@@ -25,6 +25,7 @@ import type {
 } from "@/types/admin-question-api.types";
 
 type LoadStatus = "loading" | "ready" | "error";
+type LoadScope = { questionId: string; token: string };
 
 export default function EditAdminQuestionPage() {
   const params = useParams<{
@@ -35,6 +36,7 @@ export default function EditAdminQuestionPage() {
 
   const questionId = params.questionId;
 
+  const [loadedScope, setLoadedScope] = useState<LoadScope | null>(null);
   const [question, setQuestion] = useState<AdminQuestionDetail | null>(null);
 
   const [categories, setCategories] = useState<PracticeCategory[]>([]);
@@ -62,6 +64,7 @@ export default function EditAdminQuestionPage() {
           return;
         }
 
+        setLoadedScope({ questionId, token });
         setQuestion(questionData);
 
         setCategories(categoryData);
@@ -81,6 +84,7 @@ export default function EditAdminQuestionPage() {
           return;
         }
 
+        setLoadedScope({ questionId, token });
         setLoadStatus("error");
 
         setLoadError(
@@ -107,7 +111,12 @@ export default function EditAdminQuestionPage() {
     return <p role="status">Checking session...</p>;
   }
 
-  if (loadStatus === "loading") {
+  // Never render the previous record while a different route/session loads.
+  if (
+    loadStatus === "loading" ||
+    loadedScope?.questionId !== questionId ||
+    loadedScope?.token !== token
+  ) {
     return <p role="status">Loading question editor...</p>;
   }
 
@@ -142,7 +151,12 @@ export default function EditAdminQuestionPage() {
   }
 
   async function saveQuestion(payload: AdminQuestionDraftEditRequest) {
-    const updated = await editManagedQuestion(token!, questionId, payload);
+    // The mutation target must match the record that populated the editor.
+    const updated = await editManagedQuestion(
+      token!,
+      question!.question_id,
+      payload,
+    );
 
     return updated.question_id;
   }

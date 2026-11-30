@@ -81,7 +81,10 @@ export default function QuestionMedia({ images }: QuestionMediaProps) {
   return (
     <div className="mb-6 space-y-4" aria-label="Question media">
       {orderedImages.map((image) => (
-        <HostedQuestionImage key={image.id} image={image} />
+        <HostedQuestionImage
+          key={JSON.stringify([image.id, image.url])}
+          image={image}
+        />
       ))}
     </div>
   );
