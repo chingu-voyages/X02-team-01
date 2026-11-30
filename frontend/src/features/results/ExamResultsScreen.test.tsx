@@ -201,7 +201,13 @@ describe("ExamResultsScreen", () => {
     ).toBeTruthy();
     expect(screen.getByText("Pass")).toBeTruthy();
     expect(screen.getByText("Score: 2/2")).toBeTruthy();
-    expect(screen.getByText("Feedback: Clear explanation.")).toBeTruthy();
+    expect(
+      screen.getByText(
+        (_, element) =>
+          element?.tagName === "P" &&
+          element.textContent === "Feedback: Clear explanation.",
+      ),
+    ).toBeTruthy();
     expect(screen.queryByText("Awaiting review")).toBeNull();
   });
 
@@ -240,6 +246,7 @@ describe("ExamResultsScreen", () => {
     expect(await screen.findByText("Fail")).toBeTruthy();
     expect(screen.queryByText(/away from the pass mark/)).toBeNull();
     expect(screen.getByText("Score: 0/2")).toBeTruthy();
+    expect(screen.getByText("Score: 1/1")).toBeTruthy();
   });
 
   it("calls logout when the API responds with 401 Unauthorized", async () => {
