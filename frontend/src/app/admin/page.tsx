@@ -1,9 +1,5 @@
-"use client";
+import AdminDashboardScreen from "@/features/admin/dashboard/AdminDashboardScreen";
 
-// JHEP-115: thin route composition of the shared dashboard overview
-// component (the app/users lesson — never duplicate page logic here).
-import AdminOverviewPage from "@/features/admin/AdminOverviewPage";
-
-export default function Page() {
-  return <AdminOverviewPage />;
+export default function AdminOverviewPage() {
+  return <AdminDashboardScreen />;
 }
