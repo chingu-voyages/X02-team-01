@@ -109,7 +109,14 @@ test.describe("JHEP-200 real-backend answer journal", () => {
     expect(payload.items.map((item) => item.attempt_id)).toEqual([second.attempt_id, first.attempt_id]);
     await openJournal(page);
     for (const entry of payload.items) {
-      await expect(entryRow(page, entry).getByText(entry.attempt_id === first.attempt_id ? "Correct" : "Incorrect", { exact: true })).toBeVisible();
+      const row = entryRow(page, entry);
+      await expect(row.getByText(entry.attempt_id === first.attempt_id ? "Correct" : "Incorrect", { exact: true })).toBeVisible();
+      await expect(row.getByText("Original attempt", { exact: true })).toBeVisible();
+      await expect(row.locator(`time[datetime="${entry.submitted_at}"]`)).toBeVisible();
+      const shortId = entry.attempt_id.slice(0, 8);
+      await expect(row).not.toContainText(shortId);
+      await expect(row.locator(`[title*="${shortId}"]`)).toHaveCount(0);
+      await expect(row.getByRole("link", { name: /^Review question / })).not.toHaveAccessibleName(new RegExp(shortId));
       const expectedUrl = new URL(`${detailPath(entry.attempt_id, entry.question_version_id)}?from=journal&journalOffset=0`, page.url()).href;
       await entryRow(page, entry).getByRole("link", { name: /^Review question / }).click();
       await expect(page).toHaveURL(expectedUrl);

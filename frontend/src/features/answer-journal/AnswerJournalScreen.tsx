@@ -185,11 +185,11 @@ function JournalCard({ entry, offset, busy, removal, onRemove, onCancel }: CardP
         <h2 id={`${id}-title`} className="text-base leading-relaxed font-semibold [overflow-wrap:anywhere] sm:text-lg">{entry.preview}</h2>
         <dl className="grid min-w-0 grid-cols-1 gap-x-6 gap-y-3 text-sm sm:grid-cols-2">
           <div className="min-w-0"><dt className="text-brand-text/70">Source exam</dt><dd className="mt-1 font-medium [overflow-wrap:anywhere]">{entry.source_exam_name}</dd><dd className="mt-1 text-brand-text/80 [overflow-wrap:anywhere]">{entry.certification_name}</dd></div>
-          <div className="min-w-0"><dt className="text-brand-text/70">Original attempt</dt><dd className="mt-1">{formatJournalDate(entry.submitted_at)}</dd><dd className="mt-1 text-brand-text/80" title={entry.attempt_id}>Attempt {entry.attempt_id.slice(0, 8)}</dd></div>
+          <div className="min-w-0"><dt className="text-brand-text/70">Original attempt</dt><dd className="mt-1"><time dateTime={entry.submitted_at ?? undefined}>{formatJournalDate(entry.submitted_at)}</time></dd></div>
           <div><dt className="text-brand-text/70">Saved</dt><dd className="mt-1"><time dateTime={entry.saved_at}>{formatJournalDate(entry.saved_at)}</time></dd></div>
         </dl>
         <div className="flex flex-col gap-2 sm:flex-row">
-          <Link href={journalReviewHref(entry, offset)} prefetch={false} className={`${controlStyle} flex-1 border-brand-primary`} aria-label={`Review question ${entry.position} from ${entry.source_exam_name}, attempt ${entry.attempt_id.slice(0, 8)}`}>Review question</Link>
+          <Link href={journalReviewHref(entry, offset)} prefetch={false} className={`${controlStyle} flex-1 border-brand-primary`} aria-label={`Review question ${entry.position} from ${entry.source_exam_name}, completed ${formatJournalDate(entry.submitted_at)}`}>Review question</Link>
           <button ref={trigger} type="button" className={controlStyle} disabled={busy} aria-expanded={confirming} aria-controls={confirming ? `${id}-confirm` : undefined} onClick={() => setConfirming(true)} aria-label={`Remove question ${entry.position} from journal`}><Trash2 aria-hidden="true" className="size-4" />Remove</button>
         </div>
         {confirming && <RemoveConfirmation id={`${id}-confirm`} pending={removal?.pending === true} disabled={busy} error={removal?.error ?? null} onConfirm={onRemove} onCancel={cancel} />}
