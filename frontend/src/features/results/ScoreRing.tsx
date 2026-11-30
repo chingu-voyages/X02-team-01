@@ -1,3 +1,5 @@
+import { formatScorePercent } from "@/lib/format-score-percent";
+
 interface ScoreRingProps {
   scorePercent: number | null;
   passingScorePercent?: number | null;
@@ -21,8 +23,7 @@ export default function ScoreRing({
   const strokeDashoffset =
     circumference - (clampedScore / 100) * circumference;
 
-  const formattedScore =
-    scorePercent === null ? "—" : `${Math.round(scorePercent)}%`;
+  const formattedScore = formatScorePercent(scorePercent);
 
   const passAngleDeg =
     passingScorePercent !== null

@@ -16,7 +16,6 @@ const list = () => screen.getByRole("list", { name: listName });
 const rows = () => within(list()).getAllByRole("listitem");
 const back = () => screen.getByRole("link", { name: "Back to practice exams" });
 const show = (token = "test-token") => render(<ExamHistoryScreen accessToken={token} />);
-const formatScore = (value: number) => new Intl.NumberFormat(undefined, { maximumFractionDigits: 4, style: "percent" }).format(value / 100);
 
 beforeEach(() => vi.resetAllMocks());
 afterEach(cleanup);
@@ -39,11 +38,31 @@ describe("ExamHistoryScreen", () => {
       if (history.attempts[i].submitted_at) expect(row.querySelector("time")?.getAttribute("datetime")).toBe(history.attempts[i].submitted_at);
     });
     expect(within(rows()[0]).getByText("Passed")).toBeTruthy();
-    expect(within(rows()[0]).getByText(formatScore(newest.score_percent!))).toBeTruthy();
+    expect(within(rows()[0]).getByText("86%")).toBeTruthy();
     expect(within(rows()[2]).getByText("Not passed")).toBeTruthy();
-    expect(within(rows()[2]).getByText(formatScore(earlier.score_percent!))).toBeTruthy();
+    expect(within(rows()[2]).getByText("55%")).toBeTruthy();
     expect(within(rows()[3]).getByRole("heading", { name: `${legacy.certification_name} — Practice exam` })).toBeTruthy();
     expect(within(rows()[4]).getByText("Completion date unavailable")).toBeTruthy();
+  });
+
+  it.each([
+    { score: 33.3333, label: "33%", passed: false },
+    { score: 16.6667, label: "17%", passed: false },
+    { score: 69.9999, label: "70%", passed: false },
+    { score: 70, label: "70%", passed: true },
+    { score: 0, label: "0%", passed: false },
+    { score: 100, label: "100%", passed: true },
+  ])("displays $score as $label without recomputing the outcome ($passed)", async ({ score, label, passed }) => {
+    const attempt = { ...newest, result_status: "finalized" as const, score_percent: score, passed };
+    load.mockResolvedValueOnce({ attempts: [attempt] });
+    show();
+    await screen.findByRole("list", { name: listName });
+    const row = within(rows()[0]);
+    expect(row.getByText(label)).toBeTruthy();
+    expect(row.getByText(passed ? "Passed" : "Not passed")).toBeTruthy();
+    expect(row.queryByText(passed ? "Not passed" : "Passed")).toBeNull();
+    expect(attempt.score_percent).toBe(score);
+    expect(attempt.passed).toBe(passed);
   });
 
   it("never shows a final score or pass/fail label for pending or unassessed results", async () => {

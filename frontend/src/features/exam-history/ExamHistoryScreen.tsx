@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { useAuth } from "@/features/auth/AuthProvider";
 import { ApiError } from "@/lib/api-client";
 import { getExamHistory } from "@/lib/exam-history";
+import { formatScorePercent } from "@/lib/format-score-percent";
 import type { ExamHistory, ExamHistoryAttempt } from "@/types/exam-history.types";
 
 type HistoryState =
@@ -45,7 +46,6 @@ function resultInfo(attempt: ExamHistoryAttempt) {
 const dateFormat = new Intl.DateTimeFormat(undefined, {
   year: "numeric", month: "short", day: "numeric", hour: "numeric", minute: "2-digit", timeZoneName: "short",
 });
-const scoreFormat = new Intl.NumberFormat(undefined, { maximumFractionDigits: 4, style: "percent" });
 
 function AttemptCard({ attempt, number }: { attempt: ExamHistoryAttempt; number: number | null }) {
   const name = attempt.name?.trim() || `${attempt.certification_name} — Practice exam`;
@@ -66,7 +66,7 @@ function AttemptCard({ attempt, number }: { attempt: ExamHistoryAttempt; number:
         </div>
         <div className="flex min-w-0 flex-col items-start gap-2 sm:items-end sm:text-right">
           {attempt.result_status === "finalized" && (
-            <p className="text-2xl font-bold tabular-nums"><span className="sr-only">Final score: </span>{scoreFormat.format(attempt.score_percent / 100)}</p>
+            <p className="text-2xl font-bold tabular-nums"><span className="sr-only">Final score: </span>{formatScorePercent(attempt.score_percent)}</p>
           )}
           <span className={`inline-flex max-w-full items-center gap-2 rounded-full px-3 py-1.5 text-sm font-semibold ${classes}`}>
             <Icon aria-hidden="true" className="size-4 shrink-0" />

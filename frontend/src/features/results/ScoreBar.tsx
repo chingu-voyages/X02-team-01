@@ -1,3 +1,5 @@
+import { formatScorePercent } from "@/lib/format-score-percent";
+
 interface ScoreBarProps {
   scorePercent: number;
   passingScorePercent: number;
@@ -31,7 +33,7 @@ export default function ScoreBar({
           className="absolute -translate-x-1/2 font-bold text-brand-text"
           style={{ left: `${clampedPass}%` }}
         >
-          Pass {Math.round(clampedPass)}%
+          Pass {formatScorePercent(clampedPass)}
         </span>
 
         <span>100%</span>
