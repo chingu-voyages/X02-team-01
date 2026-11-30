@@ -1,4 +1,6 @@
 import {
+  act,
+  fireEvent,
   render,
   screen,
   waitFor,
@@ -13,6 +15,7 @@ import {
 } from "vitest";
 
 import LoginForm from "./LoginForm";
+import { authSlowMs, authTimeoutMs } from "./auth-request";
 
 const mockSetToken = vi.fn();
 let mockReady = true;
@@ -433,4 +436,107 @@ it("keeps login controls disabled until authentication state is ready", async ()
     mockReady = true;
     global.fetch = originalFetch;
   }
+});
+
+
+describe("authentication request recovery", () => {
+  async function fillLogin() {
+    fireEvent.change(screen.getByLabelText(/email address/i), {
+      target: { value: "learner@example.com" },
+    });
+    fireEvent.change(screen.getByLabelText(/^password$/i), {
+      target: { value: "ExamplePassword123!" },
+    });
+  }
+
+  it("shows slow feedback, times out a stalled login, and permits a successful retry", async () => {
+    vi.useFakeTimers();
+    const originalFetch = global.fetch;
+    mockSetToken.mockClear();
+    const fetchMock = vi.fn()
+      .mockImplementationOnce(() => new Promise(() => {}))
+      .mockResolvedValueOnce({
+        ok: true, status: 200,
+        json: async () => ({ access_token: "retry-token", learner: { role: "learner" } }),
+      });
+    global.fetch = fetchMock;
+    try {
+      render(<LoginForm />);
+      await fillLogin();
+      fireEvent.click(screen.getByRole("button", { name: /^sign in$/i }));
+      expect(screen.getByRole("button", { name: /signing in/i })).toBeDisabled();
+      await act(async () => { await vi.advanceTimersByTimeAsync(authSlowMs); });
+      expect(screen.getByRole("status")).toHaveTextContent(/taking longer/i);
+      await act(async () => { await vi.advanceTimersByTimeAsync(authTimeoutMs - authSlowMs); });
+      expect(screen.getByRole("alert")).toHaveTextContent(/too long/i);
+      expect(fetchMock.mock.calls[0][1].signal.aborted).toBe(true);
+      expect(screen.queryByRole("status")).not.toBeInTheDocument();
+      expect(mockSetToken).not.toHaveBeenCalled();
+      expect(screen.getByLabelText(/email address/i)).toHaveValue("learner@example.com");
+      await act(async () => { fireEvent.click(screen.getByRole("button", { name: /^sign in$/i })); });
+      expect(mockSetToken).toHaveBeenCalledWith("retry-token", "/categories");
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+    } finally {
+      global.fetch = originalFetch;
+      vi.useRealTimers();
+    }
+  });
+
+  it.each([502, 503, 504])("reports service failure %s rather than invalid credentials", async (status) => {
+    const originalFetch = global.fetch;
+    mockSetToken.mockClear();
+    global.fetch = vi.fn().mockResolvedValue({ ok: false, status, json: async () => { throw new Error("non-JSON gateway"); } });
+    try {
+      render(<LoginForm />);
+      await fillLogin();
+      fireEvent.click(screen.getByRole("button", { name: /^sign in$/i }));
+      expect(await screen.findByRole("alert")).toHaveTextContent(/unable to connect|too long/i);
+      expect(screen.getByRole("button", { name: /^sign in$/i })).toBeEnabled();
+      expect(mockSetToken).not.toHaveBeenCalled();
+    } finally { global.fetch = originalFetch; }
+  });
+
+  it.each([
+    { label: "Safari-style rejection", response: () => Promise.reject(new TypeError("The string did not match the expected pattern.")) },
+    { label: "malformed response", response: () => Promise.resolve({ ok: true, status: 200, json: async () => ({ access_token: "token" }) }) },
+    { label: "incomplete MFA challenge", response: () => Promise.resolve({ ok: true, status: 200, json: async () => ({ access_token: "token", mfa_required: true }) }) },
+  ])("handles $label without exposing technical errors", async ({ response }) => {
+    const originalFetch = global.fetch;
+    mockSetToken.mockClear();
+    global.fetch = vi.fn().mockImplementation(response);
+    try {
+      render(<LoginForm />);
+      await fillLogin();
+      fireEvent.click(screen.getByRole("button", { name: /^sign in$/i }));
+      expect(await screen.findByRole("alert")).toHaveTextContent(/unable to connect/i);
+      expect(screen.getByRole("button", { name: /^sign in$/i })).toBeEnabled();
+      expect(mockSetToken).not.toHaveBeenCalled();
+      expect(screen.queryByText(/expected pattern/i)).not.toBeInTheDocument();
+    } finally { global.fetch = originalFetch; }
+  });
+
+  it("bounds a stalled MFA response body and restores verification controls", async () => {
+    vi.useFakeTimers();
+    const originalFetch = global.fetch;
+    mockSetToken.mockClear();
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce({ ok: true, status: 200, json: async () => ({ mfa_required: true, challenge_id: "challenge", access_token: "challenge-token" }) })
+      .mockResolvedValueOnce({ ok: true, status: 200, json: () => new Promise(() => {}) });
+    global.fetch = fetchMock;
+    try {
+      render(<LoginForm />);
+      await fillLogin();
+      await act(async () => { fireEvent.click(screen.getByRole("button", { name: /^sign in$/i })); });
+      fireEvent.change(screen.getByLabelText(/authenticator code/i), { target: { value: "123456" } });
+      await act(async () => { fireEvent.click(screen.getByRole("button", { name: /^verify$/i })); });
+      await act(async () => { await vi.advanceTimersByTimeAsync(authTimeoutMs); });
+      expect(screen.getByRole("alert")).toHaveTextContent(/too long/i);
+      expect(screen.getByRole("button", { name: /^verify$/i })).toBeEnabled();
+      expect(mockSetToken).not.toHaveBeenCalled();
+      expect(fetchMock.mock.calls[1][1].signal.aborted).toBe(true);
+    } finally {
+      global.fetch = originalFetch;
+      vi.useRealTimers();
+    }
+  });
 });
