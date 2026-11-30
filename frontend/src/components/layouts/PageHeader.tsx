@@ -3,6 +3,7 @@ import type { ReactNode, Ref } from "react";
 interface PageHeaderProps {
   title: ReactNode;
   subtitle?: ReactNode;
+  note?: ReactNode;
   status?: string;
   stepLabel?: string;
   action?: ReactNode;
@@ -12,16 +13,17 @@ interface PageHeaderProps {
 export default function PageHeader({
   title,
   subtitle,
+  note,
   status,
   stepLabel,
   action,
   headingRef,
 }: PageHeaderProps) {
   return (
-    <header className="flex flex-col gap-6 md:flex-row md:items-end md:justify-between">
-      <div>
+    <header className="flex min-w-0 flex-col gap-5 md:flex-row md:items-start md:justify-between md:gap-8">
+      <div className="min-w-0 flex-1">
         {stepLabel && (
-          <p className="mb-1.5 text-xs font-bold uppercase tracking-widest text-brand-primary">
+          <p className="mb-2 text-xs font-bold uppercase tracking-widest text-brand-primary">
             {stepLabel}
           </p>
         )}
@@ -29,7 +31,7 @@ export default function PageHeader({
         <h1
           ref={headingRef}
           tabIndex={headingRef ? -1 : undefined}
-          className="flex flex-wrap items-baseline text-2xl font-bold tracking-tight text-brand-text outline-none md:text-3xl"
+          className="flex flex-wrap items-baseline rounded text-2xl font-bold tracking-tight text-brand-text focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-brand-primary md:text-3xl"
         >
           <span>{title}</span>
           {status && (
@@ -43,11 +45,17 @@ export default function PageHeader({
         </h1>
 
         {subtitle && (
-          <p className="mt-1.5 text-sm text-brand-text/70">{subtitle}</p>
+          <p className="mt-2.5 text-sm leading-relaxed text-brand-text/80 sm:text-base">
+            {subtitle}
+          </p>
+        )}
+
+        {note && (
+          <p className="mt-2 text-xs text-brand-text/65 sm:text-sm">{note}</p>
         )}
       </div>
 
-      {action && <div className="shrink-0">{action}</div>}
+      {action && <div className="w-full shrink-0 md:w-auto">{action}</div>}
     </header>
   );
 }
