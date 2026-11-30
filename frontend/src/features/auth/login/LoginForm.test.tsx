@@ -540,3 +540,27 @@ describe("authentication request recovery", () => {
     }
   });
 });
+it("explains a blocked browser session and allows another login attempt", async () => {
+  mockSetToken.mockClear();
+  mockSetToken.mockReturnValueOnce(false);
+  const originalFetch = global.fetch;
+  global.fetch = vi.fn().mockResolvedValue({
+    ok: true,
+    json: async () => ({ access_token: "fixture-token", learner: { role: "learner" } }),
+  });
+  try {
+    render(<LoginForm />);
+    const user = userEvent.setup();
+    await user.type(screen.getByLabelText(/email address/i), "learner@example.com");
+    await user.type(screen.getByLabelText(/^password$/i), "ExamplePassword123!");
+    const submit = screen.getByRole("button", { name: /^sign in$/i });
+    await user.click(submit);
+    expect(await screen.findByRole("alert")).toHaveTextContent("Your browser could not save your sign-in session");
+    expect(submit).toBeEnabled();
+    await user.click(submit);
+    await waitFor(() => expect(mockSetToken).toHaveBeenCalledTimes(2));
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  } finally {
+    global.fetch = originalFetch;
+  }
+});

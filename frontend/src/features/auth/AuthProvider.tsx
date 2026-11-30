@@ -14,7 +14,7 @@ import { ApiError } from "@/lib/api-client";
 export type UserRole = "learner" | "contributor" | "administrator";
 
 type AuthActions = {
-  setToken: (token: string | null, redirectPath?: string) => void;
+  setToken: (token: string | null, redirectPath?: string) => boolean;
   logout: () => void;
 };
 
@@ -97,8 +97,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         }
         notifyTokenChanged();
         if (newToken) router.push(redirectPath);
-      } catch (error) {
-        console.error("Failed to update sessionStorage", error);
+        return true;
+      } catch {
+        // Report failure to the sign-in form without logging private details.
+        console.error("Failed to establish browser session");
+        return false;
       }
     },
     [router],

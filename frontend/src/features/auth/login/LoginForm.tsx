@@ -86,6 +86,16 @@ export default function LoginForm() {
   const [useRecovery, setUseRecovery] = useState(false);
   const [mfaSubmitting, setMfaSubmitting] = useState(false);
 
+  function completeSignIn(token: string, destination: string) {
+    if (setToken(token, destination) === false) {
+      // An MFA challenge may already have been consumed; start a fresh sign-in.
+      setMfaChallenge(null);
+      setMfaCode("");
+      setUseRecovery(false);
+      throw new AuthRequestError("Your browser could not save your sign-in session. Allow session storage and try signing in again.");
+    }
+  }
+
   const handleChange = (
     event: React.ChangeEvent<HTMLInputElement>,
   ) => {
@@ -212,7 +222,7 @@ export default function LoginForm() {
       // The login response declares the enrollment-only scope. A failed
       // status probe must never turn restricted access into normal access.
       if (loginData.mfa_enrollment_required) {
-        setToken(loginData.access_token, "/account/security");
+        completeSignIn(loginData.access_token, "/account/security");
         return;
       }
 
@@ -220,7 +230,7 @@ export default function LoginForm() {
         ? "/admin/questions"
         : "/categories";
 
-      setToken(
+      completeSignIn(
         loginData.access_token,
         destination,
       );
@@ -275,13 +285,13 @@ export default function LoginForm() {
       }
       const loginData = parseLoginResponse(data, false);
       if (loginData.mfa_enrollment_required) {
-        setToken(loginData.access_token, "/account/security");
+        completeSignIn(loginData.access_token, "/account/security");
         return;
       }
       const isStaff =
         loginData.learner.role === "administrator" ||
         loginData.learner.role === "contributor";
-      setToken(
+      completeSignIn(
         loginData.access_token,
         isStaff ? "/admin/questions" : "/categories",
       );
@@ -412,6 +422,9 @@ export default function LoginForm() {
           id="email"
           name="email"
           type="email"
+          autoComplete="username"
+          autoCapitalize="none"
+          spellCheck={false}
           placeholder="you@example.com"
           value={formData.email}
           disabled={!ready}
@@ -425,6 +438,7 @@ export default function LoginForm() {
           id="password"
           name="password"
           type="password"
+          autoComplete="current-password"
           passwordToggle
           placeholder="Enter your password"
           value={formData.password}
