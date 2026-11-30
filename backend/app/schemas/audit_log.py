@@ -22,11 +22,14 @@ class AuditAction(StrEnum):
     QUESTION_REJECTED = "question.rejected"
     QUESTION_PUBLISHED = "question.published"
     QUESTION_RETIRED = "question.retired"
+    IMPORT_COMMITTED = "question_import.committed"
+    IMPORT_PUBLISHED = "question_import.published"
 
 
 class AuditTargetType(StrEnum):
     ACCOUNT = "account"
     QUESTION = "question"
+    IMPORT_BATCH = "import_batch"
 
 
 class AuditOutcome(StrEnum):
@@ -76,11 +79,15 @@ class AuditEventInput(BaseModel):
 
     @model_validator(mode="after")
     def validate_event(self) -> Self:
-        expected_target = (
-            AuditTargetType.ACCOUNT
-            if self.action == AuditAction.ACCOUNT_ROLE_CHANGED
-            else AuditTargetType.QUESTION
-        )
+        if self.action == AuditAction.ACCOUNT_ROLE_CHANGED:
+            expected_target = AuditTargetType.ACCOUNT
+        elif self.action in (
+            AuditAction.IMPORT_COMMITTED,
+            AuditAction.IMPORT_PUBLISHED,
+        ):
+            expected_target = AuditTargetType.IMPORT_BATCH
+        else:
+            expected_target = AuditTargetType.QUESTION
         if self.target_type != expected_target:
             raise ValueError("Action and target type do not match")
         succeeded = self.outcome == AuditOutcome.SUCCESS

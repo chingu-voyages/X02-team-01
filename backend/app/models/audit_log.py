@@ -33,12 +33,15 @@ class AuditLogEvent(SQLModel, table=True):
         CheckConstraint(
             "action IN ('account.role_changed', 'question.created', 'question.edited', "
             "'question.submitted', 'question.review_started', 'question.approved', "
-            "'question.rejected', 'question.published', 'question.retired')",
+            "'question.rejected', 'question.published', 'question.retired', "
+            "'question_import.committed', 'question_import.published')",
             name="ck_audit_log_action",
         ),
         CheckConstraint(
             "(action = 'account.role_changed' AND target_type = 'account') OR "
-            "(action LIKE 'question.%' AND target_type = 'question')",
+            "(action LIKE 'question.%' AND target_type = 'question') OR "
+            "(action IN ('question_import.committed', 'question_import.published') "
+            "AND target_type = 'import_batch')",
             name="ck_audit_log_target_type",
         ),
         CheckConstraint(

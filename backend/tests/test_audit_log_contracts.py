@@ -32,9 +32,12 @@ def event_values(**overrides):
 
 @pytest.mark.parametrize("action", list(AuditAction))
 def test_supported_actions_have_closed_target_types(action):
-    target_type = (
-        "account" if action == AuditAction.ACCOUNT_ROLE_CHANGED else "question"
-    )
+    if action == AuditAction.ACCOUNT_ROLE_CHANGED:
+        target_type = "account"
+    elif action in (AuditAction.IMPORT_COMMITTED, AuditAction.IMPORT_PUBLISHED):
+        target_type = "import_batch"
+    else:
+        target_type = "question"
     event = AuditEventInput(**event_values(action=action, target_type=target_type))
     assert event.action == action
     assert event.occurred_at.utcoffset() == timedelta(0)

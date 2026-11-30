@@ -21,15 +21,45 @@ from app.core.roles import UserRole
 from app.db.session import engine as application_engine
 from app.db.session import get_session
 from app.models import (
+    AnswerOption,
     Category,
     Certification,
     Question,
+    QuestionImage,
+    QuestionImportAsset,
+    QuestionImportBatch,
+    QuestionImportRow,
     QuestionVersion,
     RoleChangeAudit,
+    RubricCriterion,
+    TextAnswerKey,
     User,
 )
 from app.models.audit_log import AuditLogEvent
 from app.services import audit_action_service as audit_service
+
+# Explicit audit test dependencies. Never create all application metadata in
+# SQLite: unrelated tables may use PostgreSQL-specific CHECK functions.
+# The same small schema is used by SQLite and the isolated PostgreSQL tests.
+AUDIT_TEST_TABLES = [
+    model.__table__
+    for model in (
+        User,
+        Certification,
+        Category,
+        Question,
+        QuestionVersion,
+        AnswerOption,
+        TextAnswerKey,
+        RubricCriterion,
+        QuestionImage,
+        RoleChangeAudit,
+        QuestionImportBatch,
+        QuestionImportAsset,
+        QuestionImportRow,
+        AuditLogEvent,
+    )
+]
 
 
 @pytest.fixture(params=["sqlite", "postgres"])
@@ -44,7 +74,7 @@ def action_database(request, tmp_path):
         def foreign_keys(connection, _record):
             connection.execute("PRAGMA foreign_keys=ON")
 
-        SQLModel.metadata.create_all(engine)
+        SQLModel.metadata.create_all(engine, tables=AUDIT_TEST_TABLES)
         try:
             with Session(engine) as session:
                 yield session, lambda: Session(engine)
@@ -65,7 +95,7 @@ def action_database(request, tmp_path):
             schema = f"jhep111_actions_{uuid4().hex}"
             connection.exec_driver_sql(f'CREATE SCHEMA "{schema}"')
             connection.exec_driver_sql(f'SET LOCAL search_path TO "{schema}"')
-            SQLModel.metadata.create_all(connection)
+            SQLModel.metadata.create_all(connection, tables=AUDIT_TEST_TABLES)
 
             def session_factory():
                 return Session(

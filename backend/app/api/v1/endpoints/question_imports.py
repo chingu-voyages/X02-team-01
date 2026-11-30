@@ -16,6 +16,7 @@ from fastapi import (
 )
 from sqlmodel import Session, func, select
 
+from app.api.audit_route import AuditedAdminRoute
 from app.api.deps import (
     get_current_user,
     require_contributor_or_administrator,
@@ -73,7 +74,10 @@ from app.services.r2_storage import (
     R2StorageError,
 )
 
-router = APIRouter(dependencies=[Depends(require_contributor_or_administrator)])
+router = APIRouter(
+    route_class=AuditedAdminRoute,
+    dependencies=[Depends(require_contributor_or_administrator)],
+)
 
 
 def get_import_r2_storage() -> R2Storage:

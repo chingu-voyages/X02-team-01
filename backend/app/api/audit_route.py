@@ -110,7 +110,12 @@ class AuditedAdminRoute(APIRoute):
     def __init__(self, path, endpoint, *, dependencies=None, **kwargs):
         self.audit_spec = (
             ACTION_SPECS.get(endpoint.__name__)
-            if endpoint.__module__ == "app.api.v1.endpoints.admin"
+            if endpoint.__module__
+            in {
+                "app.api.v1.endpoints.admin",
+                "app.api.v1.endpoints.question_imports",
+                "app.api.v1.endpoints.question_import_actions",
+            }
             else None
         )
         if self.audit_spec is not None:

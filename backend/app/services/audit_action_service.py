@@ -68,6 +68,12 @@ ACTION_SPECS = {
     "retire_managed_question": ActionSpec(
         AuditAction.QUESTION_RETIRED, AuditTargetType.QUESTION, "question_id"
     ),
+    "commit_question_import": ActionSpec(
+        AuditAction.IMPORT_COMMITTED, AuditTargetType.IMPORT_BATCH, "batch_id"
+    ),
+    "publish_question_import": ActionSpec(
+        AuditAction.IMPORT_PUBLISHED, AuditTargetType.IMPORT_BATCH, "batch_id"
+    ),
 }
 
 
@@ -137,6 +143,14 @@ def _success_result(attempt: AuditAttempt, result: Any) -> AuditResultCode:
     if attempt.spec.target_type == AuditTargetType.ACCOUNT:
         target_id = safe_uuid(result.user.id)
         unchanged = result.role_before == result.role_after
+    elif attempt.spec.target_type == AuditTargetType.IMPORT_BATCH:
+        target_id = safe_uuid(result.batch.id)
+        if attempt.spec.action == AuditAction.IMPORT_COMMITTED:
+            unchanged = result.already_imported is True
+        elif attempt.spec.action == AuditAction.IMPORT_PUBLISHED:
+            unchanged = result.published_count == 0
+        else:
+            raise AuditUnavailableError("Unexpected bulk-import audit action")
     else:
         target_id = safe_uuid(result.question_id)
         unchanged = (
