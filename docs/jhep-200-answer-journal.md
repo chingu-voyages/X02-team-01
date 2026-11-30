@@ -20,7 +20,9 @@ are changed in this checkpoint.
 - Completed question review mounts Save question / Remove saved question only
   after the shared completed-review request and its question list succeed.
 - Journal cards show the pinned question preview, type, source exam/certification,
-  original attempt date and short ID, saved date, and persisted grading status.
+  original attempt date, saved date, and persisted grading status. Internal attempt
+  IDs are not displayed in card text, tooltips or accessible link names; the
+  existing authorized review route still uses the attempt ID.
 - Cards have separate Review question and Remove actions. Removing from the list
   requires an inline confirmation, initially focused on Cancel. Cancel returns
   focus to the trigger; successful removal returns focus to the page heading.

@@ -3,7 +3,7 @@ import { act, cleanup, render, screen, waitFor, within } from "@testing-library/
 import userEvent from "@testing-library/user-event";
 import AnswerJournalScreen from "./AnswerJournalScreen";
 import { ApiError } from "@/lib/api-client";
-import { getJournal, removeJournalEntry } from "@/lib/journal";
+import { formatJournalDate, getJournal, removeJournalEntry } from "@/lib/journal";
 import { journalEntry, journalEntryId, journalOtherId, journalPage } from "@/lib/journal.fixture";
 import type { SavedQuestionPage } from "@/types/journal.types";
 
@@ -31,7 +31,12 @@ describe("AnswerJournalScreen", () => {
     await screen.findByRole("list", { name: "Saved questions" });
     const entry = within(card());
     expect(entry.getByText(journalEntry.source_exam_name)).toBeTruthy();
-    expect(entry.getByText("Attempt 11111111")).toBeTruthy();
+    expect(entry.getByText("Original attempt")).toBeTruthy();
+    expect(entry.getByText(formatJournalDate(journalEntry.submitted_at))).toHaveAttribute("datetime", journalEntry.submitted_at);
+    expect(card()).not.toHaveTextContent(journalEntry.attempt_id.slice(0, 8));
+    expect(card().querySelector(`[title*="${journalEntry.attempt_id.slice(0, 8)}"]`)).toBeNull();
+    expect(entry.getByRole("link")).toHaveAccessibleName(`Review question ${journalEntry.position} from ${journalEntry.source_exam_name}, completed ${formatJournalDate(journalEntry.submitted_at)}`);
+    expect(entry.getByRole("link").getAttribute("href")).toContain(`/exams/${journalEntry.attempt_id}/review/questions/`);
     expect(entry.getByText("Incorrect")).toBeTruthy();
     expect(entry.getByRole("link").getAttribute("href")).toContain(`${journalEntry.question_version_id}?from=journal&journalOffset=0`);
     expect(screen.getByRole("button", { name: "Previous page" })).toBeDisabled();
@@ -46,10 +51,19 @@ describe("AnswerJournalScreen", () => {
     expect(screen.queryByRole("navigation", { name: "Journal pages" })).toBeNull();
   });
   it("keeps separate retakes and written-answer grading statuses", async () => {
-    load.mockResolvedValue({ ...journalPage, total: 2, items: [journalEntry, { ...journalEntry, id: journalOtherId, attempt_id: journalOtherId, preview: "Written response from another attempt", question_type: "essay", status: "pending_manual_grading" }] });
+    load.mockResolvedValue({ ...journalPage, total: 2, items: [journalEntry, { ...journalEntry, id: journalOtherId, attempt_id: journalOtherId, submitted_at: "2026-11-28T12:00:00+00:00", preview: "Written response from another attempt", question_type: "essay", status: "pending_manual_grading" }] });
     render(show()); await screen.findByText("Written response from another attempt");
     expect(screen.getAllByRole("article")).toHaveLength(2);
-    expect(screen.getByText("Attempt 44444444")).toBeTruthy();
+    const articles = screen.getAllByRole("article");
+    for (const [index, attemptId] of [journalEntry.attempt_id, journalOtherId].entries()) {
+      const article = articles[index];
+      const link = within(article).getByRole("link");
+      expect(article).not.toHaveTextContent(attemptId.slice(0, 8));
+      expect(article.querySelector(`[title*="${attemptId.slice(0, 8)}"]`)).toBeNull();
+      expect(link).not.toHaveAccessibleName(new RegExp(attemptId.slice(0, 8)));
+      expect(link.getAttribute("href")).toContain(`/exams/${attemptId}/review/questions/`);
+    }
+    expect(within(articles[0]).getByRole("link").getAttribute("aria-label")).not.toBe(within(articles[1]).getByRole("link").getAttribute("aria-label"));
     expect(screen.getByText("Pending Grading")).toBeTruthy();
   });
   it("requires confirmation, puts focus on Cancel, and restores it without removing", async () => {

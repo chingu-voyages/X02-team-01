@@ -23,7 +23,7 @@ automatic cleanup that deletes records or volumes.
 | Acceptance criterion | Browser/API evidence asserted |
 | --- | --- |
 | AC1: save/unsave without duplicates | Save from completed review; remove from review and journal; five simultaneous real PUTs retain one entry/creation date; double-click pending-state protection; lost successful save response recovered by a real GET |
-| AC2: persisted journal with context | Empty/list states; refresh; logout and real sign-in; source exam/certification, attempt identity, saved date and grading status; newest-first retakes; real 21-entry pagination; browser back/forward and neighbor-review return context |
+| AC2: persisted journal with context | Empty/list states; refresh; logout and real sign-in; source exam/certification, original attempt date, saved date and grading status; no attempt ID in card text, tooltips or accessible link names; newest-first retakes; real 21-entry pagination; browser back/forward and neighbor-review return context |
 | AC3: original historical review | Existing question-review route; original answers and multi-select results; unanswered and pending written answers; retire original/publish replacement; later real manual grading; historical names survive rename/unpublication |
 | AC4: removal leaves history intact | Before/after read-only snapshots compare every field of attempt, pin, response, question-grade and result rows; separate saved retake survives; stale-card removal after another tab removes it |
 | AC5: flags and feedback stay separate | Immediate and deferred active attempts return 409 for journal state/save/remove; flags never create entries; completing an attempt does not auto-save flags; fresh retake flag remains false |

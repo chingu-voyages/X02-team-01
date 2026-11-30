@@ -277,6 +277,8 @@ test.describe("JHEP-199 learner attempt history", () => {
     await expectHistoryOrder(page, [id]);
     await expect(rowFor(page, id).getByText("Passed", { exact: true })).toBeVisible();
     await expect(rowFor(page, id).getByText("Pending grading", { exact: true })).toHaveCount(0);
+    await expect(rowFor(page, id).getByText(/^Final score:\s*86%$/)).toBeVisible();
+    await expect(rowFor(page, id).getByText(/85\.7143%/)).toHaveCount(0);
     await expect(rowFor(page, id).getByRole("heading", { name: fixture.exam_name, exact: true })).toBeVisible();
     await resultLinks(page).first().click();
     await expect(page.getByText(`${fixture.exam_name} · Practice Exam`, { exact: true })).toBeVisible();

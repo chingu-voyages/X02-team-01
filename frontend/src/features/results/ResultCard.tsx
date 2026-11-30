@@ -1,4 +1,5 @@
 import { Clock } from "lucide-react";
+import { formatScorePercent } from "@/lib/format-score-percent";
 import CompactResultCard from "./CompactResultCard";
 import ResultNextSteps from "./ResultNextSteps";
 import ResultSummaryCard from "./ResultSummaryCard";
@@ -78,7 +79,7 @@ export default function ResultCard({
           </p>
           {scorePercent !== null && (
             <p className="text-sm font-semibold text-brand-text">
-              Provisional score: {Math.round(scorePercent)}% (not final)
+              Provisional score: {formatScorePercent(scorePercent)} (not final)
             </p>
           )}
         </div>
