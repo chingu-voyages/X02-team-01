@@ -164,10 +164,7 @@ describe("AdminUsersPage", () => {
         offset: 0,
       })
       .mockResolvedValueOnce({
-        items: [
-          { ...sampleUsers[0], role: "contributor" },
-          sampleUsers[1],
-        ],
+        items: [{ ...sampleUsers[0], role: "contributor" }, sampleUsers[1]],
         total: 2,
         limit: 20,
         offset: 0,
@@ -253,7 +250,9 @@ describe("AdminUsersPage", () => {
 
     await screen.findByText("Katherine Johnson");
 
-    await user.click(screen.getAllByRole("button", { name: "Grading Permissions" })[0]);
+    await user.click(
+      screen.getAllByRole("button", { name: "Grading Permissions" })[0],
+    );
 
     expect(screen.getByRole("dialog")).toBeTruthy();
 
@@ -263,9 +262,7 @@ describe("AdminUsersPage", () => {
     });
     await user.click(shortAnswers);
 
-    await user.click(
-      screen.getByRole("button", { name: "Save permissions" }),
-    );
+    await user.click(screen.getByRole("button", { name: "Save permissions" }));
 
     // The PUT payload must carry the NEW toggled values, not the stale
     // originals (regression: permissions silently saved unchanged).
