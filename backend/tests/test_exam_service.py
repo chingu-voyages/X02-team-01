@@ -62,6 +62,7 @@ class RecordingSession:
             return object()
         if model is Certification and identifier == self.certification_id:
             return SimpleNamespace(
+                name="Original certification",
                 passing_threshold_pct=self.cert_threshold,
                 feedback_mode="deferred",
             )
@@ -146,6 +147,8 @@ def test_creates_attempt_with_stable_order():
     assert attempt.question_count == 3
     # JHEP-35 AC3: the threshold snapshot is recorded when the attempt is created.
     assert attempt.passing_threshold_pct == 70
+    assert attempt.certification_name_snapshot == "Original certification"
+    assert attempt.exam_name_snapshot is None
 
     assignments = session.added[1:]
     assert all(isinstance(item, ExamAttemptQuestion) for item in assignments)

@@ -84,6 +84,10 @@ class ExamAttempt(SQLModel, table=True):
         index=True,
     )
 
+    # JHEP-199: capture display names at creation, independent of edits.
+    exam_name_snapshot: str | None = Field(default=None, max_length=255)
+    certification_name_snapshot: str | None = Field(default=None, max_length=255)
+
     status: str = Field(
         default="in_progress",
         max_length=20,

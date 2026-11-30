@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import Link from "next/link";
 import { useState } from "react";
 import { useAuth } from "../AuthProvider";
+import { AuthRequestError, authErrorMessage, requestAuth } from "./auth-request";
 
 type UserRole =
   | "learner"
@@ -28,6 +29,27 @@ type LoginResponse = {
   };
 };
 
+function parseLoginResponse(data: unknown, allowChallenge: boolean): LoginResponse {
+  if (data === null || typeof data !== "object") {
+    throw new Error("Invalid authentication response");
+  }
+  const result = data as Partial<LoginResponse>;
+  if (typeof result.access_token !== "string" || !result.access_token.trim()) {
+    throw new Error("Invalid authentication response");
+  }
+  if (result.mfa_required === true) {
+    if (!allowChallenge || typeof result.challenge_id !== "string" || !result.challenge_id.trim()) {
+      throw new Error("Invalid authentication challenge");
+    }
+    return result as LoginResponse;
+  }
+  const role = result.learner?.role;
+  if (role !== "learner" && role !== "contributor" && role !== "administrator") {
+    throw new Error("Invalid authentication role");
+  }
+  return result as LoginResponse;
+}
+
 export default function LoginForm() {
   const { setToken, ready } = useAuth();
 
@@ -47,6 +69,8 @@ export default function LoginForm() {
   const [isSubmitting, setIsSubmitting] =
     useState(false);
 
+  const [isSlow, setIsSlow] = useState(false);
+
   const [authError, setAuthError] = useState<
     string | null
   >(null);
@@ -61,6 +85,16 @@ export default function LoginForm() {
   const [mfaCode, setMfaCode] = useState("");
   const [useRecovery, setUseRecovery] = useState(false);
   const [mfaSubmitting, setMfaSubmitting] = useState(false);
+
+  function completeSignIn(token: string, destination: string) {
+    if (setToken(token, destination) === false) {
+      // An MFA challenge may already have been consumed; start a fresh sign-in.
+      setMfaChallenge(null);
+      setMfaCode("");
+      setUseRecovery(false);
+      throw new AuthRequestError("Your browser could not save your sign-in session. Allow session storage and try signing in again.");
+    }
+  }
 
   const handleChange = (
     event: React.ChangeEvent<HTMLInputElement>,
@@ -122,10 +156,11 @@ export default function LoginForm() {
     }
 
     setIsSubmitting(true);
+    setIsSlow(false);
     setAuthError(null);
 
     try {
-      const response = await fetch(
+      const { response, data } = await requestAuth(
         "/api/v1/auth/login",
         {
           method: "POST",
@@ -137,9 +172,8 @@ export default function LoginForm() {
             password: formData.password,
           }),
         },
+        () => setIsSlow(true),
       );
-
-      const data: unknown = await response.json();
 
       if (!response.ok) {
         let message =
@@ -165,10 +199,10 @@ export default function LoginForm() {
           }
         }
 
-        throw new Error(message);
+        throw new AuthRequestError(message);
       }
 
-      const loginData = data as LoginResponse;
+      const loginData = parseLoginResponse(data, true);
 
       // JHEP-109: the password stage passed but the second factor is
       // required — flip into the challenge phase; NO session yet.
@@ -188,7 +222,7 @@ export default function LoginForm() {
       // The login response declares the enrollment-only scope. A failed
       // status probe must never turn restricted access into normal access.
       if (loginData.mfa_enrollment_required) {
-        setToken(loginData.access_token, "/account/security");
+        completeSignIn(loginData.access_token, "/account/security");
         return;
       }
 
@@ -196,17 +230,14 @@ export default function LoginForm() {
         ? "/admin/questions"
         : "/categories";
 
-      setToken(
+      completeSignIn(
         loginData.access_token,
         destination,
       );
     } catch (error) {
-      setAuthError(
-        error instanceof Error
-          ? error.message
-          : "An unexpected error occurred.",
-      );
+      setAuthError(authErrorMessage(error));
     } finally {
+      setIsSlow(false);
       setIsSubmitting(false);
     }
   };
@@ -216,9 +247,10 @@ export default function LoginForm() {
   const handleMfaVerify = async () => {
     if (!mfaChallenge || mfaSubmitting) return;
     setMfaSubmitting(true);
+    setIsSlow(false);
     setAuthError(null);
     try {
-      const response = await fetch("/api/v1/auth/mfa/verify", {
+      const { response, data } = await requestAuth("/api/v1/auth/mfa/verify", {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
@@ -228,8 +260,7 @@ export default function LoginForm() {
           code: mfaCode.trim(),
           recovery_code: useRecovery,
         }),
-      });
-      const data: unknown = await response.json();
+      }, () => setIsSlow(true));
       if (!response.ok) {
         let message = "That code didn't work.";
         if (data !== null && typeof data === "object") {
@@ -252,17 +283,22 @@ export default function LoginForm() {
         setAuthError(message);
         return;
       }
-      const loginData = data as LoginResponse;
+      const loginData = parseLoginResponse(data, false);
+      if (loginData.mfa_enrollment_required) {
+        completeSignIn(loginData.access_token, "/account/security");
+        return;
+      }
       const isStaff =
         loginData.learner.role === "administrator" ||
         loginData.learner.role === "contributor";
-      setToken(
+      completeSignIn(
         loginData.access_token,
         isStaff ? "/admin/questions" : "/categories",
       );
-    } catch {
-      setAuthError("Network error. Please try again.");
+    } catch (error) {
+      setAuthError(authErrorMessage(error));
     } finally {
+      setIsSlow(false);
       setMfaSubmitting(false);
     }
   };
@@ -285,6 +321,12 @@ export default function LoginForm() {
           >
             {authError}
           </div>
+        )}
+
+        {isSlow && (
+          <p role="status" className="rounded-md border border-brand-border bg-brand-accent-tint px-3.5 py-2.5 text-sm text-brand-text">
+            This is taking longer than expected. We are still connecting to the server.
+          </p>
         )}
 
         <form
@@ -362,6 +404,12 @@ export default function LoginForm() {
         </div>
       )}
 
+      {isSlow && (
+        <p role="status" className="rounded-md border border-brand-border bg-brand-accent-tint px-3.5 py-2.5 text-sm text-brand-text">
+          This is taking longer than expected. We are still connecting to the server.
+        </p>
+      )}
+
       {!ready && (
         <p role="status" className="text-sm text-brand-text/70">
           Preparing sign-in…
@@ -374,6 +422,9 @@ export default function LoginForm() {
           id="email"
           name="email"
           type="email"
+          autoComplete="username"
+          autoCapitalize="none"
+          spellCheck={false}
           placeholder="you@example.com"
           value={formData.email}
           disabled={!ready}
@@ -387,6 +438,7 @@ export default function LoginForm() {
           id="password"
           name="password"
           type="password"
+          autoComplete="current-password"
           passwordToggle
           placeholder="Enter your password"
           value={formData.password}

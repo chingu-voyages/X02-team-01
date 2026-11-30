@@ -1,6 +1,8 @@
 import { CheckCircle2, XCircle } from "lucide-react";
 import ScoreRing from "./ScoreRing";
 
+import { formatScorePercent } from "@/lib/format-score-percent";
+
 interface CompactResultCardProps {
   scorePercent: number | null;
   correctCount: number;
@@ -17,8 +19,7 @@ export default function CompactResultCard({
   passingScorePercent,
 }: CompactResultCardProps) {
   const hasScore = scorePercent !== null && isPassed !== null;
-  const formattedScore =
-    scorePercent === null ? "—" : `${Math.round(scorePercent)}%`;
+  const formattedScore = formatScorePercent(scorePercent);
 
   return (
     <div className="flex items-center gap-4 rounded-2xl bg-linear-to-br from-[#24236b] via-[#19184a] to-[#342348] p-5 text-white shadow-xs md:hidden">
@@ -50,7 +51,7 @@ export default function CompactResultCard({
             ? `${formattedScore} scored`
             : "Score unavailable"}
           {passingScorePercent !== null && (
-            <> · {Math.round(passingScorePercent)}% required</>
+            <> · {formatScorePercent(passingScorePercent)} required</>
           )}
         </p>
 

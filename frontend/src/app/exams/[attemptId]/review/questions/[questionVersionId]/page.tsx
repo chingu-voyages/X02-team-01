@@ -2,14 +2,16 @@
 
 import { Suspense } from "react";
 import Link from "next/link";
-import { useParams } from "next/navigation";
+import { useParams, useSearchParams } from "next/navigation";
 import { useDemoSession } from "@/features/auth/AuthProvider";
 import CompletedQuestionReviewScreen from "@/features/exam-review/CompletedQuestionReviewScreen";
 import { reviewUuidPattern } from "@/lib/exam-review";
+import { parseJournalOffset } from "@/lib/journal";
 
 function QuestionReviewPageContent() {
   const { attemptId, questionVersionId } = useParams<{ attemptId: string; questionVersionId: string }>();
   const { token, ready } = useDemoSession();
+  const search = useSearchParams();
   if (!ready || !token) return <p role="status">Checking session...</p>;
   const validAttempt = typeof attemptId === "string" && reviewUuidPattern.test(attemptId);
   if (!validAttempt || typeof questionVersionId !== "string" || !reviewUuidPattern.test(questionVersionId)) {
@@ -21,7 +23,7 @@ function QuestionReviewPageContent() {
       </section>
     );
   }
-  return <CompletedQuestionReviewScreen attemptId={attemptId} questionVersionId={questionVersionId} accessToken={token} />;
+  return <CompletedQuestionReviewScreen attemptId={attemptId} questionVersionId={questionVersionId} accessToken={token} returnToJournal={search.get("from") === "journal"} journalOffset={parseJournalOffset(search.get("journalOffset"))} />;
 }
 
 export default function QuestionReviewPage() {

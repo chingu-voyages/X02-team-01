@@ -244,6 +244,8 @@ class ResultsOut(BaseModel):
 
     attempt_id: UUID
     certification_id: UUID
+    exam_name: str | None = None
+    certification_name: str | None = None
     status: Literal["submitted"]
     question_count: int
     answered_count: int

@@ -787,6 +787,8 @@ class ExamAttemptService:
         return {
             "attempt_id": attempt.id,
             "certification_id": attempt.certification_id,
+            "exam_name": attempt.exam_name_snapshot,
+            "certification_name": attempt.certification_name_snapshot,
             "status": attempt.status,
             "question_count": attempt.question_count,
             "answered_count": answered,

@@ -6,13 +6,15 @@ import { ArrowLeft, ChevronLeft, ChevronRight } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useAuth } from "@/features/auth/AuthProvider";
 import { ApiError } from "@/lib/api-client";
+import SaveQuestionControl from "@/features/answer-journal/SaveQuestionControl";
+import { journalReturnHref, withJournalReturn } from "@/lib/journal";
 import { getCompletedExamReview } from "@/lib/exam-review";
 import { getCompletedQuestionReview, questionReviewHref, reviewNeighbors } from "@/lib/exam-question-review";
 import type { CompletedQuestionReview } from "@/types/exam-question-review.types";
 import CompletedQuestionContent from "./CompletedQuestionContent";
 import QuestionReviewStatus from "./QuestionReviewStatus";
 
-interface Props { attemptId: string; questionVersionId: string; accessToken: string }
+interface Props { attemptId: string; questionVersionId: string; accessToken: string; returnToJournal?: boolean; journalOffset?: number }
 type Result = { status: "loading" } |
   { status: "success"; detail: CompletedQuestionReview; neighbors: ReturnType<typeof reviewNeighbors> } |
   { status: "error"; message: string; retryable: boolean };
@@ -29,13 +31,18 @@ function errorResult(error: unknown): Result {
 
 const linkStyle = "inline-flex min-h-11 min-w-0 items-center justify-center gap-2 rounded-xl border border-brand-border bg-white px-3 py-2 text-sm font-semibold text-brand-primary hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-primary";
 
-export default function CompletedQuestionReviewScreen({ attemptId, questionVersionId, accessToken }: Props) {
+export default function CompletedQuestionReviewScreen({ attemptId, questionVersionId, accessToken, returnToJournal = false, journalOffset = 0 }: Props) {
   const { logout } = useAuth();
   const [retry, setRetry] = useState(0);
   const [state, setState] = useState<State | null>(null);
   const result: Result = state?.attemptId === attemptId && state.questionVersionId === questionVersionId &&
     state.accessToken === accessToken && state.retry === retry ? state.result : { status: "loading" };
   const reviewHref = `/exams/${encodeURIComponent(attemptId)}/review`;
+  const backHref = returnToJournal ? journalReturnHref(journalOffset) : reviewHref;
+  const detailHref = (versionId: string) => {
+    const href = questionReviewHref(attemptId, versionId);
+    return returnToJournal ? withJournalReturn(href, journalOffset) : href;
+  };
 
   useEffect(() => {
     const controller = new AbortController();
@@ -60,8 +67,8 @@ export default function CompletedQuestionReviewScreen({ attemptId, questionVersi
 
   return (
     <div className="min-w-0 space-y-4 sm:space-y-6">
-      <Link href={reviewHref} className="inline-flex min-h-11 items-center gap-2 rounded-lg px-2 text-sm font-semibold text-brand-primary hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-primary">
-        <ArrowLeft className="size-4 shrink-0" aria-hidden="true" />Back to questions
+      <Link href={backHref} className="inline-flex min-h-11 items-center gap-2 rounded-lg px-2 text-sm font-semibold text-brand-primary hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-primary">
+        <ArrowLeft className="size-4 shrink-0" aria-hidden="true" />{returnToJournal ? "Back to journal" : "Back to questions"}
       </Link>
       <header className="space-y-2">
         <p className="text-sm font-medium text-brand-text/80">Completed exam · Read-only review</p>
@@ -77,10 +84,11 @@ export default function CompletedQuestionReviewScreen({ attemptId, questionVersi
         </section>
       ) : (
         <>
+          <SaveQuestionControl attemptId={attemptId} questionVersionId={questionVersionId} accessToken={accessToken} />
           <CompletedQuestionContent key={result.detail.question_version_id} detail={result.detail} />
           <nav aria-label="Review question navigation" className="grid min-w-0 grid-cols-1 gap-2 sm:grid-cols-2">
-            {result.neighbors.previous ? <Link prefetch={false} href={questionReviewHref(attemptId, result.neighbors.previous.question_version_id)} className={linkStyle}><ChevronLeft aria-hidden="true" className="size-4 shrink-0" />Previous question</Link> : <span className="flex min-h-11 items-center justify-center rounded-xl border border-brand-border bg-brand-surface p-2 text-sm text-brand-text/80">First question</span>}
-            {result.neighbors.next ? <Link prefetch={false} href={questionReviewHref(attemptId, result.neighbors.next.question_version_id)} className={linkStyle}>Next question<ChevronRight aria-hidden="true" className="size-4 shrink-0" /></Link> : <Link href={reviewHref} className={linkStyle}>Back to question list</Link>}
+            {result.neighbors.previous ? <Link prefetch={false} href={detailHref(result.neighbors.previous.question_version_id)} className={linkStyle}><ChevronLeft aria-hidden="true" className="size-4 shrink-0" />Previous question</Link> : <span className="flex min-h-11 items-center justify-center rounded-xl border border-brand-border bg-brand-surface p-2 text-sm text-brand-text/80">First question</span>}
+            {result.neighbors.next ? <Link prefetch={false} href={detailHref(result.neighbors.next.question_version_id)} className={linkStyle}>Next question<ChevronRight aria-hidden="true" className="size-4 shrink-0" /></Link> : <Link href={reviewHref} className={linkStyle}>Back to question list</Link>}
           </nav>
         </>
       )}

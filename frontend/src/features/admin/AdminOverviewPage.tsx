@@ -409,10 +409,10 @@ export default function AdminOverviewPage() {
           </div>
 
           <Link
-            href="/admin/questions?review_status=submitted"
+            href="/admin/questions?review_status=review_queue"
             className="mt-4 inline-block text-sm font-medium text-brand-text underline decoration-brand-accent underline-offset-4 hover:decoration-2"
           >
-            Open the question bank
+            Open Review Queue
           </Link>
         </div>
       </div>

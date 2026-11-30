@@ -83,6 +83,21 @@ describe("ExamResultsScreen", () => {
     expect(screen.getByText("Pass")).toBeTruthy();
   });
 
+  it.each([
+    { exam_name: "Original exam title", certification_name: "Certification", label: "Original exam title · Practice Exam" },
+    { exam_name: null, certification_name: "Original certification", label: "Original certification · Practice Exam" },
+    { exam_name: null, certification_name: null, label: "Practice Exam" },
+  ])("uses the recorded exam identity instead of a demo title: $label", async ({ exam_name: examName, certification_name: certificationName, label }) => {
+    mockedGetExamResults.mockResolvedValueOnce(
+      buildResultsResponse({ exam_name: examName, certification_name: certificationName }),
+    );
+
+    render(<ExamResultsScreen attemptId="attempt-123" accessToken="token-abc" />);
+
+    expect(await screen.findByText(label)).toBeTruthy();
+    expect(screen.queryByText(/Agile Fundamentals/)).toBeNull();
+  });
+
   it("displays an error alert and retries loading when Retry is clicked", async () => {
     const user = userEvent.setup();
     mockedGetExamResults

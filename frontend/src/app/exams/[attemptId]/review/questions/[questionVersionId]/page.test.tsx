@@ -4,7 +4,7 @@ import QuestionReviewPage from "./page";
 import { attemptId, versionId } from "@/lib/exam-question-review.fixture";
 
 const { useParams, useDemoSession } = vi.hoisted(() => ({ useParams: vi.fn(), useDemoSession: vi.fn() }));
-vi.mock("next/navigation", () => ({ useParams }));
+vi.mock("next/navigation", () => ({ useParams, useSearchParams: () => new URLSearchParams() }));
 vi.mock("@/features/auth/AuthProvider", () => ({ useDemoSession }));
 vi.mock("@/features/exam-review/CompletedQuestionReviewScreen", () => ({
   default: ({ attemptId, questionVersionId, accessToken }: { attemptId: string; questionVersionId: string; accessToken: string }) => <div data-testid="question-review" data-attempt={attemptId} data-version={questionVersionId} data-token={accessToken} />,

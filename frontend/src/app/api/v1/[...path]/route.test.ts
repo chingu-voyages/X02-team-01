@@ -1,5 +1,6 @@
 import {
   afterEach,
+  beforeEach,
   describe,
   expect,
   it,
@@ -15,21 +16,15 @@ import {
 } from "./route";
 
 
-const originalEnv =
-  process.env.BACKEND_PROXY_TARGET;
+// A caller may export a custom backend (including the journal E2E port).
+// Each unit test owns its configuration; restore the caller's value afterwards.
+beforeEach(() => {
+  vi.stubEnv("BACKEND_PROXY_TARGET", undefined);
+});
 
 
 afterEach(() => {
-  if (
-    originalEnv === undefined
-  ) {
-    delete process.env
-      .BACKEND_PROXY_TARGET;
-  } else {
-    process.env.BACKEND_PROXY_TARGET =
-      originalEnv;
-  }
-
+  vi.unstubAllEnvs();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
@@ -52,8 +47,7 @@ describe(
     it(
       "forwards to BACKEND_PROXY_TARGET at request time",
       async () => {
-        process.env.BACKEND_PROXY_TARGET =
-          "https://backend.example.com";
+        vi.stubEnv("BACKEND_PROXY_TARGET", "https://backend.example.com");
 
         const fetchMock =
           vi.fn<typeof fetch>();
@@ -121,8 +115,7 @@ describe(
     it(
       "falls back to port 8010 when BACKEND_PROXY_TARGET is unset",
       async () => {
-        delete process.env
-          .BACKEND_PROXY_TARGET;
+        vi.stubEnv("BACKEND_PROXY_TARGET", undefined);
 
         const fetchMock =
           vi.fn<typeof fetch>();
@@ -171,8 +164,7 @@ describe(
     it(
       "normalizes whitespace, trailing slash, and accidental api prefix",
       async () => {
-        process.env.BACKEND_PROXY_TARGET =
-          "  http://127.0.0.1:8010/api/v1/  ";
+        vi.stubEnv("BACKEND_PROXY_TARGET", "  http://127.0.0.1:8010/api/v1/  ");
 
         const fetchMock =
           vi.fn<typeof fetch>();
@@ -218,9 +210,14 @@ describe(
     );
 
 
-    it(
-      "forwards POST bodies and drops hop-by-hop headers",
-      async () => {
+    it.each([
+      { target: undefined, expectedOrigin: "http://127.0.0.1:8010" },
+      { target: "http://127.0.0.1:8020", expectedOrigin: "http://127.0.0.1:8020" },
+    ])(
+      "forwards POST bodies and drops hop-by-hop headers ($expectedOrigin)",
+      async ({ target, expectedOrigin }) => {
+        vi.stubEnv("BACKEND_PROXY_TARGET", target);
+
         const fetchMock =
           vi.fn<typeof fetch>();
 
@@ -294,7 +291,7 @@ describe(
         expect(
           calledUrl,
         ).toBe(
-          "http://127.0.0.1:8010/api/v1/auth/login",
+          `${expectedOrigin}/api/v1/auth/login`,
         );
 
         expect(
@@ -535,8 +532,10 @@ describe(
         await expect(
           response.json(),
         ).resolves.toEqual({
-          detail:
-            "Backend API is unavailable. Check BACKEND_PROXY_TARGET and make sure FastAPI is running.",
+          detail: {
+            code: "UPSTREAM_UNAVAILABLE",
+            message: "The service is temporarily unavailable. Please try again.",
+          },
         });
 
         expect(
@@ -582,3 +581,99 @@ describe(
     );
   },
 );
+
+
+describe("authentication proxy resilience", () => {
+  function authRequest(endpoint: string, signal?: AbortSignal) {
+    return new Request(`http://frontend.test/api/v1/${endpoint}`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ password: "test-only-secret" }),
+      signal,
+    });
+  }
+
+  beforeEach(() => {
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+  });
+
+  afterEach(() => { vi.useRealTimers(); });
+
+  it.each(["auth/login", "auth/mfa/verify"])("bounds stalled headers for %s", async (endpoint) => {
+    vi.useFakeTimers();
+    const fetchMock = vi.fn<typeof fetch>().mockImplementation(() => new Promise(() => undefined));
+    vi.stubGlobal("fetch", fetchMock);
+    const pending = POST(authRequest(endpoint), makeContext(endpoint.split("/")));
+    await vi.advanceTimersByTimeAsync(75_000);
+    const response = await pending;
+    expect(response.status).toBe(504);
+    expect(await response.json()).toMatchObject({ detail: { code: "UPSTREAM_TIMEOUT" } });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock.mock.calls[0]?.[1]?.signal?.aborted).toBe(true);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("bounds stalled body consumption after headers arrive", async () => {
+    vi.useFakeTimers();
+    const upstream = new Response("{}", { status: 200 });
+    const bodyRead = vi.spyOn(upstream, "arrayBuffer").mockImplementation(() => new Promise(() => undefined));
+    const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(upstream);
+    vi.stubGlobal("fetch", fetchMock);
+    const pending = POST(authRequest("auth/login"), makeContext(["auth", "login"]));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(bodyRead).toHaveBeenCalledOnce();
+    await vi.advanceTimersByTimeAsync(75_000);
+    expect((await pending).status).toBe(504);
+    expect(fetchMock.mock.calls[0]?.[1]?.signal?.aborted).toBe(true);
+  });
+
+  it("cancels the upstream request when the caller disconnects", async () => {
+    const controller = new AbortController();
+    const fetchMock = vi.fn<typeof fetch>().mockImplementation(() => new Promise(() => undefined));
+    vi.stubGlobal("fetch", fetchMock);
+    const pending = POST(authRequest("auth/login", controller.signal), makeContext(["auth", "login"]));
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledOnce());
+    controller.abort();
+    expect((await pending).status).toBe(499);
+    expect(fetchMock.mock.calls[0]?.[1]?.signal?.aborted).toBe(true);
+  });
+
+  it("preserves decoded JSON and upstream authentication status without stale encoding metadata", async () => {
+    const upstream = new Response(JSON.stringify({ code: "INVALID_CREDENTIALS" }), {
+      status: 401,
+      headers: { "content-type": "application/json", "content-encoding": "gzip", "content-length": "99" },
+    });
+    const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(upstream);
+    vi.stubGlobal("fetch", fetchMock);
+    const response = await POST(authRequest("auth/login"), makeContext(["auth", "login"]));
+    expect(response.status).toBe(401);
+    expect(response.headers.get("content-encoding")).toBeNull();
+    expect(response.headers.get("content-length")).toBeNull();
+    expect(response.headers.get("cache-control")).toBe("no-store");
+    expect(await response.json()).toEqual({ code: "INVALID_CREDENTIALS" });
+    expect(new Headers(fetchMock.mock.calls[0]?.[1]?.headers).get("accept-encoding")).toBe("identity");
+  });
+
+  it("returns a sanitized 502 without logging upstream exception details", async () => {
+    vi.stubGlobal("fetch", vi.fn<typeof fetch>().mockRejectedValue(new Error("test-only-secret")));
+    const response = await POST(authRequest("auth/login"), makeContext(["auth", "login"]));
+    expect(response.status).toBe(502);
+    expect(await response.text()).not.toContain("test-only-secret");
+    expect(console.error).toHaveBeenCalledWith("Backend proxy request failed", {
+      method: "POST", endpoint: "auth/login", reason: "upstream", durationMs: expect.any(Number),
+    });
+  });
+
+  it("leaves non-auth requests streaming without an authentication deadline", async () => {
+    vi.useFakeTimers();
+    const upstream = new Response("export data");
+    const bodyRead = vi.spyOn(upstream, "arrayBuffer");
+    const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(upstream);
+    vi.stubGlobal("fetch", fetchMock);
+    const response = await GET(new Request("http://frontend.test/api/v1/exams"), makeContext(["exams"]));
+    expect(await response.text()).toBe("export data");
+    expect(bodyRead).not.toHaveBeenCalled();
+    expect(fetchMock.mock.calls[0]?.[1]?.signal).toBeUndefined();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+});

@@ -10,10 +10,12 @@ from sqlmodel import Session
 
 from app.api.deps import get_authenticated_subject
 from app.db.session import get_session
+from app.repositories.exam_history_repository import list_completed_exams
 from app.repositories.practice_exam_catalog_repository import (
     SQLModelPracticeExamCatalogRepository,
 )
 from app.repositories.unfinished_exam_repository import list_unfinished_exams
+from app.schemas.exam_history import ExamHistoryListOut
 from app.schemas.learner_practice_exam import (
     PublishedPracticeExamListOut,
     PublishedPracticeExamOut,
@@ -73,3 +75,31 @@ def list_own_unfinished_exams(
             detail="Unfinished exams are temporarily unavailable",
         ) from exc
     return UnfinishedExamListOut(attempts=attempts)
+
+
+@router.get("/history", response_model=ExamHistoryListOut)
+def list_own_completed_exams(
+    response: Response,
+    subject: Annotated[str, Depends(get_authenticated_subject)],
+    session: Annotated[Session, Depends(get_session)],
+) -> ExamHistoryListOut:
+    """Return only this authenticated account's submitted attempts."""
+    response.headers["Cache-Control"] = "no-store"
+    try:
+        learner_id = UUID(subject)
+    except (ValueError, TypeError, AttributeError) as exc:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid authentication subject",
+            headers={"WWW-Authenticate": "Bearer", "Cache-Control": "no-store"},
+        ) from exc
+    try:
+        attempts = list_completed_exams(session, learner_id)
+    except SQLAlchemyError as exc:
+        logger.exception("Unable to load completed exams")
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Exam history is temporarily unavailable",
+            headers={"Cache-Control": "no-store"},
+        ) from exc
+    return ExamHistoryListOut(attempts=attempts)

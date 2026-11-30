@@ -3,6 +3,8 @@ import ScoreBar from "./ScoreBar";
 import ScoreRing from "./ScoreRing";
 import StatTile from "./StatTile";
 
+import { formatScorePercent } from "@/lib/format-score-percent";
+
 interface ResultSummaryCardProps {
   scorePercent: number | null;
   correctCount: number;
@@ -23,8 +25,7 @@ export default function ResultSummaryCard({
   hasManualGrading = false,
 }: ResultSummaryCardProps) {
   const hasScore = scorePercent !== null && isPassed !== null;
-  const formattedScore =
-    scorePercent === null ? "—" : `${Math.round(scorePercent)}%`;
+  const formattedScore = formatScorePercent(scorePercent);
 
   const outcomeHeading = !hasScore
     ? "Not assessed"
@@ -79,7 +80,7 @@ export default function ResultSummaryCard({
                 aria-hidden="true"
                 className="h-3 w-1 rounded-full bg-brand-accent"
               />
-              Pass mark {Math.round(passingScorePercent)}%
+              Pass mark {formatScorePercent(passingScorePercent)}
             </span>
           )}
         </div>
@@ -133,7 +134,7 @@ export default function ResultSummaryCard({
                 <span className="mx-2 text-brand-text/45" aria-hidden="true">
                   •
                 </span>
-                <span>{Math.round(passingScorePercent)}% required to pass</span>
+                <span>{formatScorePercent(passingScorePercent)} required to pass</span>
               </>
             )}
           </p>
