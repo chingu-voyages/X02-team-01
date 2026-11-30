@@ -50,6 +50,28 @@ describe("QuestionBankResults", () => {
     expect(screen.queryByRole("link", { name: "Edit Q-33333333" })).toBeNull();
   });
 
+  it("keeps question actions and pagination at a 44px minimum touch target", () => {
+    render(
+      <QuestionBankResults
+        items={[{ ...baseItem, review_status: "pending" }]}
+        totalCount={51}
+        page={1}
+        pageSize={50}
+        onPageChange={vi.fn()}
+        role="administrator"
+        userId="user-1"
+        hasFilters={false}
+        onClearFilters={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByRole("link", { name: "View Q-33333333" })).toHaveClass("min-h-11");
+    expect(screen.getByRole("link", { name: "Edit Q-33333333" })).toHaveClass("min-h-11");
+    for (const name of ["Previous page", "Next page"]) {
+      expect(screen.getByRole("button", { name })).toHaveClass("min-h-11", "min-w-11");
+    }
+  });
+
   it("renders empty state with reset action when filters are active", async () => {
     const user = userEvent.setup();
     const onClearFilters = vi.fn();

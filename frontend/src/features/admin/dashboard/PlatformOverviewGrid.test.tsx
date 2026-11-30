@@ -55,7 +55,7 @@ describe("PlatformOverviewGrid", () => {
     expect(screen.getByText("312")).toBeTruthy();
     expect(screen.getByText("127")).toBeTruthy();
     expect(
-      screen.getAllByText("20 Oct - 18 Nov 2026 (UTC) · All exams"),
+      screen.getAllByText("20 Oct – 18 Nov 2026 (UTC) · All exams"),
     ).toHaveLength(2);
   });
 

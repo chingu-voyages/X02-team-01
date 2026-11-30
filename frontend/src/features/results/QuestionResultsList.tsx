@@ -161,11 +161,11 @@ export default function QuestionResultsList({
                 </div>
 
                 <div className="flex flex-wrap items-center gap-2">
-                  {question.status === "graded" && question.max_points > 1 && (
+                  {question.status === "graded" && (
                     <p
                       className={`rounded-full border px-2.5 py-0.5 text-xs font-bold ${styles.scorePill}`}
                     >
-                      {question.points_earned}/{question.max_points} pts
+                      Score: {question.points_earned}/{question.max_points}
                     </p>
                   )}
 

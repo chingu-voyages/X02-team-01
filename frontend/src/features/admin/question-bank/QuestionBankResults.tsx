@@ -86,9 +86,9 @@ const cell =
 const mobileLabel =
   "mb-1 block text-[11px] font-bold uppercase tracking-wider text-brand-text/55 @min-[900px]/bank:hidden";
 const actionLink =
-  "inline-flex min-h-10 min-w-0 items-center justify-center gap-1.5 rounded-xl border border-brand-border bg-white px-3 py-2 text-xs font-semibold text-brand-text transition-colors hover:border-brand-primary/60 hover:bg-brand-surface hover:text-brand-primary focus-visible:ring-2 focus-visible:ring-brand-primary focus-visible:outline-none sm:text-sm";
+  "inline-flex min-h-11 min-w-0 items-center justify-center gap-1.5 rounded-xl border border-brand-border bg-white px-3 py-2 text-xs font-semibold text-brand-text transition-colors hover:border-brand-primary/60 hover:bg-brand-surface hover:text-brand-primary focus-visible:ring-2 focus-visible:ring-brand-primary focus-visible:outline-none sm:text-sm";
 const pageButton =
-  "inline-flex min-h-10 min-w-10 cursor-pointer items-center justify-center rounded-xl border border-brand-border bg-white px-3 py-2 font-semibold text-brand-text transition-colors hover:border-brand-primary/60 hover:bg-brand-surface focus-visible:ring-2 focus-visible:ring-brand-primary focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-40";
+  "inline-flex min-h-11 min-w-11 cursor-pointer items-center justify-center rounded-xl border border-brand-border bg-white px-3 py-2 font-semibold text-brand-text transition-colors hover:border-brand-primary/60 hover:bg-brand-surface focus-visible:ring-2 focus-visible:ring-brand-primary focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-40";
 
 interface QuestionBankResultsProps {
   items: AdminQuestionBankItem[];
