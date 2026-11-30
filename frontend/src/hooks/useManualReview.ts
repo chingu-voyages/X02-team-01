@@ -1,6 +1,13 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 
 import { useDemoSession } from "@/features/auth/AuthProvider";
 import { ApiError } from "@/lib/api-client";
@@ -15,53 +22,127 @@ export type ReviewLoadState =
   | { status: "ready"; data: WrittenResponseDetail }
   | { status: "error"; message: string };
 
+type ReviewScope = {
+  token: string | null;
+  attemptId: string;
+  questionVersionId: string;
+  enabled: boolean;
+  role: ReturnType<typeof useDemoSession>["role"];
+};
+
+type GradeFeedback = {
+  submitting: boolean;
+  submitError: string | null;
+  success: string | null;
+};
+
+const loading: ReviewLoadState = { status: "loading" };
+const emptyFeedback: GradeFeedback = {
+  submitting: false,
+  submitError: null,
+  success: null,
+};
+
 export function useManualReview(attemptId: string, questionVersionId: string) {
   const { token, role, ready, handleError } = useDemoSession();
-  const [state, setState] = useState<ReviewLoadState>({ status: "loading" });
-  const [submitting, setSubmitting] = useState(false);
-  const [submitError, setSubmitError] = useState<string | null>(null);
-  const [success, setSuccess] = useState<string | null>(null);
-
   const canReview = role === "administrator" || role === "contributor";
+  const enabled = ready && canReview && Boolean(token);
+  const scope = useMemo<ReviewScope>(
+    () => ({ token, attemptId, questionVersionId, enabled, role }),
+    [token, attemptId, questionVersionId, enabled, role],
+  );
+  const [stored, setStored] = useState<{
+    scope: ReviewScope;
+    result: ReviewLoadState;
+  } | null>(null);
+  const [feedback, setFeedback] = useState<{
+    scope: ReviewScope;
+    value: GradeFeedback;
+  } | null>(null);
+  const activeScope = useRef<ReviewScope | null>(null);
+  const loadRevision = useRef(0);
+  const mutation = useRef<ReviewScope | null>(null);
 
-  const load = useCallback(
-    async (activeToken: string) => {
-      setState({ status: "loading" });
-      try {
-        const data = await getWrittenResponseDetail(
-          activeToken,
-          attemptId,
-          questionVersionId,
-        );
-        setState({ status: "ready", data });
-      } catch (error: unknown) {
-        if (error instanceof ApiError && error.status === 401) {
-          handleError(error);
-          return;
-        }
-        setState({
+  // Never expose a previous response or its feedback during navigation.
+  const state = enabled && stored?.scope === scope ? stored.result : loading;
+  const gradeFeedback =
+    enabled && feedback?.scope === scope ? feedback.value : emptyFeedback;
+
+  useLayoutEffect(() => {
+    activeScope.current = scope;
+    return () => {
+      activeScope.current = null;
+      loadRevision.current += 1;
+      mutation.current = null;
+    };
+  }, [scope]);
+
+  const load = useCallback(async () => {
+    if (!scope.enabled || !scope.token || activeScope.current !== scope) return;
+    const revision = ++loadRevision.current;
+    const isCurrent = () =>
+      activeScope.current === scope && loadRevision.current === revision;
+    setStored({ scope, result: loading });
+
+    try {
+      const data = await getWrittenResponseDetail(
+        scope.token,
+        scope.attemptId,
+        scope.questionVersionId,
+      );
+      if (!isCurrent()) return;
+      if (
+        data.attempt_id !== scope.attemptId ||
+        data.question_version_id !== scope.questionVersionId
+      ) {
+        throw new Error("The server returned a different written response.");
+      }
+      setStored({ scope, result: { status: "ready", data } });
+    } catch (error: unknown) {
+      if (!isCurrent()) return;
+      if (error instanceof ApiError && error.status === 401) {
+        handleError(error);
+        return;
+      }
+      setStored({
+        scope,
+        result: {
           status: "error",
           message:
             error instanceof Error
               ? error.message
               : "Unable to load this response.",
-        });
-      }
-    },
-    [attemptId, questionVersionId, handleError],
-  );
+        },
+      });
+    }
+  }, [scope, handleError]);
 
   useEffect(() => {
-    if (!ready || !token || !canReview) return;
-    void Promise.resolve().then(() => load(token));
-  }, [ready, token, canReview, load]);
+    if (!enabled) return;
+    let cancelled = false;
+    void Promise.resolve().then(() => {
+      if (!cancelled) return load();
+    });
+    return () => {
+      cancelled = true;
+      loadRevision.current += 1;
+    };
+  }, [enabled, load]);
 
   function retry() {
-    if (token) void load(token);
+    if (mutation.current !== scope) void load();
   }
 
   async function recordGrade(rawScore: string, rawFeedback: string) {
-    if (!token || state.status !== "ready") return;
+    if (
+      !scope.enabled ||
+      !scope.token ||
+      activeScope.current !== scope ||
+      state.status !== "ready" ||
+      mutation.current === scope
+    ) {
+      return;
+    }
 
     const maxPoints = state.data.max_points;
     const parsed = Number(rawScore);
@@ -71,48 +152,65 @@ export function useManualReview(attemptId: string, questionVersionId: string) {
       parsed < 0 ||
       parsed > maxPoints
     ) {
-      setSubmitError(`Enter a whole number from 0 to ${maxPoints}.`);
+      setFeedback({
+        scope,
+        value: {
+          ...gradeFeedback,
+          submitError: `Enter a whole number from 0 to ${maxPoints}.`,
+        },
+      });
       return;
     }
 
-    setSubmitting(true);
-    setSubmitError(null);
-    setSuccess(null);
+    mutation.current = scope;
+    setFeedback({ scope, value: { ...emptyFeedback, submitting: true } });
     try {
       const result = await submitManualGrade(
-        token,
-        attemptId,
-        questionVersionId,
+        scope.token,
+        scope.attemptId,
+        scope.questionVersionId,
         parsed,
-        rawFeedback.trim() ? rawFeedback.trim() : null,
+        rawFeedback.trim() || null,
       );
-      setSuccess(
-        result.action === "revised"
-          ? `Grade revised to ${result.score}/${result.max_points}.`
-          : `Final grade recorded: ${result.score}/${result.max_points}.`,
-      );
-      await load(token);
+      if (activeScope.current !== scope) return;
+      setFeedback({
+        scope,
+        value: {
+          ...emptyFeedback,
+          submitting: true,
+          success:
+            result.action === "revised"
+              ? `Grade revised to ${result.score}/${result.max_points}.`
+              : `Final grade recorded: ${result.score}/${result.max_points}.`,
+        },
+      });
+      await load();
     } catch (error: unknown) {
+      if (activeScope.current !== scope) return;
       if (error instanceof ApiError && error.status === 401) {
         handleError(error);
         return;
       }
-      setSubmitError(
-        error instanceof Error ? error.message : "Unable to record the grade.",
-      );
+      setFeedback({
+        scope,
+        value: {
+          ...emptyFeedback,
+          submitting: true,
+          submitError:
+            error instanceof Error ? error.message : "Unable to record the grade.",
+        },
+      });
     } finally {
-      setSubmitting(false);
+      if (mutation.current === scope) mutation.current = null;
+      if (activeScope.current === scope) {
+        setFeedback((current) =>
+          current?.scope === scope
+            ? { ...current, value: { ...current.value, submitting: false } }
+            : current,
+        );
+      }
     }
   }
 
-  return {
-    ready,
-    canReview,
-    state,
-    submitting,
-    submitError,
-    success,
-    retry,
-    recordGrade,
-  };
+  return { ready, canReview, state, ...gradeFeedback, retry, recordGrade };
 }

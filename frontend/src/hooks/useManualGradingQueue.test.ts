@@ -133,4 +133,70 @@ describe("useManualGradingQueue", () => {
     rerender();
     expect(getGradingPermissions).not.toHaveBeenCalled();
   });
+
+  it("discards out-of-order filter responses and hides old results while loading", async () => {
+    const essayQueue: ManualGradeQueueResponse = {
+      count: 1, items: [{ ...sampleQueue.items[0], response_type: "essay" }],
+    };
+    let resolveOlder!: (value: ManualGradeQueueResponse) => void;
+    vi.mocked(getPendingManualResponses)
+      .mockResolvedValueOnce(sampleQueue)
+      .mockImplementationOnce(() => new Promise((resolve) => {
+        resolveOlder = resolve;
+      }))
+      .mockResolvedValueOnce(essayQueue);
+    const { result } = renderHook(() => useManualGradingQueue());
+    await waitFor(() => expect(result.current.status).toBe("ready"));
+
+    act(() => { result.current.setFilter("short_answer"); });
+    expect(result.current.status).toBe("loading");
+    expect(result.current.queue.items).toEqual([]);
+    expect(result.current.permissions.essay).toBe(true);
+    await waitFor(() => expect(getPendingManualResponses).toHaveBeenCalledTimes(2));
+    act(() => { result.current.setFilter("essay"); });
+    await waitFor(() => expect(result.current.queue).toEqual(essayQueue));
+    await act(async () => { resolveOlder(sampleQueue); });
+    expect(result.current.queue).toEqual(essayQueue);
+    expect(result.current.filter).toBe("essay");
+  });
+
+  it("clears old permissions and ignores an outdated session error", async () => {
+    let rejectOld!: (reason: unknown) => void;
+    vi.mocked(getPendingManualResponses)
+      .mockResolvedValueOnce(sampleQueue)
+      .mockImplementationOnce(() => new Promise((_, reject) => {
+        rejectOld = reject;
+      }))
+      .mockResolvedValueOnce({ count: 0, items: [] });
+    const { result, rerender } = renderHook(() => useManualGradingQueue());
+    await waitFor(() => expect(result.current.status).toBe("ready"));
+    act(() => { result.current.setFilter("essay"); });
+    await waitFor(() => expect(getPendingManualResponses).toHaveBeenCalledTimes(2));
+    vi.mocked(getGradingPermissions).mockResolvedValue({ short_answer: false, essay: false });
+    mockSession("contributor", true, "new-token");
+    rerender();
+    expect(result.current.permissions).toEqual({ short_answer: false, essay: false });
+    expect(result.current.queue.items).toEqual([]);
+    expect(result.current.filter).toBe("all");
+    await waitFor(() => expect(result.current.status).toBe("ready"));
+    expect(getPendingManualResponses).toHaveBeenLastCalledWith("new-token", undefined);
+    await act(async () => { rejectOld(new ApiError(401, "Expired previous session")); });
+    expect(mockHandleError).not.toHaveBeenCalled();
+    expect(result.current.status).toBe("ready");
+    expect(result.current.queue.count).toBe(0);
+  });
+
+  it("ignores an older request when retrying the same filter", async () => {
+    let resolveOlder!: (value: ManualGradeQueueResponse) => void;
+    const latest = { count: 0, items: [] };
+    vi.mocked(getPendingManualResponses)
+      .mockImplementationOnce(() => new Promise((resolve) => { resolveOlder = resolve; }))
+      .mockResolvedValueOnce(latest);
+    const { result } = renderHook(() => useManualGradingQueue());
+    await waitFor(() => expect(getPendingManualResponses).toHaveBeenCalledTimes(1));
+    act(() => { result.current.retry(); });
+    await waitFor(() => expect(result.current.status).toBe("ready"));
+    await act(async () => { resolveOlder(sampleQueue); });
+    expect(result.current.queue).toEqual(latest);
+  });
 });
