@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { ChangeEvent, DragEvent } from "react";
+import { useImportOperation } from "./useImportOperation";
 import { AlertCircle, ArrowLeft, CheckCircle2 } from "lucide-react";
 
 import PageHeader from "@/components/layouts/PageHeader";
@@ -48,8 +49,19 @@ import {
 } from "@/lib/import-utils";
 
 export default function QuestionImportScreen() {
-  const { token, role, ready, handleError } = useDemoSession();
+  const session = useDemoSession();
+  // A different session must never inherit another user's import batch.
+  return (
+    <QuestionImportWorkflow
+      key={JSON.stringify([session.token, session.role, session.ready])}
+      {...session}
+    />
+  );
+}
 
+function QuestionImportWorkflow({
+  token, role, ready, handleError,
+}: ReturnType<typeof useDemoSession>) {
   const [step, setStep] = useState<Step>("select");
   const [workbookFile, setWorkbookFile] = useState<File | null>(null);
   const [batch, setBatch] = useState<QuestionImportBatch | null>(null);
@@ -59,7 +71,7 @@ export default function QuestionImportScreen() {
   const [page, setPage] = useState(1);
   const [missingImages, setMissingImages] = useState<string[]>([]);
   const [issueGroups, setIssueGroups] = useState<IssueGroup[]>([]);
-  const [busy, setBusy] = useState(false);
+  const { busy, begin, finish, isActive, isLocked } = useImportOperation();
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [commitResult, setCommitResult] =
@@ -127,39 +139,70 @@ export default function QuestionImportScreen() {
 
   const canRecover = batch !== null && isRecoverableStatus(batch.status);
 
-  async function loadRows(
+  function fetchRows(
+    activeToken: string,
     batchId: string,
     nextFilter: RowFilter,
     nextPage: number,
   ) {
-    if (!token) return;
-    const response = await getQuestionImportRows(token, batchId, {
+    return getQuestionImportRows(activeToken, batchId, {
       row_status: nextFilter === "all" ? undefined : nextFilter,
       page: nextPage,
       page_size: importPageSize,
     });
+  }
+
+  function applyRows(
+    response: Awaited<ReturnType<typeof getQuestionImportRows>>,
+    nextFilter: RowFilter,
+    nextPage: number,
+  ) {
     setRows(response.items);
     setRowsTotal(response.total);
     setRowFilter(nextFilter);
     setPage(nextPage);
   }
 
-  async function refreshDiagnostics(batchId: string) {
+  async function loadRows(
+    batchId: string,
+    nextFilter: RowFilter,
+    nextPage: number,
+  ) {
     if (!token) return;
-    const diagnostics = await collectDiagnostics(token, batchId);
-    setMissingImages(diagnostics.missingImageNames);
-    setIssueGroups(diagnostics.issueGroups);
+    const response = await fetchRows(token, batchId, nextFilter, nextPage);
+    if (isActive()) applyRows(response, nextFilter, nextPage);
   }
 
   async function loadPreview(
     nextBatch: QuestionImportBatch,
     nextFilter: RowFilter = "all",
     nextPage: number = 1,
-  ) {
-    await Promise.all([
-      loadRows(nextBatch.id, nextFilter, nextPage),
-      refreshDiagnostics(nextBatch.id),
+  ): Promise<boolean> {
+    if (!token) return false;
+    // Publish a coherent preview only after both requests succeed.
+    const [response, diagnostics] = await Promise.all([
+      fetchRows(token, nextBatch.id, nextFilter, nextPage),
+      collectDiagnostics(token, nextBatch.id),
     ]);
+    if (!isActive()) return false;
+    applyRows(response, nextFilter, nextPage);
+    setMissingImages(diagnostics.missingImageNames);
+    setIssueGroups(diagnostics.issueGroups);
+    return true;
+  }
+
+  async function openPreview(nextBatch: QuestionImportBatch) {
+    setRows([]);
+    setRowsTotal(0);
+    setMissingImages([]);
+    setIssueGroups([]);
+    setRowFilter("all");
+    setPage(1);
+    setBatch({ ...nextBatch, can_import: false });
+    setStep("preview");
+    if (!(await loadPreview(nextBatch))) return false;
+    setBatch(nextBatch);
+    return true;
   }
 
   function clearMessages() {
@@ -174,6 +217,7 @@ export default function QuestionImportScreen() {
   }
 
   function chooseWorkbook(file: File | null) {
+    if (isLocked()) return;
     clearMessages();
     if (!file) {
       setWorkbookFile(null);
@@ -188,81 +232,83 @@ export default function QuestionImportScreen() {
   }
 
   async function openHistoryImport(item: QuestionImportHistoryItem) {
-    if (!token) return;
-    setBusy(true);
+    if (!token || !begin()) return;
     clearMessages();
     setCommitResult(null);
     setPublishResult(null);
     try {
       const refreshed = await getQuestionImport(token, item.id);
-      setBatch(refreshed);
-      setStep("preview");
-      await loadPreview(refreshed);
+      if (!isActive()) return;
+      await openPreview(refreshed);
     } catch (caught: unknown) {
+      if (!isActive()) return;
       if (caught instanceof ApiError && caught.status === 401) {
         handleError(caught);
         return;
       }
       setError(errorMessage(caught));
     } finally {
-      setBusy(false);
+      finish();
     }
   }
 
   async function validateWorkbook() {
-    if (!token || !workbookFile) return;
-    setBusy(true);
+    if (!token || !workbookFile || !begin()) return;
     clearMessages();
     try {
       const uploaded = await uploadQuestionImport(token, workbookFile);
-      setBatch(uploaded);
-      setStep("preview");
-      await loadPreview(uploaded);
+      if (!isActive()) return;
+      await openPreview(uploaded);
     } catch (caught: unknown) {
+      if (!isActive()) return;
       if (caught instanceof ApiError && caught.status === 401) {
         handleError(caught);
         return;
       }
       setError(errorMessage(caught));
     } finally {
-      setBusy(false);
+      finish();
     }
   }
 
   async function addImageFiles(files: File[]) {
-    if (!token || !batch || busy || files.length === 0) return;
-    setBusy(true);
+    if (!token || !batch || !canRecover || files.length === 0 || !begin()) return;
     clearMessages();
+    setBatch({ ...batch, can_import: false });
     try {
       let latestBatch = batch;
       for (const file of files) {
         const response = await uploadQuestionImportAsset(token, batch.id, file);
+        if (!isActive()) return;
         latestBatch = response.batch;
       }
       const refreshed = await getQuestionImport(token, latestBatch.id);
+      if (!isActive()) return;
       setBatch({ ...refreshed, can_import: false });
-      await loadPreview(refreshed, rowFilter, 1);
+      if (!(await loadPreview(refreshed, rowFilter, 1))) return;
       setBatch(refreshed);
       setNotice("Images uploaded and validation refreshed.");
     } catch (caught: unknown) {
+      if (!isActive()) return;
       if (caught instanceof ApiError && caught.status === 401) {
         handleError(caught);
         return;
       }
       setError(errorMessage(caught));
     } finally {
-      setBusy(false);
+      finish();
     }
   }
 
   async function revalidateCurrentImport() {
-    if (!token || !batch || !canRecover) return;
-    setBusy(true);
+    if (!token || !batch || !canRecover || !begin()) return;
     clearMessages();
+    setBatch({ ...batch, can_import: false });
     try {
       const refreshed = await revalidateQuestionImport(token, batch.id);
+      if (!isActive()) return;
       setBatch({ ...refreshed, can_import: false });
-      await loadPreview(refreshed, rowFilter, 1);
+      if (!(await loadPreview(refreshed, rowFilter, 1))) return;
       setBatch(refreshed);
       setNotice(
         refreshed.can_import
@@ -271,13 +317,14 @@ export default function QuestionImportScreen() {
       );
       setHistoryReloadKey((value) => value + 1);
     } catch (caught: unknown) {
+      if (!isActive()) return;
       if (caught instanceof ApiError && caught.status === 401) {
         handleError(caught);
         return;
       }
       setError(errorMessage(caught));
     } finally {
-      setBusy(false);
+      finish();
     }
   }
 
@@ -285,19 +332,19 @@ export default function QuestionImportScreen() {
     if (
       !token ||
       !batch ||
-      busy ||
       role !== "administrator" ||
-      batch.status !== "invalid"
+      batch.status !== "invalid" ||
+      !begin()
     ) {
       throw new ApiError(
         409,
         "The import is not available for catalog confirmation.",
       );
     }
-    setBusy(true);
     clearMessages();
     try {
       const result = await confirmImportCatalog(token, batch.id, payload);
+      if (!isActive()) return;
       if (result.batch.id !== batch.id) {
         throw new Error("Unexpected catalog confirmation response");
       }
@@ -312,7 +359,7 @@ export default function QuestionImportScreen() {
         result.created_category_ids.length;
       const receipt = `Catalog records created: ${created}. All new records are unpublished.`;
       try {
-        await loadPreview(result.batch, "all", 1);
+        if (!(await loadPreview(result.batch, "all", 1))) return;
         setBatch(result.batch);
         catalogFocusRef.current = true;
         setNotice(
@@ -323,6 +370,7 @@ export default function QuestionImportScreen() {
           }`,
         );
       } catch (caught: unknown) {
+        if (!isActive()) return;
         setNotice(receipt);
         if (caught instanceof ApiError && caught.status === 401) {
           handleError(caught);
@@ -333,29 +381,30 @@ export default function QuestionImportScreen() {
         }
       }
     } finally {
-      setBusy(false);
+      finish();
     }
   }
 
   async function confirmImport() {
-    if (!token || !batch || !batch.can_import || busy) return;
-    setBusy(true);
+    if (!token || !batch || !batch.can_import || !begin()) return;
     clearMessages();
     try {
       const result = await commitQuestionImport(token, batch.id);
+      if (!isActive()) return;
       setCommitResult(result);
       setPublishResult(null);
       setBatch(result.batch);
       setStep("complete");
       setHistoryReloadKey((value) => value + 1);
     } catch (caught: unknown) {
+      if (!isActive()) return;
       if (caught instanceof ApiError && caught.status === 401) {
         handleError(caught);
         return;
       }
       setError(errorMessage(caught));
     } finally {
-      setBusy(false);
+      finish();
     }
   }
 
@@ -364,14 +413,15 @@ export default function QuestionImportScreen() {
       !token ||
       !batch ||
       batch.status !== "imported" ||
-      role !== "administrator"
+      role !== "administrator" ||
+      !begin()
     ) {
       return;
     }
-    setBusy(true);
     clearMessages();
     try {
       const result = await publishQuestionImport(token, batch.id);
+      if (!isActive()) return;
       setPublishResult(result);
       setBatch(result.batch);
       setPublishConfirmationOpen(false);
@@ -386,6 +436,7 @@ export default function QuestionImportScreen() {
       );
       setHistoryReloadKey((value) => value + 1);
     } catch (caught: unknown) {
+      if (!isActive()) return;
       if (caught instanceof ApiError && caught.status === 401) {
         handleError(caught);
         return;
@@ -393,34 +444,33 @@ export default function QuestionImportScreen() {
       setError(errorMessage(caught));
       setPublishConfirmationOpen(false);
     } finally {
-      setBusy(false);
+      finish();
     }
   }
 
-  async function changeFilter(nextFilter: RowFilter) {
-    if (!batch) return;
-    setBusy(true);
+  async function changeRows(nextFilter: RowFilter, nextPage: number) {
+    if (!token || !batch || !begin()) return;
     clearMessages();
     try {
-      await loadRows(batch.id, nextFilter, 1);
+      await loadRows(batch.id, nextFilter, nextPage);
     } catch (caught: unknown) {
+      if (!isActive()) return;
+      if (caught instanceof ApiError && caught.status === 401) {
+        handleError(caught);
+        return;
+      }
       setError(errorMessage(caught));
     } finally {
-      setBusy(false);
+      finish();
     }
   }
 
-  async function changePage(nextPage: number) {
-    if (!batch) return;
-    setBusy(true);
-    clearMessages();
-    try {
-      await loadRows(batch.id, rowFilter, nextPage);
-    } catch (caught: unknown) {
-      setError(errorMessage(caught));
-    } finally {
-      setBusy(false);
-    }
+  function changeFilter(nextFilter: RowFilter) {
+    return changeRows(nextFilter, 1);
+  }
+
+  function changePage(nextPage: number) {
+    return changeRows(rowFilter, nextPage);
   }
 
   function handleWorkbookInput(event: ChangeEvent<HTMLInputElement>) {
@@ -428,7 +478,7 @@ export default function QuestionImportScreen() {
   }
 
   function handleCorrectedWorkbookInput(event: ChangeEvent<HTMLInputElement>) {
-    if (busy) return;
+    if (isLocked()) return;
     const file = event.target.files?.[0] ?? null;
     event.target.value = "";
     if (!file) return;
@@ -457,14 +507,14 @@ export default function QuestionImportScreen() {
   }
 
   async function performConfirmedAction() {
-    if (!token || !batch || !confirmationAction) return;
-    setBusy(true);
+    if (!token || !batch || !confirmationAction || !begin()) return;
     clearMessages();
     const selectedAction = confirmationAction;
     const selectedFile = replacementFile;
     try {
       if (selectedAction === "cancel") {
         const result = await cancelQuestionImport(token, batch.id);
+        if (!isActive()) return;
         setBatch(result.batch);
         setMissingImages([]);
         setNotice(
@@ -481,21 +531,21 @@ export default function QuestionImportScreen() {
 
       if (batch.status !== "cancelled") {
         const cancelled = await cancelQuestionImport(token, batch.id);
+        if (!isActive()) return;
         setBatch(cancelled.batch);
       }
 
       const uploaded = await uploadQuestionImport(token, selectedFile);
+      if (!isActive()) return;
       setWorkbookFile(selectedFile);
-      setBatch(uploaded);
       setCommitResult(null);
-      setStep("preview");
-      setRowFilter("all");
-      setPage(1);
-      await loadPreview(uploaded);
+      setPublishResult(null);
+      if (!(await openPreview(uploaded))) return;
       setNotice("Corrected workbook uploaded and validated.");
       setHistoryReloadKey((value) => value + 1);
       closeConfirmation();
     } catch (caught: unknown) {
+      if (!isActive()) return;
       if (caught instanceof ApiError && caught.status === 401) {
         handleError(caught);
         return;
@@ -504,11 +554,12 @@ export default function QuestionImportScreen() {
       setConfirmationAction(null);
       setReplacementFile(null);
     } finally {
-      setBusy(false);
+      finish();
     }
   }
 
   function resetImport() {
+    if (isLocked()) return;
     setStep("select");
     setWorkbookFile(null);
     setBatch(null);
@@ -618,7 +669,9 @@ export default function QuestionImportScreen() {
           busy={busy}
           canRecover={canRecover}
           onConfirmCatalog={confirmCatalogRecords}
-          onUnauthorized={handleError}
+          onUnauthorized={(caught) => {
+            if (isActive()) handleError(caught);
+          }}
           onImageDrop={handleImageDrop}
           onImageInput={handleImageInput}
           onFilterChange={changeFilter}

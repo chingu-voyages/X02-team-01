@@ -732,7 +732,8 @@ function ImportActions({
           <button
             type="button"
             onClick={onReset}
-            className="inline-flex min-h-11 cursor-pointer items-center justify-center rounded-xl bg-brand-primary px-6 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-brand-primary-dark"
+            disabled={busy}
+            className="inline-flex min-h-11 cursor-pointer items-center justify-center rounded-xl bg-brand-primary px-6 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-brand-primary-dark disabled:cursor-not-allowed disabled:opacity-50"
           >
             Start New Import
           </button>
