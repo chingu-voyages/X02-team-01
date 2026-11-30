@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useMemo, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { ArrowLeft, CircleAlert, Info, Loader2 } from "lucide-react";
 
@@ -58,6 +58,11 @@ type EditProps = CommonProps & {
 
 type AdminQuestionFormProps = CreateProps | EditProps;
 
+type SubmissionState =
+  | { status: "idle" }
+  | { status: "media-retry"; questionId: string }
+  | { status: "complete" };
+
 export default function AdminQuestionForm(props: AdminQuestionFormProps) {
   const router = useRouter();
   const { mode, categories, onUnauthorized, token } = props;
@@ -102,12 +107,25 @@ export default function AdminQuestionForm(props: AdminQuestionFormProps) {
   );
   const [removeExistingImage, setRemoveExistingImage] = useState(false);
 
-  const [savedCreateQuestionId, setSavedCreateQuestionId] = useState<
-    string | null
-  >(null);
+  const [submission, setSubmission] = useState<SubmissionState>({
+    status: "idle",
+  });
+  const submissionLock = useRef(false);
+  const mounted = useRef(true);
+
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
   const [errors, setErrors] = useState<FormErrors>({});
   const [submitError, setSubmitError] = useState("");
   const [saving, setSaving] = useState(false);
+  const mediaRetryQuestionId =
+    submission.status === "media-retry" ? submission.questionId : null;
+  const submissionComplete = submission.status === "complete";
+  const contentLocked = saving || submission.status !== "idle";
 
   const selectedCategory = categories.find(
     (category) => category.id === categoryId,
@@ -147,10 +165,14 @@ export default function AdminQuestionForm(props: AdminQuestionFormProps) {
         ? `Draft revision (v${initialQuestion!.version_number + 1})`
         : "Draft";
 
-  const submitLabel = savedCreateQuestionId
-    ? "Retry Image Upload"
-    : mode === "create"
-      ? "Save Draft"
+  const submitLabel = submissionComplete
+    ? "Saved"
+    : mediaRetryQuestionId
+      ? selectedImage
+        ? "Retry Image Upload"
+        : removeExistingImage
+          ? "Retry Image Removal"
+          : "Finish Saving"
       : publishedRevision
         ? "Save Draft Revision"
         : "Save Draft";
@@ -358,6 +380,7 @@ export default function AdminQuestionForm(props: AdminQuestionFormProps) {
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (submissionLock.current || submissionComplete) return;
     setSubmitError("");
 
     if (!validate()) return;
@@ -415,8 +438,10 @@ export default function AdminQuestionForm(props: AdminQuestionFormProps) {
           : criteriaMarkdown.trim() || null,
     } satisfies AdminQuestionDraftEditRequest;
 
+    submissionLock.current = true;
     setSaving(true);
-    let questionId: string | null = savedCreateQuestionId;
+    let questionId: string | null = mediaRetryQuestionId;
+    let completed = false;
 
     try {
       if (!questionId) {
@@ -425,15 +450,19 @@ export default function AdminQuestionForm(props: AdminQuestionFormProps) {
             ...common,
             certification_id: selectedCategory!.certification_id,
           });
-          setSavedCreateQuestionId(questionId);
         } else {
           questionId = await props.onSubmit(common);
         }
       }
 
+      if (!mounted.current) return;
+
       try {
         await saveMedia(questionId);
       } catch (mediaError: unknown) {
+        if (!mounted.current) return;
+        // The draft is already persisted. Retry only its media operation.
+        setSubmission({ status: "media-retry", questionId });
         if (mediaError instanceof ApiError && mediaError.status === 401) {
           onUnauthorized(mediaError);
           return;
@@ -442,15 +471,21 @@ export default function AdminQuestionForm(props: AdminQuestionFormProps) {
         return;
       }
 
+      if (!mounted.current) return;
+      completed = true;
+      setSubmission({ status: "complete" });
       router.push(`/admin/questions/${encodeURIComponent(questionId)}`);
     } catch (error: unknown) {
+      if (!mounted.current) return;
       if (error instanceof ApiError && error.status === 401) {
         onUnauthorized(error);
         return;
       }
       setSubmitError(questionErrorMessage(error));
     } finally {
-      setSaving(false);
+      // Keep the form locked after success until navigation unmounts it.
+      if (!completed) submissionLock.current = false;
+      if (mounted.current) setSaving(false);
     }
   }
 
@@ -495,7 +530,7 @@ export default function AdminQuestionForm(props: AdminQuestionFormProps) {
         </div>
       )}
 
-      {savedCreateQuestionId && (
+      {mediaRetryQuestionId && (
         <div className="flex items-start gap-2.5 rounded-2xl border border-brand-accent/40 bg-brand-accent-tint/75 px-4 py-3.5 text-sm text-amber-950">
           <Info
             aria-hidden="true"
@@ -536,7 +571,7 @@ export default function AdminQuestionForm(props: AdminQuestionFormProps) {
                 <span>Question type *</span>
                 <select
                   value={questionType}
-                  disabled={Boolean(savedCreateQuestionId)}
+                  disabled={contentLocked}
                   onChange={(event) => {
                     const value = event.target.value as AdminQuestionType;
                     setQuestionType(value);
@@ -559,7 +594,7 @@ export default function AdminQuestionForm(props: AdminQuestionFormProps) {
                 <span>Certification / Category *</span>
                 <select
                   value={categoryId}
-                  disabled={publishedRevision || Boolean(savedCreateQuestionId)}
+                  disabled={publishedRevision || contentLocked}
                   onChange={(event) => setCategoryId(event.target.value)}
                   className="mt-1.5 min-h-11 w-full cursor-pointer rounded-xl border border-brand-border bg-brand-surface/35 px-3.5 py-2 text-base font-normal text-brand-text transition-colors focus:bg-white focus-visible:ring-2 focus-visible:ring-brand-primary focus-visible:outline-none disabled:cursor-not-allowed disabled:bg-brand-surface/70 sm:text-sm"
                 >
@@ -588,7 +623,7 @@ export default function AdminQuestionForm(props: AdminQuestionFormProps) {
               <span>Question prompt *</span>
               <textarea
                 value={questionText}
-                disabled={Boolean(savedCreateQuestionId)}
+                disabled={contentLocked}
                 onChange={(event) => setQuestionText(event.target.value)}
                 placeholder="Enter the question text..."
                 rows={4}
@@ -607,7 +642,7 @@ export default function AdminQuestionForm(props: AdminQuestionFormProps) {
               selectedFile={selectedImage}
               altText={imageAltText}
               removeExisting={removeExistingImage}
-              disabled={saving}
+              disabled={saving || submissionComplete}
               error={errors.image}
               onFileChange={chooseImage}
               onAltTextChange={setImageAltText}
@@ -626,7 +661,7 @@ export default function AdminQuestionForm(props: AdminQuestionFormProps) {
               <MultipleChoiceEditor
                 options={options}
                 allowsMultipleAnswers={allowsMultipleAnswers}
-                disabled={Boolean(savedCreateQuestionId)}
+                disabled={contentLocked}
                 error={errors.options}
                 onToggleMultiple={handleToggleMultipleAnswers}
                 onSetCorrectOption={setCorrectOption}
@@ -640,7 +675,7 @@ export default function AdminQuestionForm(props: AdminQuestionFormProps) {
                 expectedAnswer={expectedAnswer}
                 rubric={rubric}
                 criteriaMarkdown={criteriaMarkdown}
-                disabled={Boolean(savedCreateQuestionId)}
+                disabled={contentLocked}
                 expectedAnswerError={errors.expectedAnswer}
                 rubricError={errors.rubric}
                 onExpectedAnswerChange={setExpectedAnswer}
@@ -655,7 +690,7 @@ export default function AdminQuestionForm(props: AdminQuestionFormProps) {
               <span>Explanation / feedback *</span>
               <textarea
                 value={explanation}
-                disabled={Boolean(savedCreateQuestionId)}
+                disabled={contentLocked}
                 onChange={(event) => setExplanation(event.target.value)}
                 placeholder="Explain why the correct answer is correct..."
                 rows={4}
@@ -680,7 +715,7 @@ export default function AdminQuestionForm(props: AdminQuestionFormProps) {
           <QuestionDetailsSidebar
             statusText={statusText}
             difficulty={difficulty}
-            disabled={publishedRevision || Boolean(savedCreateQuestionId)}
+            disabled={publishedRevision || contentLocked}
             publishedRevision={publishedRevision}
             versionNumber={initialQuestion?.version_number}
             onDifficultyChange={setDifficulty}
@@ -710,7 +745,7 @@ export default function AdminQuestionForm(props: AdminQuestionFormProps) {
 
           <button
             type="submit"
-            disabled={saving || categories.length === 0}
+            disabled={saving || submissionComplete || categories.length === 0}
             className="inline-flex min-h-11 cursor-pointer items-center justify-center gap-2 rounded-xl bg-brand-primary px-7 py-2.5 text-sm font-semibold text-white shadow-2xs transition-colors hover:bg-brand-primary-dark disabled:cursor-not-allowed disabled:opacity-50"
           >
             {saving && (
