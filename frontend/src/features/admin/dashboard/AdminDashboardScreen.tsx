@@ -1,13 +1,12 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useMemo, useState } from "react";
 import { AlertCircle } from "lucide-react";
 import PageHeader from "@/components/layouts/PageHeader";
 import { useDemoSession } from "@/features/auth/AuthProvider";
-import { ApiError } from "@/lib/api-client";
+import { useScopedReport } from "../useScopedReport";
 import {
   type DashboardFilters,
-  type DashboardOverview,
   type DashboardPeriod,
   getDashboardOverview,
 } from "@/lib/admin-dashboard-api";
@@ -17,8 +16,6 @@ import CompletedAttemptsCard from "./CompletedAttemptsCard";
 import PendingReviewsCard from "./PendingReviewsCard";
 import PlatformOverviewGrid from "./PlatformOverviewGrid";
 import QuickActionsSection from "./QuickActionsSection";
-
-type LoadStatus = "loading" | "ready" | "error" | "forbidden";
 
 const utcDateFormatter = new Intl.DateTimeFormat("en-GB", {
   day: "numeric",
@@ -56,11 +53,20 @@ function formatUtcRange(
 
 export default function AdminDashboardScreen() {
   const { token, ready, handleError } = useDemoSession();
+  if (!ready || !token) {
+    return (
+      <p role="status" className="text-sm text-brand-text/70">
+        Checking session...
+      </p>
+    );
+  }
+  return <DashboardReport key={token} token={token} handleError={handleError} />;
+}
 
-  const [status, setStatus] = useState<LoadStatus>("loading");
-  const [loadError, setLoadError] = useState<string | null>(null);
-  const [overview, setOverview] = useState<DashboardOverview | null>(null);
-
+function DashboardReport({ token, handleError }: {
+  token: string;
+  handleError: ReturnType<typeof useDemoSession>["handleError"];
+}) {
   const [period, setPeriod] = useState<DashboardPeriod>("30");
   const [fromDate, setFromDate] = useState("");
   const [toDate, setToDate] = useState("");
@@ -70,88 +76,29 @@ export default function AdminDashboardScreen() {
     period === "custom" &&
     (!(fromDate && toDate) || Boolean(fromDate && toDate && toDate < fromDate));
 
-  const load = useCallback(
-    async (activeToken: string, filters: DashboardFilters) => {
-      setStatus("loading");
-      setLoadError(null);
-
-      try {
-        const data = await getDashboardOverview(activeToken, filters);
-        setOverview(data);
-        setStatus("ready");
-      } catch (error) {
-        if (error instanceof ApiError && error.status === 401) {
-          handleError(error);
-          return;
-        }
-        if (error instanceof ApiError && error.status === 403) {
-          setStatus("forbidden");
-          return;
-        }
-        setOverview(null);
-        setLoadError(
-          error instanceof Error
-            ? error.message
-            : "We couldn't load dashboard data.",
-        );
-        setStatus("error");
-      }
-    },
-    [handleError],
-  );
-
-  useEffect(() => {
-    if (!ready || !token) return;
-    if (filtersIncomplete) return;
-
-    const filters: DashboardFilters = {
-      period,
-      from: fromDate || undefined,
-      to: toDate || undefined,
-      exam_id: examFilter || undefined,
-    };
-
-    void (async () => {
-      await load(token, filters);
-    })();
-  }, [
-    ready,
-    token,
+  const filters = useMemo<DashboardFilters>(() => ({
     period,
-    fromDate,
-    toDate,
-    examFilter,
-    filtersIncomplete,
-    load,
-  ]);
-
-  function handleRetry() {
-    if (!token) return;
-    void load(token, {
-      period,
-      from: fromDate || undefined,
-      to: toDate || undefined,
-      exam_id: examFilter || undefined,
+    from: fromDate || undefined,
+    to: toDate || undefined,
+    exam_id: examFilter || undefined,
+  }), [period, fromDate, toDate, examFilter]);
+  const { status, data: overview, error: loadError, previous, retry: handleRetry } =
+    useScopedReport({
+      token, filters, enabled: !filtersIncomplete,
+      fetchReport: getDashboardOverview,
+      onUnauthorized: handleError,
+      fallbackError: "We couldn't load dashboard data.",
     });
-  }
-
-  if (!ready || !token) {
-    return (
-      <p role="status" className="text-sm text-brand-text/70">
-        Checking session...
-      </p>
-    );
-  }
+  const showFigures = status === "ready" || status === "error";
 
   if (status === "forbidden") {
     return <AdminAccessDenied />;
   }
 
   const isUnavailable = status === "error";
-  const selectedExam = overview?.attempts_by_exam.find(
-    (row) => row.exam_id === examFilter,
-  );
-  const examLabel = selectedExam ? selectedExam.title : "All exams";
+  const examOptions = previous?.data.attempts_by_exam ?? [];
+  const selectedExam = examOptions.find((row) => row.exam_id === examFilter);
+  const examLabel = selectedExam?.title ?? (examFilter ? "Selected exam" : "All exams");
   const dateRangeLabel = formatUtcRange(
     period,
     fromDate,
@@ -189,18 +136,20 @@ export default function AdminDashboardScreen() {
         </div>
       )}
 
-      {status === "loading" && !overview ? (
+      {status === "loading" && !previous ? (
         <p role="status" className="py-8 text-sm text-brand-text/70">
           Loading dashboard data...
         </p>
       ) : (
         <>
-          <PlatformOverviewGrid
-            overview={overview}
-            periodScopeLabel={periodScopeLabel}
-            isUnavailable={isUnavailable}
-            onRetry={handleRetry}
-          />
+          {showFigures && (
+            <PlatformOverviewGrid
+              overview={overview}
+              periodScopeLabel={periodScopeLabel}
+              isUnavailable={isUnavailable}
+              onRetry={handleRetry}
+            />
+          )}
 
           {/* Practice Exam Activity */}
           <section
@@ -226,7 +175,7 @@ export default function AdminDashboardScreen() {
                 fromDate={fromDate}
                 toDate={toDate}
                 examFilter={examFilter}
-                exams={overview?.attempts_by_exam ?? []}
+                exams={examOptions}
                 dateRangeLabel={dateRangeLabel}
                 filtersIncomplete={filtersIncomplete}
                 onPeriodChange={(nextPeriod) => {
@@ -242,29 +191,36 @@ export default function AdminDashboardScreen() {
               />
             </div>
 
-            <div className="grid grid-cols-1 gap-4 lg:grid-cols-5">
-              <CompletedAttemptsCard
-                attemptsByExam={overview?.attempts_by_exam ?? []}
-                periodScopeLabel={periodScopeLabel}
-                dateRangeShortLabel={dateRangeLabel.replace(" (UTC)", " UTC")}
-                isAllTime={period === "all"}
-                isUnavailable={isUnavailable}
-                onShowAllTime={() => {
-                  setPeriod("all");
-                  setFromDate("");
-                  setToDate("");
-                }}
-                onRetry={handleRetry}
-              />
+            {status === "loading" && (
+              <p role="status" className="py-8 text-sm text-brand-text/70">
+                Loading dashboard data...
+              </p>
+            )}
+            {showFigures && (
+              <div className="grid grid-cols-1 gap-4 lg:grid-cols-5">
+                <CompletedAttemptsCard
+                  attemptsByExam={overview?.attempts_by_exam ?? []}
+                  periodScopeLabel={periodScopeLabel}
+                  dateRangeShortLabel={dateRangeLabel.replace(" (UTC)", " UTC")}
+                  isAllTime={period === "all"}
+                  isUnavailable={isUnavailable}
+                  onShowAllTime={() => {
+                    setPeriod("all");
+                    setFromDate("");
+                    setToDate("");
+                  }}
+                  onRetry={handleRetry}
+                />
 
-              <PendingReviewsCard
-                totalPending={overview?.pending_question_reviews ?? null}
-                submittedCount={overview?.review_breakdown.submitted ?? null}
-                inReviewCount={overview?.review_breakdown.in_review ?? null}
-                isUnavailable={isUnavailable}
-                onRetry={handleRetry}
-              />
-            </div>
+                <PendingReviewsCard
+                  totalPending={overview?.pending_question_reviews ?? null}
+                  submittedCount={overview?.review_breakdown.submitted ?? null}
+                  inReviewCount={overview?.review_breakdown.in_review ?? null}
+                  isUnavailable={isUnavailable}
+                  onRetry={handleRetry}
+                />
+              </div>
+            )}
           </section>
 
           <QuickActionsSection />

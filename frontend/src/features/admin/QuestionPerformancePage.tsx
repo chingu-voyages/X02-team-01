@@ -1,16 +1,14 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useMemo, useState } from "react";
 
 import { useDemoSession } from "@/features/auth/AuthProvider";
-import { ApiError } from "@/lib/api-client";
+import { useScopedReport } from "./useScopedReport";
 import {
-  DashboardPeriod,
+  type DashboardFilters,
+  type DashboardPeriod,
   getQuestionAnswerRates,
-  QuestionAnswerRateRow,
 } from "@/lib/admin-dashboard-api";
-
-type LoadStatus = "loading" | "ready" | "error" | "forbidden";
 
 const periodOptions: { value: DashboardPeriod; label: string }[] = [
   { value: "7", label: "Last 7 days" },
@@ -24,11 +22,20 @@ const periodOptions: { value: DashboardPeriod; label: string }[] = [
 // administrator wants to review surface at the top.
 export default function QuestionPerformancePage() {
   const { token, ready, handleError } = useDemoSession();
+  if (!ready || !token) {
+    return (
+      <p role="status" className="text-sm text-brand-text/70">
+        Loading the question performance report...
+      </p>
+    );
+  }
+  return <QuestionPerformanceReport key={token} token={token} handleError={handleError} />;
+}
 
-  const [status, setStatus] = useState<LoadStatus>("loading");
-  const [loadError, setLoadError] = useState<string | null>(null);
-  const [rows, setRows] = useState<QuestionAnswerRateRow[] | null>(null);
-
+function QuestionPerformanceReport({ token, handleError }: {
+  token: string;
+  handleError: ReturnType<typeof useDemoSession>["handleError"];
+}) {
   const [period, setPeriod] = useState<DashboardPeriod>("30");
   const [fromDate, setFromDate] = useState("");
   const [toDate, setToDate] = useState("");
@@ -41,76 +48,21 @@ export default function QuestionPerformancePage() {
     (!(fromDate && toDate) ||
       (fromDate && toDate && toDate < fromDate));
 
-  const load = useCallback(
-    async (activeToken: string, filters: Record<string, string | undefined>) => {
-      setStatus("loading");
-      setLoadError(null);
-      try {
-        const data = await getQuestionAnswerRates(activeToken, {
-          period: (filters.period as DashboardPeriod) ?? "30",
-          from: filters.from,
-          to: filters.to,
-          exam_id: filters.exam_id,
-          q: filters.q,
-        });
-        setRows(data.items);
-        setStatus("ready");
-      } catch (error) {
-        if (error instanceof ApiError && error.status === 401) {
-          handleError(error);
-          return;
-        }
-        if (error instanceof ApiError && error.status === 403) {
-          setStatus("forbidden");
-          return;
-        }
-        setLoadError(
-          error instanceof Error
-            ? error.message
-            : "Unable to load the question performance report.",
-        );
-        setStatus("error");
-      }
-    },
-    [handleError],
-  );
-
-  useEffect(() => {
-    if (!ready || !token) return;
-
-    // An incomplete custom range never reaches the API — the previous
-    // data stays on screen while the user completes the date inputs.
-    if (filtersIncomplete) return;
-
-    const filters = {
-      period,
-      from: fromDate || undefined,
-      to: toDate || undefined,
-      q: search || undefined,
-    };
-
-    // Async body: state transitions happen after the effect returns.
-    void (async () => {
-      await load(token, filters);
-    })();
-  }, [
-    ready,
-    token,
+  const filters = useMemo<DashboardFilters & { q?: string }>(() => ({
     period,
-    fromDate,
-    toDate,
-    search,
-    filtersIncomplete,
-    load,
-  ]);
-
-  if (!ready || !token || status === "loading") {
-    return (
-      <p role="status" className="text-sm text-brand-text/70">
-        Loading the question performance report...
-      </p>
-    );
-  }
+    from: fromDate || undefined,
+    to: toDate || undefined,
+    exam_id: undefined,
+    q: search || undefined,
+  }), [period, fromDate, toDate, search]);
+  const { status, data, error: loadError, previous, retry } = useScopedReport({
+    token, filters, enabled: !filtersIncomplete,
+    fetchReport: getQuestionAnswerRates,
+    onUnauthorized: handleError,
+    fallbackError: "Unable to load the question performance report.",
+  });
+  // Incomplete dates preserve the last valid report, explicitly labeled below.
+  const rows = (status === "waiting" ? previous?.data : data)?.items ?? null;
 
   if (status === "forbidden") {
     return (
@@ -125,7 +77,7 @@ export default function QuestionPerformancePage() {
     );
   }
 
-  if (status === "error" || rows === null) {
+  if (status === "error") {
     return (
       <div className="rounded-md border border-brand-border bg-white p-6 shadow-xs">
         <p
@@ -137,15 +89,7 @@ export default function QuestionPerformancePage() {
 
         <button
           type="button"
-          onClick={() => {
-            if (token)
-              void load(token, {
-                period,
-                from: fromDate || undefined,
-                to: toDate || undefined,
-                q: search || undefined,
-              });
-          }}
+          onClick={retry}
           className="mt-4 cursor-pointer rounded-md bg-brand-accent px-4 py-2 text-sm font-semibold text-brand-text transition-colors hover:bg-brand-accent-tint"
         >
           Retry
@@ -245,7 +189,17 @@ export default function QuestionPerformancePage() {
         )}
       </form>
 
-      {rows.length === 0 ? (
+      {status === "waiting" && previous && (
+        <p className="text-sm text-brand-text/70">
+          Showing the previous report until the custom dates are complete.
+        </p>
+      )}
+      {status === "loading" && (
+        <p role="status" className="text-sm text-brand-text/70">
+          Loading the question performance report...
+        </p>
+      )}
+      {rows === null ? null : rows.length === 0 ? (
         <div className="rounded-md border border-brand-border bg-white p-6 shadow-xs">
           <p className="text-sm text-brand-text/60">
             No multiple-choice responses match the selected filters yet.
