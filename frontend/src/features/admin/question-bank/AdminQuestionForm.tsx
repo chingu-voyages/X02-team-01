@@ -37,6 +37,10 @@ import {
   questionErrorMessage,
   shortQuestionId,
 } from "@/lib/question-form-utils";
+import {
+  buildQuestionDraftPayload,
+  validateQuestionDraft,
+} from "./questionDraft";
 
 type CommonProps = {
   token: string;
@@ -280,77 +284,6 @@ export default function AdminQuestionForm(props: AdminQuestionFormProps) {
     setRemoveExistingImage(false);
   }
 
-  function validate(): boolean {
-    const nextErrors: FormErrors = {};
-
-    if (!categoryId) {
-      nextErrors.category = "Select a certification and category.";
-    }
-
-    if (!questionText.trim()) {
-      nextErrors.questionText = "Question text is required.";
-    }
-
-    if (!explanation.trim()) {
-      nextErrors.explanation = "Explanation / feedback is required.";
-    }
-
-    if (questionType === "multiple_choice") {
-      const filledOptions = options.filter((option) => option.text.trim());
-      const correctOptions = filledOptions.filter((option) => option.isCorrect);
-
-      if (filledOptions.length < 2) {
-        nextErrors.options = "Enter at least two answer options.";
-      } else if (correctOptions.length === 0) {
-        nextErrors.options = "Select at least one correct answer.";
-      } else if (!allowsMultipleAnswers && correctOptions.length !== 1) {
-        nextErrors.options =
-          "Single-select questions require exactly one correct answer.";
-      }
-    } else {
-      if (!expectedAnswer.trim()) {
-        nextErrors.expectedAnswer =
-          "Expected answer is required for written questions.";
-      }
-
-      const filledCriteria = rubric.filter((criterion) =>
-        criterion.name.trim(),
-      );
-
-      if (filledCriteria.length === 0) {
-        nextErrors.rubric = "Add at least one scoring criterion.";
-      } else if (
-        filledCriteria.some(
-          (criterion) =>
-            !Number.isInteger(Number(criterion.points)) ||
-            Number(criterion.points) < 1,
-        )
-      ) {
-        nextErrors.rubric = "Criterion points must be whole positive numbers.";
-      }
-    }
-
-    const finalImageExists = Boolean(
-      selectedImage || (existingImage && !removeExistingImage),
-    );
-
-    if (finalImageExists && !imageAltText.trim()) {
-      nextErrors.image = "Alt text is required when a question has an image.";
-    }
-
-    if (
-      existingImage &&
-      !selectedImage &&
-      !removeExistingImage &&
-      imageAltText.trim() !== existingImage.alt_text
-    ) {
-      nextErrors.image = "Choose a replacement image to update its alt text.";
-    }
-
-    setErrors(nextErrors);
-    return Object.keys(nextErrors).length === 0;
-  }
-
   async function saveMedia(questionId: string) {
     if (removeExistingImage && existingImage) {
       await removeManagedQuestionImage(token, questionId, existingImage.id);
@@ -383,7 +316,26 @@ export default function AdminQuestionForm(props: AdminQuestionFormProps) {
     if (submissionLock.current || submissionComplete) return;
     setSubmitError("");
 
-    if (!validate()) return;
+    const draft = {
+      categoryId,
+      difficulty,
+      questionText,
+      questionType,
+      allowsMultipleAnswers,
+      explanation,
+      options,
+      expectedAnswer,
+      rubric,
+      criteriaMarkdown,
+    };
+    const validationErrors = validateQuestionDraft(draft, {
+      selectedImage,
+      existingImage,
+      removeExistingImage,
+      imageAltText,
+    });
+    setErrors(validationErrors);
+    if (Object.keys(validationErrors).length > 0) return;
 
     if (!selectedCategory && mode === "create") {
       setErrors((current) => ({
@@ -393,50 +345,7 @@ export default function AdminQuestionForm(props: AdminQuestionFormProps) {
       return;
     }
 
-    const answerOptions =
-      questionType === "multiple_choice"
-        ? options
-            .filter((option) => option.text.trim())
-            .map((option) => ({
-              option_text: option.text.trim(),
-              is_correct: option.isCorrect,
-            }))
-        : [];
-
-    const common = {
-      category_id: categoryId || null,
-      difficulty,
-      question_text: questionText.trim(),
-      question_type: questionType,
-      allows_multiple_answers:
-        questionType === "multiple_choice" ? allowsMultipleAnswers : false,
-      explanation: explanation.trim() || null,
-      options: answerOptions,
-      expected_answer:
-        questionType === "multiple_choice" ? null : expectedAnswer.trim(),
-      max_points:
-        questionType === "multiple_choice"
-          ? null
-          : rubric
-              .filter((criterion) => criterion.name.trim())
-              .reduce(
-                (total, criterion) => total + Number(criterion.points),
-                0,
-              ),
-      rubric:
-        questionType === "multiple_choice"
-          ? null
-          : rubric
-              .filter((criterion) => criterion.name.trim())
-              .map((criterion) => ({
-                name: criterion.name.trim(),
-                points: Number(criterion.points),
-              })),
-      criteria_markdown:
-        questionType === "multiple_choice"
-          ? null
-          : criteriaMarkdown.trim() || null,
-    } satisfies AdminQuestionDraftEditRequest;
+    const common = buildQuestionDraftPayload(draft);
 
     submissionLock.current = true;
     setSaving(true);
