@@ -12,7 +12,7 @@ import {
 
 type LoadStatus = "loading" | "ready" | "error" | "forbidden";
 
-const PERIOD_OPTIONS: { value: DashboardPeriod; label: string }[] = [
+const periodOptions: { value: DashboardPeriod; label: string }[] = [
   { value: "7", label: "Last 7 days" },
   { value: "30", label: "Last 30 days" },
   { value: "90", label: "Last 90 days" },
@@ -205,7 +205,7 @@ export default function ExamPerformancePage() {
             }}
             className="mt-1 block w-44 rounded-md border border-brand-border bg-brand-surface/50 px-3 py-2 text-sm font-normal focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-accent"
           >
-            {PERIOD_OPTIONS.map((option) => (
+            {periodOptions.map((option) => (
               <option key={option.value} value={option.value}>
                 {option.label}
               </option>
