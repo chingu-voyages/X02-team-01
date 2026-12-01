@@ -5,7 +5,7 @@ import userEvent from "@testing-library/user-event";
 
 import QuestionPerformancePage from "@/features/admin/QuestionPerformancePage";
 import { useDemoSession } from "@/features/auth/AuthProvider";
-import { ApiError } from "@/lib/api-client";
+import { ApiError } from "@/shared/api/api-client";
 import { getQuestionAnswerRates } from "@/lib/admin-dashboard-api";
 
 vi.mock("@/features/auth/AuthProvider", () => ({

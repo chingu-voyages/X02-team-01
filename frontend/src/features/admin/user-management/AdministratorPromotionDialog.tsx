@@ -2,7 +2,7 @@
 
 import { useId } from "react";
 
-import type { ApiError } from "@/lib/api-client";
+import type { ApiError } from "@/shared/api/api-client";
 import type { AdministratorPromotionResult } from "@/lib/admin-promotion-api";
 import type { AdminUserItem } from "@/lib/admin-users-api";
 

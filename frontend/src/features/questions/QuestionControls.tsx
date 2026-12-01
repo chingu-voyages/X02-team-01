@@ -2,7 +2,7 @@
 
 import { useEffect, useId, useRef } from "react";
 import { ArrowLeft, ArrowRight } from "lucide-react";
-import { Button } from "@/components/ui/button";
+import { Button } from "@/shared/components/ui/button";
 
 interface QuestionControlsProps {
   questionIndex: number;

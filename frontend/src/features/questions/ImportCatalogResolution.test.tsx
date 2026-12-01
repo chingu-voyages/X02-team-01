@@ -2,7 +2,7 @@ import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import ImportCatalogResolution from "./ImportCatalogResolution";
-import { ApiError } from "@/lib/api-client";
+import { ApiError } from "@/shared/api/api-client";
 import { getImportCatalogPlan, type ImportCatalogPlan, type ImportCatalogConfirmation } from "@/lib/question-import-catalog-api";
 
 vi.mock("@/lib/question-import-catalog-api", () => ({ getImportCatalogPlan: vi.fn() }));

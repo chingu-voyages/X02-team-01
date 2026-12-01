@@ -15,7 +15,7 @@ import {
   setAdminPracticeExamPublication,
   updateAdminPracticeExam,
 } from "@/lib/admin-practice-exam-api";
-import { ApiError } from "@/lib/api-client";
+import { ApiError } from "@/shared/api/api-client";
 import type {
   AdminCategory,
   AdminCertification,
@@ -37,7 +37,7 @@ vi.mock("@/features/auth/AuthProvider", () => ({
   useDemoSession: () => mockSession,
 }));
 
-vi.mock("@/features/admin/ExamQuestionMixFields", () => ({
+vi.mock("@/features/admin/exam-management/ExamQuestionMixFields", () => ({
   default: () => <div data-testid="question-mix-fields" />,
 }));
 

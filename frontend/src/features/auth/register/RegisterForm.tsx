@@ -1,8 +1,8 @@
 "use client";
 
-import Card from "@/components/ui/Card";
-import { Button } from "@/components/ui/button";
-import FormInput from "@/components/ui/FormInput";
+import Card from "@/shared/components/ui/Card";
+import { Button } from "@/shared/components/ui/button";
+import FormInput from "@/shared/components/ui/FormInput";
 import Link from "next/link";
 import { useState } from "react";
 import { useAuthOperation } from "../useAuthOperation";

@@ -3,8 +3,8 @@
 import { Flag } from "lucide-react";
 import { useEffect, useId, useRef } from "react";
 
-import PageHeader from "@/components/layouts/PageHeader";
-import { Button } from "@/components/ui/button";
+import PageHeader from "@/shared/components/layouts/PageHeader";
+import { Button } from "@/shared/components/ui/button";
 
 interface ExamHeaderProps {
   categoryTitle?: string;

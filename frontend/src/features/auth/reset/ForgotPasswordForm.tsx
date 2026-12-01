@@ -5,7 +5,7 @@ import { useAuthOperation } from "../useAuthOperation";
 import { authErrorMessage, requestAuth } from "../login/auth-request";
 import { readAuthMessage } from "../auth-response";
 import Link from "next/link";
-import Card from "@/components/ui/Card";
+import Card from "@/shared/components/ui/Card";
 
 // JHEP-124 AC1: the confirmation is generic — identical whether or not
 // an account exists, so the form never reveals account existence.

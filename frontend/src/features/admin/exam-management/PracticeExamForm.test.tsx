@@ -10,7 +10,7 @@ import type {
 } from "@/types/admin-catalog-api.types";
 import type { AdminPracticeExam } from "@/types/admin-practice-exam-api.types";
 
-vi.mock("@/features/admin/ExamQuestionMixFields", () => ({
+vi.mock("@/features/admin/exam-management/ExamQuestionMixFields", () => ({
   default: () => <div data-testid="question-mix-fields" />,
 }));
 

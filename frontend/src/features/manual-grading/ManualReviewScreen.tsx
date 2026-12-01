@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { ArrowLeft, Sparkles } from "lucide-react";
 
-import PageHeader from "@/components/layouts/PageHeader";
+import PageHeader from "@/shared/components/layouts/PageHeader";
 
 import GradeSubmissionForm from "./GradeSubmissionForm";
 import GradingHistorySection from "./GradingHistorySection";

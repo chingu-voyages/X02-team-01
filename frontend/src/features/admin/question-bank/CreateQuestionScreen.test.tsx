@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import CreateQuestionScreen from "./CreateQuestionScreen";
 import { getAdminQuestionCategories } from "@/lib/admin-catalog-api";
 import { createManagedQuestion } from "@/lib/admin-question-api";
-import { ApiError } from "@/lib/api-client";
+import { ApiError } from "@/shared/api/api-client";
 
 const { mockHandleError, mockPush } = vi.hoisted(() => ({
   mockHandleError: vi.fn(),

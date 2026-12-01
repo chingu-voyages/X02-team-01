@@ -10,7 +10,7 @@ import {
   uploadQuestionImport,
 } from "@/lib/question-import-api";
 import type { QuestionImportBatch } from "@/types/question-import-api.types";
-import { ApiError } from "@/lib/api-client";
+import { ApiError } from "@/shared/api/api-client";
 
 const { mockHandleError } = vi.hoisted(() => ({
   mockHandleError: vi.fn(),

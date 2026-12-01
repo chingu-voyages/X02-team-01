@@ -1,4 +1,4 @@
-import { ApiError } from "@/lib/api-client";
+import { ApiError } from "@/shared/api/api-client";
 import type { PublishedPracticeExam } from "@/types/practice-exam-api.types";
 
 export interface ExamStartIssue {

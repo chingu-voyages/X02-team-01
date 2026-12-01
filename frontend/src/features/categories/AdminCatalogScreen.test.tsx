@@ -12,7 +12,7 @@ import {
   setAdminCategoryPublication,
   setAdminCertificationPublication,
 } from "@/lib/admin-catalog-api";
-import { ApiError } from "@/lib/api-client";
+import { ApiError } from "@/shared/api/api-client";
 import type {
   AdminCategory,
   AdminCertification,

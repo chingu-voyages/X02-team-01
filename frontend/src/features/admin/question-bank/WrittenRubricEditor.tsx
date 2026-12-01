@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { Eye, EyeOff, Plus, X } from "lucide-react";
 
-import MarkdownPreview from "@/components/MarkdownPreview";
+import MarkdownPreview from "@/shared/components/feedback/MarkdownPreview";
 import type { AdminQuestionType } from "@/types/admin-question-api.types";
 import type { CriterionState } from "@/lib/question-form-utils";
 

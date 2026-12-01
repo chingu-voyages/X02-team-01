@@ -6,10 +6,10 @@ import type { ChangeEvent, DragEvent } from "react";
 import { useImportOperation } from "./useImportOperation";
 import { AlertCircle, ArrowLeft, CheckCircle2 } from "lucide-react";
 
-import PageHeader from "@/components/layouts/PageHeader";
+import PageHeader from "@/shared/components/layouts/PageHeader";
 import AdminAccessDenied from "@/features/admin/dashboard/AdminAccessDenied";
 import { useDemoSession } from "@/features/auth/AuthProvider";
-import { ApiError } from "@/lib/api-client";
+import { ApiError } from "@/shared/api/api-client";
 import {
   cancelQuestionImport,
   commitQuestionImport,

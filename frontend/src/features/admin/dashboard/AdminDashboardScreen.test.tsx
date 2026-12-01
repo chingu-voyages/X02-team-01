@@ -7,7 +7,7 @@ import {
   getDashboardOverview,
   type DashboardOverview,
 } from "@/lib/admin-dashboard-api";
-import { ApiError } from "@/lib/api-client";
+import { ApiError } from "@/shared/api/api-client";
 
 const mockHandleError = vi.fn();
 let mockSession = {

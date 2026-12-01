@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import QuestionReviewActions from "./QuestionReviewActions";
-import { ApiError } from "@/lib/api-client";
+import { ApiError } from "@/shared/api/api-client";
 import { getManagedQuestion, publishManagedQuestion, rejectManagedQuestion, requestQuestionChanges, retireManagedQuestion, startQuestionReview, submitManagedQuestion } from "@/lib/admin-question-api";
 import type { AdminQuestionDetail } from "@/types/admin-question-api.types";
 

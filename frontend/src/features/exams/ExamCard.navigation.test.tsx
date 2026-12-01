@@ -21,7 +21,7 @@ vi.mock("@/features/auth/AuthProvider", () => ({
   useDemoSession: () => ({ token: "test-token", ready: true, handleError }),
   useAuth: () => ({ logout }),
 }));
-vi.mock("@/components/ui/radio-group", () => ({ RadioGroup: ({ children }: { children: ReactNode }) => <div>{children}</div> }));
+vi.mock("@/shared/components/ui/radio-group", () => ({ RadioGroup: ({ children }: { children: ReactNode }) => <div>{children}</div> }));
 vi.mock("@/features/questions/OptionItem", () => ({
   default: ({ option, isSelected, isSubmitted, disabled, onSelect }: {
     option: string; isSelected: boolean; isSubmitted: boolean; disabled?: boolean; onSelect: () => void;

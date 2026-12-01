@@ -6,8 +6,8 @@ import { authErrorMessage, requestAuth } from "../login/auth-request";
 import { readAuthMessage } from "../auth-response";
 import Link from "next/link";
 
-import Card from "@/components/ui/Card";
-import FormInput from "@/components/ui/FormInput";
+import Card from "@/shared/components/ui/Card";
+import FormInput from "@/shared/components/ui/FormInput";
 
 const passwordRules = [
   { test: (v: string) => v.length >= 8, message: "At least 8 characters" },

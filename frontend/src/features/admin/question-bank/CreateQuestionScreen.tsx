@@ -11,13 +11,13 @@ import {
   RotateCcw,
 } from "lucide-react";
 
-import PageHeader from "@/components/layouts/PageHeader";
+import PageHeader from "@/shared/components/layouts/PageHeader";
 import AdminAccessDenied from "@/features/admin/dashboard/AdminAccessDenied";
 import { useDemoSession } from "@/features/auth/AuthProvider";
 import AdminQuestionForm from "@/features/admin/question-bank/AdminQuestionForm";
 import { getAdminQuestionCategories } from "@/lib/admin-catalog-api";
 import { createManagedQuestion } from "@/lib/admin-question-api";
-import { ApiError } from "@/lib/api-client";
+import { ApiError } from "@/shared/api/api-client";
 import type { AdminQuestionDraftCreateRequest } from "@/types/admin-question-api.types";
 import type { PracticeCategory } from "@/types/category-api.types";
 

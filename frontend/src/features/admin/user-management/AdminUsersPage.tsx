@@ -1,6 +1,6 @@
 "use client";
 
-import PageHeader from "@/components/layouts/PageHeader";
+import PageHeader from "@/shared/components/layouts/PageHeader";
 import { useAuth, useDemoSession } from "@/features/auth/AuthProvider";
 
 import { AccessError, accessPrimary, accessSecondary } from "./AccessDialog";

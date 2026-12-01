@@ -3,7 +3,7 @@
 import { useId } from "react";
 import Link from "next/link";
 import { ClipboardCheck } from "lucide-react";
-import { Button } from "@/components/ui/button";
+import { Button } from "@/shared/components/ui/button";
 
 interface ResultNextStepsProps {
   onReviewAnswers?: () => void;

@@ -1,6 +1,6 @@
 import {
   apiRequest,
-} from "@/lib/api-client";
+} from "@/shared/api/api-client";
 
 import type {
   AdminQuestionBankListResponse,

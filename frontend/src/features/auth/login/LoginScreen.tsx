@@ -1,7 +1,7 @@
-import PageHeader from "@/components/layouts/PageHeader";
+import PageHeader from "@/shared/components/layouts/PageHeader";
 import VerifiedNotice from "./VerifiedNotice";
 import LoginForm from "./LoginForm";
-import Card from "@/components/ui/Card";
+import Card from "@/shared/components/ui/Card";
 
 const highlights = [
   "Practice from approved question sets",

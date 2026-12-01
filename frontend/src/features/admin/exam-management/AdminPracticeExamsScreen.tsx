@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { Loader2, Plus, RotateCcw } from "lucide-react";
 
-import PageHeader from "@/components/layouts/PageHeader";
+import PageHeader from "@/shared/components/layouts/PageHeader";
 import { useDemoSession } from "@/features/auth/AuthProvider";
 import {
   getAdminCategories,
@@ -18,7 +18,7 @@ import {
   setAdminPracticeExamPublication,
   updateAdminPracticeExam,
 } from "@/lib/admin-practice-exam-api";
-import { ApiError } from "@/lib/api-client";
+import { ApiError } from "@/shared/api/api-client";
 import { useAdminOperation } from "@/hooks/useAdminOperation";
 import { validateQuestionMix } from "@/lib/exam-question-mix";
 import type {

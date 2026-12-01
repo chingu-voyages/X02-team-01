@@ -3,8 +3,8 @@
 import { useId } from "react";
 import { Check, X } from "lucide-react";
 
-import { Checkbox } from "@/components/ui/checkbox";
-import { RadioGroupItem } from "@/components/ui/radio-group";
+import { Checkbox } from "@/shared/components/ui/checkbox";
+import { RadioGroupItem } from "@/shared/components/ui/radio-group";
 
 interface OptionItemProps {
   questionType: "single" | "multiple";

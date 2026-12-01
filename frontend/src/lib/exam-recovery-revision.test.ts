@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { createRecoveryRevision, isRecoveryRevisionConflict } from "./exam-recovery-revision";
-import { ApiError } from "@/lib/api-client";
+import { ApiError } from "@/shared/api/api-client";
 
 describe("JHEP-89 recovery revision", () => {
   it("advances only by one acknowledged mutation", () => {

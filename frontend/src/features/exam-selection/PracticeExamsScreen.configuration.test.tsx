@@ -6,7 +6,7 @@ import userEvent from "@testing-library/user-event";
 import PracticeExamsScreen from "./PracticeExamsScreen";
 import BrowseExamCard from "./BrowseExamCard";
 import { getExamAvailabilityIssue, isValidExamCount } from "./examAvailability";
-import { ApiError } from "@/lib/api-client";
+import { ApiError } from "@/shared/api/api-client";
 import { getUnfinishedExamAttempts } from "@/lib/unfinished-exams-api";
 import { getPublishedPracticeExams, startPublishedPracticeExam } from "@/lib/practice-exam-api";
 import type { PublishedPracticeExam } from "@/types/practice-exam-api.types";

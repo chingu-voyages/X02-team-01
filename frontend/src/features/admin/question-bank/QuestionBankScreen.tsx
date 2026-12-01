@@ -5,7 +5,7 @@ import { useSearchParams } from "next/navigation";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { AlertCircle, Loader2, Plus, RotateCcw, Upload } from "lucide-react";
 
-import PageHeader from "@/components/layouts/PageHeader";
+import PageHeader from "@/shared/components/layouts/PageHeader";
 import AdminAccessDenied from "@/features/admin/dashboard/AdminAccessDenied";
 import { useDemoSession } from "@/features/auth/AuthProvider";
 import {
@@ -13,7 +13,7 @@ import {
   getAdminCertifications,
 } from "@/lib/admin-catalog-api";
 import { getManagedQuestions } from "@/lib/admin-question-api";
-import { ApiError } from "@/lib/api-client";
+import { ApiError } from "@/shared/api/api-client";
 import type {
   AdminCategory,
   AdminCertification,

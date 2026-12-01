@@ -10,7 +10,7 @@ import { useDemoSession } from "@/features/auth/AuthProvider";
 
 import { getAdminQuestionCategories } from "@/lib/admin-catalog-api";
 
-import { ApiError } from "@/lib/api-client";
+import { ApiError } from "@/shared/api/api-client";
 
 import {
   editManagedQuestion,

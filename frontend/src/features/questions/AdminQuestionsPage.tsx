@@ -3,9 +3,9 @@
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 
-import PageHeader from "@/components/layouts/PageHeader";
+import PageHeader from "@/shared/components/layouts/PageHeader";
 import { useDemoSession } from "@/features/auth/AuthProvider";
-import { ApiError } from "@/lib/api-client";
+import { ApiError } from "@/shared/api/api-client";
 import { getManagedQuestions } from "@/lib/admin-question-api";
 import QuestionBankFilters from "./QuestionBankFilters";
 import QuestionBankTable, {

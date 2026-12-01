@@ -3,9 +3,9 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { ArrowLeft, ChevronRight, CircleCheck, CircleHelp, CircleX, Clock, History } from "lucide-react";
-import { Button } from "@/components/ui/button";
+import { Button } from "@/shared/components/ui/button";
 import { useAuth } from "@/features/auth/AuthProvider";
-import { ApiError } from "@/lib/api-client";
+import { ApiError } from "@/shared/api/api-client";
 import { getExamHistory } from "@/lib/exam-history";
 import { formatScorePercent } from "@/lib/format-score-percent";
 import type { ExamHistory, ExamHistoryAttempt } from "@/types/exam-history.types";

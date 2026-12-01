@@ -1,7 +1,7 @@
 "use client";
 
-import FormInput from "@/components/ui/FormInput";
-import { Button } from "@/components/ui/button";
+import FormInput from "@/shared/components/ui/FormInput";
+import { Button } from "@/shared/components/ui/button";
 import Link from "next/link";
 import { useState } from "react";
 import { useAuthOperation } from "../useAuthOperation";

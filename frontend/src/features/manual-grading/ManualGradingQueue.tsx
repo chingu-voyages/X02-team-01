@@ -1,6 +1,6 @@
 "use client";
 
-import PageHeader from "@/components/layouts/PageHeader";
+import PageHeader from "@/shared/components/layouts/PageHeader";
 
 import GradingQueueCard from "./GradingQueueCard";
 import { secondaryControlStyle } from "@/lib/manual-grading-ui";

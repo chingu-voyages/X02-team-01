@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { getQuestionTypeAvailability } from "./exam-question-mix-api";
 
 const mocks = vi.hoisted(() => ({ apiRequest: vi.fn() }));
-vi.mock("@/lib/api-client", () => ({ apiRequest: mocks.apiRequest }));
+vi.mock("@/shared/api/api-client", () => ({ apiRequest: mocks.apiRequest }));
 const valid = {
   certification_id: "cert", category_id: "cat", multiple_choice: 5, short_answer: 3, essay: 0,
   certification_published: true, category_published: true,

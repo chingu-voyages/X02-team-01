@@ -7,7 +7,7 @@ import {
 
 import userEvent from "@testing-library/user-event";
 
-import { ApiError } from "@/lib/api-client";
+import { ApiError } from "@/shared/api/api-client";
 
 import {
   afterEach,

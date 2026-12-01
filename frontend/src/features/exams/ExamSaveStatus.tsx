@@ -1,5 +1,5 @@
 import { useId } from "react";
-import { Button } from "@/components/ui/button";
+import { Button } from "@/shared/components/ui/button";
 import type { ExamSaveState } from "@/lib/exam-save-queue";
 
 interface ExamSaveStatusProps {

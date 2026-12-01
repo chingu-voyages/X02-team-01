@@ -5,7 +5,7 @@ import userEvent from "@testing-library/user-event";
 import WrittenRubricEditor from "./WrittenRubricEditor";
 import type { CriterionState } from "@/lib/question-form-utils";
 
-vi.mock("@/components/MarkdownPreview", () => ({
+vi.mock("@/shared/components/feedback/MarkdownPreview", () => ({
   default: ({ content }: { content: string }) => (
     <div data-testid="markdown-preview">{content}</div>
   ),

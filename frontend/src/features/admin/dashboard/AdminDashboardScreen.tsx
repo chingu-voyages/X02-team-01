@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from "react";
 import { AlertCircle } from "lucide-react";
-import PageHeader from "@/components/layouts/PageHeader";
+import PageHeader from "@/shared/components/layouts/PageHeader";
 import { useDemoSession } from "@/features/auth/AuthProvider";
 import { useScopedReport } from "../useScopedReport";
 import {

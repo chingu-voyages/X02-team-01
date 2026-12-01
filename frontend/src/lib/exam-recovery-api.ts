@@ -1,4 +1,4 @@
-import { apiRequest } from "@/lib/api-client";
+import { apiRequest } from "@/shared/api/api-client";
 import { persistedDraftText } from "./exam-draft-text";
 
 /** Both fields are required: clearing an answer must be an explicit operation. */

@@ -1,7 +1,7 @@
 import type { RefObject } from "react";
 import { RefreshCw } from "lucide-react";
 
-import PageHeader from "@/components/layouts/PageHeader";
+import PageHeader from "@/shared/components/layouts/PageHeader";
 
 import { secondaryControlStyle } from "@/lib/journal-ui";
 

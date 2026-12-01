@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useDemoSession } from "@/features/auth/AuthProvider";
-import { ApiError } from "@/lib/api-client";
+import { ApiError } from "@/shared/api/api-client";
 import { getPublishedPracticeExams, startPublishedPracticeExam } from "@/lib/practice-exam-api";
 import { getUnfinishedExamAttempts, type UnfinishedExam } from "@/lib/unfinished-exams-api";
 import type { PublishedPracticeExam } from "@/types/practice-exam-api.types";

@@ -4,7 +4,7 @@ import userEvent from "@testing-library/user-event";
 
 import ExamResultsPage from "@/app/exams/[attemptId]/results/page";
 import ExamResultsScreen from "./ExamResultsScreen";
-import { ApiError } from "@/lib/api-client";
+import { ApiError } from "@/shared/api/api-client";
 import { getExamResults } from "@/lib/exam-results";
 import type { ExamResultsResponse } from "@/types/exam-api.types";
 

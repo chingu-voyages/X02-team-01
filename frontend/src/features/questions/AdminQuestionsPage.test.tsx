@@ -4,7 +4,7 @@ import userEvent from "@testing-library/user-event";
 
 import AdminQuestionsPage from "./AdminQuestionsPage";
 import { useDemoSession } from "@/features/auth/AuthProvider";
-import { ApiError } from "@/lib/api-client";
+import { ApiError } from "@/shared/api/api-client";
 import { getManagedQuestions } from "@/lib/admin-question-api";
 import type { AdminQuestionBankItem } from "@/types/admin-question-api.types";
 

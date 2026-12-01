@@ -1,4 +1,4 @@
-import { ApiError } from "@/lib/api-client";
+import { ApiError } from "@/shared/api/api-client";
 import type { AdminQuestionDetail } from "@/types/admin-question-api.types";
 
 export const maxImageBytes = 5 * 1024 * 1024;

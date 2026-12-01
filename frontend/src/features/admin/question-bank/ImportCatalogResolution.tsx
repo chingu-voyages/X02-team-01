@@ -2,7 +2,7 @@
 
 import { useId, useRef, useState, type FormEvent } from "react";
 import { AlertCircle, FolderPlus, Loader2 } from "lucide-react";
-import { ApiError } from "@/lib/api-client";
+import { ApiError } from "@/shared/api/api-client";
 import {
   getImportCatalogPlan,
   type ImportCatalogConfirmation,

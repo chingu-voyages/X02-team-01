@@ -15,7 +15,7 @@ import {
   RotateCcw,
 } from "lucide-react";
 
-import PageHeader from "@/components/layouts/PageHeader";
+import PageHeader from "@/shared/components/layouts/PageHeader";
 import { useDemoSession } from "@/features/auth/AuthProvider";
 import CertificationCard from "@/features/categories/CertificationCard";
 import {
@@ -26,7 +26,7 @@ import {
   setAdminCategoryPublication,
   setAdminCertificationPublication,
 } from "@/lib/admin-catalog-api";
-import { ApiError } from "@/lib/api-client";
+import { ApiError } from "@/shared/api/api-client";
 import { useAdminOperation } from "@/hooks/useAdminOperation";
 import type {
   AdminCategory,

@@ -3,9 +3,9 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { ArrowLeft, ChevronRight } from "lucide-react";
-import { Button } from "@/components/ui/button";
+import { Button } from "@/shared/components/ui/button";
 import { useAuth } from "@/features/auth/AuthProvider";
-import { ApiError } from "@/lib/api-client";
+import { ApiError } from "@/shared/api/api-client";
 import { getCompletedExamReview } from "@/lib/exam-review";
 import { questionReviewHref } from "@/lib/exam-question-review";
 import QuestionReviewStatus, { statusInfo } from "./QuestionReviewStatus";

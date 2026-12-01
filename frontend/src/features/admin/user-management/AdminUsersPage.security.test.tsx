@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ApiError } from "@/lib/api-client";
+import { ApiError } from "@/shared/api/api-client";
 import { changeAdminUserRole, getAdminUsers, updateGradingPermissions, type AdminUserItem } from "@/lib/admin-users-api";
 import { getAdministratorPromotionEligibility, promoteAdministrator, type AdministratorPromotionEligibility } from "@/lib/admin-promotion-api";
 import AdminUsersPage from "./AdminUsersPage";

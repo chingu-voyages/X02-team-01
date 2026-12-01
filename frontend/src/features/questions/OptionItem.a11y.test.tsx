@@ -2,7 +2,7 @@ import { useState, type ComponentProps } from "react";
 import { cleanup, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { RadioGroup } from "@/components/ui/radio-group";
+import { RadioGroup } from "@/shared/components/ui/radio-group";
 import OptionItem from "./OptionItem";
 
 // Use the actual Base UI controls. A mocked radio would miss this regression.

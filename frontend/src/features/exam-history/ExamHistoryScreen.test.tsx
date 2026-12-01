@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import ExamHistoryScreen from "./ExamHistoryScreen";
-import { ApiError } from "@/lib/api-client";
+import { ApiError } from "@/shared/api/api-client";
 import { getExamHistory } from "@/lib/exam-history";
 import { history, newest, earlier, pending, legacy, unavailable } from "@/lib/exam-history.fixture";
 import type { ExamHistory } from "@/types/exam-history.types";

@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useMemo, useState } from "react";
 import { ArrowLeft, CircleAlert, Info, Loader2 } from "lucide-react";
 
-import PageHeader from "@/components/layouts/PageHeader";
+import PageHeader from "@/shared/components/layouts/PageHeader";
 import AdminQuestionImageField from "@/features/admin/question-bank/AdminQuestionImageField";
 import type { PracticeCategory } from "@/types/category-api.types";
 import type {

@@ -10,7 +10,7 @@ import {
 } from "lucide-react";
 
 import { useAuth } from "@/features/auth/AuthProvider";
-import { ApiError } from "@/lib/api-client";
+import { ApiError } from "@/shared/api/api-client";
 import {
   getSavedQuestionState,
   journalError,

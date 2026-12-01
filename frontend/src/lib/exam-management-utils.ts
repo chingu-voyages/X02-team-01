@@ -1,4 +1,4 @@
-import { ApiError } from "@/lib/api-client";
+import { ApiError } from "@/shared/api/api-client";
 import type { PracticeExamStatus } from "@/types/admin-practice-exam-api.types";
 
 export type LoadState = "loading" | "ready" | "error";

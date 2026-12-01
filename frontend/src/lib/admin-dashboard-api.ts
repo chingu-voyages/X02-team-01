@@ -1,4 +1,4 @@
-import { apiRequest } from "@/lib/api-client";
+import { apiRequest } from "@/shared/api/api-client";
 
 export type DashboardPeriod = "7" | "30" | "90" | "all" | "custom";
 

@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import QuestionDetailScreen from "./QuestionDetailScreen";
 import { getManagedQuestion } from "@/lib/admin-question-api";
-import { ApiError } from "@/lib/api-client";
+import { ApiError } from "@/shared/api/api-client";
 import type { AdminQuestionDetail } from "@/types/admin-question-api.types";
 
 const adminPayload = btoa(

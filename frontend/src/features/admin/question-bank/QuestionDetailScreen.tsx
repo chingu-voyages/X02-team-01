@@ -16,11 +16,11 @@ import {
   ShieldCheck,
 } from "lucide-react";
 
-import PageHeader from "@/components/layouts/PageHeader";
+import PageHeader from "@/shared/components/layouts/PageHeader";
 import { useDemoSession } from "@/features/auth/AuthProvider";
 import QuestionReviewActions from "@/features/admin/question-bank/QuestionReviewActions";
 import { getManagedQuestion } from "@/lib/admin-question-api";
-import { ApiError } from "@/lib/api-client";
+import { ApiError } from "@/shared/api/api-client";
 import type { AdminQuestionDetail } from "@/types/admin-question-api.types";
 import { shortQuestionId } from "@/lib/question-form-utils";
 

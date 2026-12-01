@@ -1,5 +1,5 @@
 import OptionItem from "@/features/questions/OptionItem";
-import { RadioGroup } from "@/components/ui/radio-group";
+import { RadioGroup } from "@/shared/components/ui/radio-group";
 import FeedbackCard from "./FeedbackCard";
 import QuestionMedia from "./QuestionMedia";
 import EssayResponseField from "./EssayResponseField";

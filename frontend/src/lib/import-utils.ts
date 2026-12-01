@@ -1,4 +1,4 @@
-import { ApiError } from "@/lib/api-client";
+import { ApiError } from "@/shared/api/api-client";
 import { getQuestionImportRows } from "@/lib/question-import-api";
 import type {
   QuestionImportBatchStatus,

@@ -16,7 +16,7 @@ import {
 } from "lucide-react";
 
 import ImportCatalogResolution from "@/features/questions/ImportCatalogResolution";
-import type { ApiError } from "@/lib/api-client";
+import type { ApiError } from "@/shared/api/api-client";
 import type { ImportCatalogConfirmation } from "@/lib/question-import-catalog-api";
 import type {
   QuestionImportBatch,

@@ -5,7 +5,7 @@ import type { ReactNode } from "react";
 
 import AdminQuestionForm from "./AdminQuestionForm";
 import { uploadManagedQuestionImage } from "@/lib/admin-question-api";
-import { ApiError } from "@/lib/api-client";
+import { ApiError } from "@/shared/api/api-client";
 import type { PracticeCategory } from "@/types/category-api.types";
 import type { AdminQuestionDetail } from "@/types/admin-question-api.types";
 
