@@ -1,7 +1,7 @@
 import { spawnSync } from "node:child_process";
 import path from "node:path";
 import { expect, test, type Page } from "@playwright/test";
-import type { AdminPracticeExam, AdminPracticeExamListResponse } from "../src/features/admin/exam-management/types/admin-practice-exam-api.types";
+import type { AdminPracticeExam, AdminPracticeExamListResponse } from "../src/types/admin-practice-exam-api.types";
 import type { ExamAttempt } from "../src/types/exam-api.types";
 import type { PublishedPracticeExamListResponse } from "../src/types/practice-exam-api.types";
 

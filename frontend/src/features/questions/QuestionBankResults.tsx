@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { Eye, ImageIcon, Pencil } from "lucide-react";
-import type { AdminQuestionBankItem } from "@/features/admin/question-bank/types/admin-question-api.types";
+import type { AdminQuestionBankItem } from "@/types/admin-question-api.types";
 
 export function questionBankStatus(question: Pick<AdminQuestionBankItem, "publication_status" | "review_status">): string {
   if (question.publication_status === "retired") return "Retired";

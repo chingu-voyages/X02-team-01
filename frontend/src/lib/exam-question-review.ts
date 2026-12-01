@@ -1,4 +1,4 @@
-import { apiRequest } from "@/shared/api/api-client";
+import { apiRequest } from "@/lib/api-client";
 import { reviewUuidPattern } from "@/lib/exam-review";
 import type { ExamImage, ExamOption } from "@/types/exam-api.types";
 import { gradeOutcomes, type CompletedQuestionReview } from "@/types/exam-question-review.types";

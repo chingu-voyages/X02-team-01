@@ -1,4 +1,4 @@
-import { apiRequest } from "@/shared/api/api-client";
+import { apiRequest } from "@/lib/api-client";
 import type { ExamHistory, ExamHistoryAttempt, HistoryResult } from "@/types/exam-history.types";
 
 const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;

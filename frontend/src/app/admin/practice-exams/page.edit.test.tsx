@@ -3,17 +3,17 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import AdminPracticeExamsPage from "./page";
-import { ApiError } from "@/shared/api/api-client";
-import { getAdminCategories, getAdminCertifications } from "@/features/admin/catalog/api/admin-catalog-api";
+import { ApiError } from "@/lib/api-client";
+import { getAdminCategories, getAdminCertifications } from "@/lib/admin-catalog-api";
 import {
   createAdminPracticeExam,
   getAdminPracticeExams,
   setAdminPracticeExamPublication,
   updateAdminPracticeExam,
-} from "@/features/admin/exam-management/api/admin-practice-exam-api";
-import type { AdminPracticeExam } from "@/features/admin/exam-management/types/admin-practice-exam-api.types";
+} from "@/lib/admin-practice-exam-api";
+import type { AdminPracticeExam } from "@/types/admin-practice-exam-api.types";
 
-vi.mock("@/features/admin/exam-management/api/exam-question-mix-api", () => ({
+vi.mock("@/lib/exam-question-mix-api", () => ({
   getQuestionTypeAvailability: (_token: string, certificationId: string, categoryId: string) => Promise.resolve({
     certification_id: certificationId, category_id: categoryId, multiple_choice: 5, short_answer: 0, essay: 0,
     certification_published: true, category_published: true,
@@ -34,13 +34,13 @@ vi.mock("@/features/auth/AuthProvider", () => ({
   }),
 }));
 
-vi.mock("@/features/admin/catalog/api/admin-catalog-api", () => ({
+vi.mock("@/lib/admin-catalog-api", () => ({
   getAdminCategories: vi.fn(),
   getAdminCertifications: vi.fn(),
 }));
 
-vi.mock("@/features/admin/exam-management/api/admin-practice-exam-api", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("@/features/admin/exam-management/api/admin-practice-exam-api")>();
+vi.mock("@/lib/admin-practice-exam-api", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/admin-practice-exam-api")>();
   return {
     ...actual,
     getAdminPracticeExams: vi.fn(),

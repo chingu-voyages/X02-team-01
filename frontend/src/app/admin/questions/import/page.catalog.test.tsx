@@ -8,18 +8,18 @@ import {
   getQuestionImportRows,
   revalidateQuestionImport,
   uploadQuestionImport,
-} from "@/features/admin/question-import/api/question-import-api";
-import { confirmImportCatalog, getImportCatalogPlan, type ImportCatalogPlan } from "@/features/admin/question-import/api/question-import-catalog-api";
-import type { QuestionImportBatch, QuestionImportRow } from "@/features/admin/question-import/types/question-import-api.types";
+} from "@/lib/question-import-api";
+import { confirmImportCatalog, getImportCatalogPlan, type ImportCatalogPlan } from "@/lib/question-import-catalog-api";
+import type { QuestionImportBatch, QuestionImportRow } from "@/types/question-import-api.types";
 
 const { handleError } = vi.hoisted(() => ({ handleError: vi.fn() }));
 vi.mock("@/features/auth/AuthProvider", () => ({ useDemoSession: () => ({ token: "admin-token", role: "administrator", ready: true, handleError }) }));
-vi.mock("@/features/admin/question-import/api/question-import-api", () => ({
+vi.mock("@/lib/question-import-api", () => ({
   cancelQuestionImport: vi.fn(), commitQuestionImport: vi.fn(), getQuestionImport: vi.fn(),
   getQuestionImportHistory: vi.fn(), getQuestionImportRows: vi.fn(), publishQuestionImport: vi.fn(),
   revalidateQuestionImport: vi.fn(), uploadQuestionImport: vi.fn(), uploadQuestionImportAsset: vi.fn(),
 }));
-vi.mock("@/features/admin/question-import/api/question-import-catalog-api", () => ({ getImportCatalogPlan: vi.fn(), confirmImportCatalog: vi.fn() }));
+vi.mock("@/lib/question-import-catalog-api", () => ({ getImportCatalogPlan: vi.fn(), confirmImportCatalog: vi.fn() }));
 
 const batch: QuestionImportBatch = {
   id: "11111111-1111-4111-8111-111111111111", original_filename: "questions.xlsx", template_version: "2.0",

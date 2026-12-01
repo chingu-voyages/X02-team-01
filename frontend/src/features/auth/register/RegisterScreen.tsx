@@ -1,5 +1,5 @@
-import PageHeader from "@/shared/components/layouts/PageHeader";
-import Card from "@/shared/components/ui/Card";
+import PageHeader from "@/components/layouts/PageHeader";
+import Card from "@/components/ui/Card";
 import RegisterForm from "./RegisterForm";
 
 export default function RegisterScreen() {

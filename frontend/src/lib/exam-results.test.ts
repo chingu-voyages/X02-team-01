@@ -6,7 +6,7 @@ import {
 } from "vitest";
 
 import { getExamResults } from "./exam-results";
-import { ApiError } from "../shared/api/api-client";
+import { ApiError } from "./api-client";
 
 const attemptId = "11111111-1111-4111-8111-111111111111";
 

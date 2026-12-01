@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { getExam, setQuestionFlag, submitAnswer } from "@/lib/exam-api";
 import { submitExam } from "@/lib/exam-submission";
-import { ApiError } from "@/shared/api/api-client";
+import { ApiError } from "@/lib/api-client";
 import type { ExamAttempt, QuestionFlagSaved } from "@/types/exam-api.types";
 import ExamCard from "./ExamCard";
 import ExamSidebar from "./ExamSidebar";

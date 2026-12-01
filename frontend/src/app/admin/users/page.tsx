@@ -1,3 +1,3 @@
 "use client";
 
-export { default } from "@/features/admin/user-management/screens/AdminUsersPage";
+export { default } from "@/features/admin/user-management/AdminUsersPage";

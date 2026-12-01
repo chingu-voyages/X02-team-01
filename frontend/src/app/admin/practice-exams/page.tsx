@@ -1,4 +1,4 @@
-import AdminPracticeExamsScreen from "@/features/admin/exam-management/screens/AdminPracticeExamsScreen";
+import AdminPracticeExamsScreen from "@/features/admin/exam-management/AdminPracticeExamsScreen";
 
 export default function AdminPracticeExamsPage() {
   return <AdminPracticeExamsScreen />;

@@ -7,7 +7,7 @@ import QuestionRenderer from "./QuestionRenderer";
 import type { ExamQuestionWithResponse } from "@/types/exam-api.types";
 
 // Isolate the renderer's prop wiring from the underlying option controls.
-vi.mock("@/shared/components/ui/radio-group", () => ({
+vi.mock("@/components/ui/radio-group", () => ({
   RadioGroup: ({ children, "aria-labelledby": labelledBy }: {
     children: ReactNode;
     "aria-labelledby"?: string;

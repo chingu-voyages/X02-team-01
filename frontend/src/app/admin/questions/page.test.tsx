@@ -6,8 +6,8 @@ import AdminQuestionsPage from "./page";
 import {
   getAdminCategories,
   getAdminCertifications,
-} from "@/features/admin/catalog/api/admin-catalog-api";
-import { getManagedQuestions } from "@/features/admin/question-bank/api/admin-question-api";
+} from "@/lib/admin-catalog-api";
+import { getManagedQuestions } from "@/lib/admin-question-api";
 
 const { mockHandleError } = vi.hoisted(() => ({
   mockHandleError: vi.fn(),
@@ -26,11 +26,11 @@ vi.mock("@/features/auth/AuthProvider", () => ({
   }),
 }));
 
-vi.mock("@/features/admin/question-bank/api/admin-question-api", () => ({
+vi.mock("@/lib/admin-question-api", () => ({
   getManagedQuestions: vi.fn(),
 }));
 
-vi.mock("@/features/admin/catalog/api/admin-catalog-api", () => ({
+vi.mock("@/lib/admin-catalog-api", () => ({
   getAdminCertifications: vi.fn(),
   getAdminCategories: vi.fn(),
 }));

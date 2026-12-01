@@ -7,7 +7,7 @@ import {
   getPublishedPracticeExams,
   startPublishedPracticeExam,
 } from "@/lib/practice-exam-api";
-import { ApiError } from "@/shared/api/api-client";
+import { ApiError } from "@/lib/api-client";
 import { getUnfinishedExamAttempts, type UnfinishedExam } from "@/lib/unfinished-exams-api";
 import type { ExamCreatedResponse } from "@/types/exam-api.types";
 import type { PublishedPracticeExam } from "@/types/practice-exam-api.types";

@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import CompletedQuestionReviewScreen from "@/features/exam-review/CompletedQuestionReviewScreen";
-import { ApiError } from "@/shared/api/api-client";
+import { ApiError } from "@/lib/api-client";
 import { getCompletedQuestionReview } from "@/lib/exam-question-review";
 import { getCompletedExamReview } from "@/lib/exam-review";
 import { getSavedQuestionState, saveJournalQuestion } from "@/lib/journal";

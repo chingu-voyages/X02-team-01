@@ -2,7 +2,7 @@ import { spawnSync } from "node:child_process";
 import path from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import { mobileNavigation } from "./helpers/exam-navigation";
-import type { AdminPracticeExam } from "../src/features/admin/exam-management/types/admin-practice-exam-api.types";
+import type { AdminPracticeExam } from "../src/types/admin-practice-exam-api.types";
 import type { ExamAttempt, ExamCreatedResponse, ExamResultsResponse } from "../src/types/exam-api.types";
 
 type Credentials = { email: string; password: string };

@@ -1,4 +1,4 @@
-import { ApiError, apiRequest } from "@/shared/api/api-client";
+import { ApiError, apiRequest } from "@/lib/api-client";
 import { questionReviewHref } from "@/lib/exam-question-review";
 import { reviewUuidPattern } from "@/lib/exam-review";
 import { reviewStatuses } from "@/types/exam-review.types";

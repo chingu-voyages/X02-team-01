@@ -3,14 +3,14 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import AdminPracticeExamsPage from "./page";
-import { ApiError } from "@/shared/api/api-client";
-import { getAdminCategories, getAdminCertifications } from "@/features/admin/catalog/api/admin-catalog-api";
+import { ApiError } from "@/lib/api-client";
+import { getAdminCategories, getAdminCertifications } from "@/lib/admin-catalog-api";
 import {
   deleteAdminPracticeExam,
   getAdminPracticeExams,
   setAdminPracticeExamPublication,
-} from "@/features/admin/exam-management/api/admin-practice-exam-api";
-import type { AdminPracticeExam } from "@/features/admin/exam-management/types/admin-practice-exam-api.types";
+} from "@/lib/admin-practice-exam-api";
+import type { AdminPracticeExam } from "@/types/admin-practice-exam-api.types";
 
 const auth = vi.hoisted(() => ({
   role: "administrator" as "administrator" | "learner" | "contributor",
@@ -19,12 +19,12 @@ const auth = vi.hoisted(() => ({
 vi.mock("@/features/auth/AuthProvider", () => ({
   useDemoSession: () => ({ token: "admin-token", ready: true, role: auth.role, handleError: auth.handleError }),
 }));
-vi.mock("@/features/admin/catalog/api/admin-catalog-api", () => ({
+vi.mock("@/lib/admin-catalog-api", () => ({
   getAdminCategories: vi.fn(),
   getAdminCertifications: vi.fn(),
 }));
-vi.mock("@/features/admin/exam-management/api/admin-practice-exam-api", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@/features/admin/exam-management/api/admin-practice-exam-api")>()),
+vi.mock("@/lib/admin-practice-exam-api", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/admin-practice-exam-api")>()),
   getAdminPracticeExams: vi.fn(),
   getAdminPracticeExam: vi.fn(),
   deleteAdminPracticeExam: vi.fn(),

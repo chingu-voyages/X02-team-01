@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import AnswerJournalScreen from "./AnswerJournalScreen";
-import { ApiError } from "@/shared/api/api-client";
+import { ApiError } from "@/lib/api-client";
 import { formatJournalDate, getJournal, removeJournalEntry } from "@/lib/journal";
 import { journalEntry, journalEntryId, journalOtherId, journalPage } from "@/lib/journal.fixture";
 import type { SavedQuestionPage } from "@/types/journal.types";

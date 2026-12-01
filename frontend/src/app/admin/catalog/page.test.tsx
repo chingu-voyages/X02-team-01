@@ -3,15 +3,15 @@ import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import AdminCatalogPage from "./page";
-import { ApiError } from "@/shared/api/api-client";
+import { ApiError } from "@/lib/api-client";
 import {
   getAdminCategories,
   getAdminCertifications,
-} from "@/features/admin/catalog/api/admin-catalog-api";
+} from "@/lib/admin-catalog-api";
 import type {
   AdminCategory,
   AdminCertification,
-} from "@/features/admin/catalog/types/admin-catalog-api.types";
+} from "@/types/admin-catalog-api.types";
 
 const auth = vi.hoisted(() => ({
   role: "administrator" as "administrator" | "contributor" | "learner",
@@ -43,7 +43,7 @@ vi.mock("next/link", () => ({
   ),
 }));
 
-vi.mock("@/features/admin/catalog/api/admin-catalog-api", () => ({
+vi.mock("@/lib/admin-catalog-api", () => ({
   getAdminCategories: vi.fn(),
   getAdminCertifications: vi.fn(),
   createAdminCategory: vi.fn(),

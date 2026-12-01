@@ -2,7 +2,7 @@
 
 import { ChevronDown } from "lucide-react";
 import { useId, useRef, useState } from "react";
-import { Button } from "@/shared/components/ui/button";
+import { Button } from "@/components/ui/button";
 import type { ExamQuestionWithResponse, FeedbackEntry } from "@/types/exam-api.types";
 import type { QuestionState } from "@/lib/question-states";
 import QuestionNavigator from "./QuestionNavigator";

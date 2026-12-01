@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { Button } from "@/shared/components/ui/button";
+import { Button } from "@/components/ui/button";
 import type { ExamQuestionWithResponse } from "@/types/exam-api.types";
 import type { RecoveryCopy } from "@/lib/exam-recovery-journal";
 

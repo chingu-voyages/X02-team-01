@@ -3,7 +3,7 @@ import { cleanup, render, screen } from "@testing-library/react";
 import ExamResultsPage from "@/app/exams/[attemptId]/results/page";
 import ResultNextSteps from "./ResultNextSteps";
 import { getExamResults } from "@/lib/exam-results";
-import { ApiError } from "@/shared/api/api-client";
+import { ApiError } from "@/lib/api-client";
 import type { ExamResultsResponse } from "@/types/exam-api.types";
 
 const { logout, useParams, useDemoSession } = vi.hoisted(() => ({

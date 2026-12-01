@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useAuth } from "@/features/auth/AuthProvider";
 import { isEnrollmentOnlyToken } from "@/features/auth/session-scope";
-import { Button } from "../../shared/components/ui/button";
+import { Button } from "../ui/button";
 
 const navLink =
   "rounded-xs text-base text-[#303639] transition-colors hover:text-black hover:underline focus:outline-none focus-visible:ring-2 focus-visible:ring-gray-400";

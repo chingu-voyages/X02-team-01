@@ -4,25 +4,25 @@ import { useCallback, useEffect, useState } from "react";
 
 import { useParams } from "next/navigation";
 
-import AdminQuestionForm from "@/features/admin/question-bank/components/AdminQuestionForm";
+import AdminQuestionForm from "@/features/admin/question-bank/AdminQuestionForm";
 
 import { useDemoSession } from "@/features/auth/AuthProvider";
 
-import { getAdminQuestionCategories } from "@/features/admin/catalog/api/admin-catalog-api";
+import { getAdminQuestionCategories } from "@/lib/admin-catalog-api";
 
-import { ApiError } from "@/shared/api/api-client";
+import { ApiError } from "@/lib/api-client";
 
 import {
   editManagedQuestion,
   getManagedQuestion,
-} from "@/features/admin/question-bank/api/admin-question-api";
+} from "@/lib/admin-question-api";
 
-import type { PracticeCategory } from "@/features/admin/catalog/types/category-api.types";
+import type { PracticeCategory } from "@/types/category-api.types";
 
 import type {
   AdminQuestionDetail,
   AdminQuestionDraftEditRequest,
-} from "@/features/admin/question-bank/types/admin-question-api.types";
+} from "@/types/admin-question-api.types";
 
 type LoadStatus = "loading" | "ready" | "error";
 type LoadScope = { questionId: string; token: string };

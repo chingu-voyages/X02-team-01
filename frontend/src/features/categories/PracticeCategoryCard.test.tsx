@@ -3,7 +3,7 @@ import { cleanup, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 import PracticeCategoryCard from "./PracticeCategoryCard";
-import type { PracticeCategory } from "@/features/admin/catalog/types/category-api.types";
+import type { PracticeCategory } from "@/types/category-api.types";
 
 const mockCategory = {
   id: "cat-1",

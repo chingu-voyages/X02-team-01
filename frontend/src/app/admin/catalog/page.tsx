@@ -1,4 +1,4 @@
-import AdminCatalogScreen from "@/features/admin/catalog/screens/AdminCatalogScreen";
+import AdminCatalogScreen from "@/features/categories/AdminCatalogScreen";
 
 export default function AdminCatalogPage() {
   return <AdminCatalogScreen />;

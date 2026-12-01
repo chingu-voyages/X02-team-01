@@ -1,4 +1,4 @@
-import { apiRequest } from "@/shared/api/api-client";
+import { apiRequest } from "@/lib/api-client";
 
 import type {
   FinalExamSubmissionResponse,

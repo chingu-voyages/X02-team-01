@@ -1,7 +1,7 @@
 "use client";
 
 import { useDemoSession } from "@/features/auth/AuthProvider";
-import { ApiError } from "@/shared/api/api-client";
+import { ApiError } from "@/lib/api-client";
 import { getExam, setQuestionFlag, submitAnswer } from "@/lib/exam-api";
 import { saveExamDraft, saveExamPosition } from "@/lib/exam-recovery-api";
 import { createRecoveryRevision, isRecoveryRevisionConflict, recoveryConflictMessage } from "@/lib/exam-recovery-revision";

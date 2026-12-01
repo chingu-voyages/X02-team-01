@@ -9,7 +9,7 @@ import {
   useSyncExternalStore,
 } from "react";
 import { usePathname, useRouter } from "next/navigation";
-import { ApiError } from "@/shared/api/api-client";
+import { ApiError } from "@/lib/api-client";
 
 export type UserRole = "learner" | "contributor" | "administrator";
 

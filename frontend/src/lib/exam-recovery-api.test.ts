@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { apiRequest } from "@/shared/api/api-client";
+import { apiRequest } from "@/lib/api-client";
 import {
   ExamSaveConfirmationError,
   saveExamDraft,
@@ -9,7 +9,7 @@ import {
   type ExamPositionSaved,
 } from "./exam-recovery-api";
 
-vi.mock("@/shared/api/api-client", () => ({ apiRequest: vi.fn() }));
+vi.mock("@/lib/api-client", () => ({ apiRequest: vi.fn() }));
 
 const request = vi.mocked(apiRequest);
 const attemptId = "11111111-1111-4111-8111-111111111111";

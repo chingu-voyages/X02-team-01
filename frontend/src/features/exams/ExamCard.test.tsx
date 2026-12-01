@@ -12,7 +12,7 @@ import type { ReactNode } from "react";
 import ExamCard from "./ExamCard";
 import { getExam, submitAnswer } from "@/lib/exam-api";
 import { submitExam } from "@/lib/exam-submission";
-import { ApiError } from "@/shared/api/api-client";
+import { ApiError } from "@/lib/api-client";
 import type { FinalExamSubmissionResponse } from "@/types/exam-submission.types";
 import type { ExamAttempt } from "@/types/exam-api.types";
 
@@ -53,7 +53,7 @@ vi.mock("@/features/auth/AuthProvider", () => ({
   }),
 }));
 
-vi.mock("@/shared/components/ui/radio-group", () => ({
+vi.mock("@/components/ui/radio-group", () => ({
   RadioGroup: ({ children }: { children: ReactNode }) => (
     <div>{children}</div>
   ),

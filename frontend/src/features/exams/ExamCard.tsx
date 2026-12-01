@@ -3,7 +3,7 @@
 import ExamHeader from "./ExamHeader";
 import QuestionControls from "../questions/QuestionControls";
 import QuestionRenderer from "./QuestionRenderer";
-import { Button } from "@/shared/components/ui/button";
+import { Button } from "@/components/ui/button";
 import ExamSidebar from "./ExamSidebar";
 import ExamSaveStatus from "./ExamSaveStatus";
 import ExamRecoveryReview from "./ExamRecoveryReview";

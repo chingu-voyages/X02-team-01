@@ -1,5 +1,5 @@
 import { Suspense } from "react";
-import QuestionBankScreen from "@/features/admin/question-bank/screens/QuestionBankScreen";
+import QuestionBankScreen from "@/features/admin/question-bank/QuestionBankScreen";
 
 export default function AdminQuestionsPage() {
   return (

@@ -4,10 +4,10 @@ import { useEffect, useState } from "react";
 
 import QuestionResultsList from "./QuestionResultsList";
 import ResultCard from "./ResultCard";
-import { Button } from "@/shared/components/ui/button";
+import { Button } from "@/components/ui/button";
 import { getExamResults } from "@/lib/exam-results";
 import { getCompletedReviewHref } from "@/lib/completed-review-entry";
-import { ApiError } from "@/shared/api/api-client";
+import { ApiError } from "@/lib/api-client";
 import { useAuth } from "@/features/auth/AuthProvider";
 
 import type { ExamResultsResponse } from "@/types/exam-api.types";

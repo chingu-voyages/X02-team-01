@@ -6,7 +6,7 @@ import ExamCard from "./ExamCard";
 import ExamSidebar from "./ExamSidebar";
 import { getExam, setQuestionFlag, submitAnswer } from "@/lib/exam-api";
 import { submitExam } from "@/lib/exam-submission";
-import { ApiError } from "@/shared/api/api-client";
+import { ApiError } from "@/lib/api-client";
 import type { ExamAttempt, QuestionFlagSaved } from "@/types/exam-api.types";
 import type { QuestionState } from "@/lib/question-states";
 
@@ -20,7 +20,7 @@ vi.mock("@/lib/exam-recovery-api", () => ({
 
 vi.mock("@/lib/exam-api", () => ({ getExam: vi.fn(), setQuestionFlag: vi.fn(), submitAnswer: vi.fn() }));
 vi.mock("@/lib/exam-submission", () => ({ submitExam: vi.fn() }));
-vi.mock("@/shared/components/ui/radio-group", () => ({ RadioGroup: ({ children }: { children: ReactNode }) => <div>{children}</div> }));
+vi.mock("@/components/ui/radio-group", () => ({ RadioGroup: ({ children }: { children: ReactNode }) => <div>{children}</div> }));
 vi.mock("@/features/questions/OptionItem", () => ({
   default: ({ option, isSelected, isSubmitted, disabled, onSelect }: {
     option: string; isSelected: boolean; isSubmitted: boolean; disabled?: boolean; onSelect: () => void;

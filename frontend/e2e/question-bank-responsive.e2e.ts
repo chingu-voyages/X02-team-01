@@ -2,8 +2,8 @@ import { spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import path from "node:path";
 import { expect, test, type Locator, type Page } from "@playwright/test";
-import type { AdminCategory, AdminCertification } from "../src/features/admin/catalog/types/admin-catalog-api.types";
-import type { AdminQuestionDraftCreateRequest, AdminQuestionDraftCreated } from "../src/features/admin/question-bank/types/admin-question-api.types";
+import type { AdminCategory, AdminCertification } from "../src/types/admin-catalog-api.types";
+import type { AdminQuestionDraftCreateRequest, AdminQuestionDraftCreated } from "../src/types/admin-question-api.types";
 
 type Credentials = { email: string; password: string };
 type Fixture = { administrator: Credentials & { totp_secret: string }; contributor: Credentials; certification_id: string; category_id: string };

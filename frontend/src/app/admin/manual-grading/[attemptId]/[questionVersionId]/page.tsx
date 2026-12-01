@@ -3,7 +3,7 @@
 import { Suspense } from "react";
 import { useParams } from "next/navigation";
 
-import ManualReviewScreen from "@/features/admin/manual-grading/screens/ManualReviewScreen";
+import ManualReviewScreen from "@/features/manual-grading/ManualReviewScreen";
 
 const uuidPattern =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;

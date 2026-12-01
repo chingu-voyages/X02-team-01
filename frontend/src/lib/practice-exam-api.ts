@@ -1,4 +1,4 @@
-import { apiRequest } from "@/shared/api/api-client";
+import { apiRequest } from "@/lib/api-client";
 
 import type { ExamCreatedResponse } from "@/types/exam-api.types";
 import type {

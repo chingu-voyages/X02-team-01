@@ -1,9 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { ApiError, apiRequest } from "@/shared/api/api-client";
+import { ApiError, apiRequest } from "@/lib/api-client";
 import { formatJournalDate, getJournal, getSavedQuestionState, journalError, journalReturnHref, journalReviewHref, parseJournalOffset, parseSavedQuestionPage, parseSavedQuestionState, removeJournalEntry, removeJournalQuestion, saveJournalQuestion } from "./journal";
 import { journalAttemptId, journalEntry, journalEntryId, journalOtherId, journalPage, journalVersionId, savedState, unsavedState } from "./journal.fixture";
 
-vi.mock("@/shared/api/api-client", async (importOriginal) => ({ ...await importOriginal<typeof import("@/shared/api/api-client")>(), apiRequest: vi.fn() }));
+vi.mock("@/lib/api-client", async (importOriginal) => ({ ...await importOriginal<typeof import("@/lib/api-client")>(), apiRequest: vi.fn() }));
 const request = vi.mocked(apiRequest);
 beforeEach(() => { vi.resetAllMocks(); });
 

@@ -4,7 +4,7 @@ import userEvent from "@testing-library/user-event";
 
 import ExamResultsScreen from "./ExamResultsScreen";
 import { getExamResults } from "@/lib/exam-results";
-import { ApiError } from "@/shared/api/api-client";
+import { ApiError } from "@/lib/api-client";
 import type { ExamResultsResponse, QuestionResult } from "@/types/exam-api.types";
 
 vi.mock("@/lib/exam-results", () => ({

@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 
 import { useAuth } from "@/features/auth/AuthProvider";
-import { ApiError } from "@/shared/api/api-client";
+import { ApiError } from "@/lib/api-client";
 import {
   getJournal,
   journalError,

@@ -1,4 +1,4 @@
-import { ApiError } from "@/shared/api/api-client";
+import { ApiError } from "@/lib/api-client";
 
 export const recoveryConflictMessage =
   "Progress changed in another tab or could not be confirmed. Your latest input is still on this page. Copy any unsaved answers before reloading the latest saved progress.";

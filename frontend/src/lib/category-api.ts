@@ -1,10 +1,10 @@
-import { apiRequest } from "@/shared/api/api-client";
+import { apiRequest } from "@/lib/api-client";
 
 import type {
   CategoryExamRequest,
   CategoryListResponse,
   PracticeCategory,
-} from "@/features/admin/catalog/types/category-api.types";
+} from "@/types/category-api.types";
 
 import type { ExamCreatedResponse } from "@/types/exam-api.types";
 

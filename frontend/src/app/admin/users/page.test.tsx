@@ -7,7 +7,7 @@ import {
 
 import userEvent from "@testing-library/user-event";
 
-import { ApiError } from "@/shared/api/api-client";
+import { ApiError } from "@/lib/api-client";
 
 import {
   afterEach,
@@ -23,7 +23,7 @@ import {
   changeAdminUserRole,
   getAdminUsers,
   type AdminUsersPage as AdminUsersPageData,
-} from "@/features/admin/user-management/api/admin-users-api";
+} from "@/lib/admin-users-api";
 
 const { mockPush, mockHandleError } = vi.hoisted(() => ({
   mockPush: vi.fn(),
@@ -50,7 +50,7 @@ vi.mock("@/features/auth/AuthProvider", () => ({
   }),
 }));
 
-vi.mock("@/features/admin/user-management/api/admin-users-api", () => ({
+vi.mock("@/lib/admin-users-api", () => ({
   getAdminUsers: vi.fn(),
   changeAdminUserRole: vi.fn(),
   updateGradingPermissions: vi.fn(),

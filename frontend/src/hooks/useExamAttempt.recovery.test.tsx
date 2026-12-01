@@ -1,6 +1,6 @@
 import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { ApiError } from "@/shared/api/api-client";
+import { ApiError } from "@/lib/api-client";
 import { getExam, setQuestionFlag, submitAnswer } from "@/lib/exam-api";
 import { saveExamDraft, saveExamPosition, type ExamDraftSaved } from "@/lib/exam-recovery-api";
 import { submitExam } from "@/lib/exam-submission";

@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import ExamReviewScreen from "./ExamReviewScreen";
-import { ApiError } from "@/shared/api/api-client";
+import { ApiError } from "@/lib/api-client";
 import { getCompletedExamReview } from "@/lib/exam-review";
 import { reviewStatuses, type CompletedExamReview } from "@/types/exam-review.types";
 
