@@ -104,7 +104,7 @@ const row = (values) => `| ${values.map(cell).join(' | ')} |`;
 const code = (value) => `\`${value}\``;
 
 export function report(result, revision) {
-  const { sources, graph, incoming, metrics, production, tests, tooling, candidates, duplicates, unresolved, computed } = result;
+  const { sources, graph, incoming, metrics, production, tests, candidates, duplicates, unresolved, computed } = result;
   const out = ['# Frontend architecture inventory', '', `Revision: ${revision} (working-tree contents, including non-ignored untracked files)`, '', 'Static inventory; no files are changed. Type imports and mock references are included. A candidate is NOT proof of dead code. Review framework conventions, computed imports, scripts and manual usages before deleting.', '', `- Source/config files scanned: ${sources.length}`, `- Reachable from application entries: ${production.size}`, `- Reachable from test entries: ${tests.size}`, `- Candidate source files outside application/tooling reachability: ${candidates.length}`, `- Unresolved local references: ${unresolved.length}`, '', '## Largest production source files', '', row(['File', 'Lines', 'Bytes']), row(['---','---:','---:'])];
   for (const file of sources.filter((f) => f.startsWith('src/') && codePattern.test(f) && !isTest(f)).sort((a,b) => metrics.get(b).lines - metrics.get(a).lines).slice(0,30)) out.push(row([code(file),metrics.get(file).lines,metrics.get(file).bytes]));
   out.push('', '## Same-name modules (review, do not merge automatically)', '');

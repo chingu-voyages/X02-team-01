@@ -7,6 +7,8 @@ from learner_auth_fixtures import stub_learner_database  # noqa: F401
 
 from app.main import app
 
+pytest_plugins = ("audit_runtime_fixtures",)
+
 
 @pytest.fixture
 def client() -> Iterator[TestClient]:

@@ -16,11 +16,13 @@ from app.db.session import get_session
 from app.models.user import User
 from app.schemas.admin_dashboard import (
     DashboardOverviewOut,
+    ExamPerformanceOut,
     QuestionAnswerRateList,
 )
 from app.services.admin_dashboard_service import (
     DashboardPeriodError,
     dashboard_overview,
+    exam_performance,
     question_answer_rates,
 )
 
@@ -117,4 +119,60 @@ def question_answer_rates_endpoint(
             for rate in rates
         ],
         count=len(rates),
+    )
+
+
+@router.get("/exam-performance", response_model=ExamPerformanceOut)
+def exam_performance_endpoint(
+    actor: Annotated[
+        User,
+        Depends(require_administrator),
+    ],
+    session: Annotated[Session, Depends(get_session)],
+    period: str = Query(default="30"),
+    from_date: str | None = Query(default=None, alias="from"),
+    to_date: str | None = Query(default=None, alias="to"),
+    exam_id: Annotated[UUID | None, Query()] = None,
+    q: str | None = Query(default=None),
+) -> ExamPerformanceOut:
+    """JHEP-116: final scores and pass rates per practice exam."""
+    try:
+        report = exam_performance(
+            session,
+            period=period,
+            from_date=from_date,
+            to_date=to_date,
+            exam_id=exam_id,
+            search=q,
+        )
+    except DashboardPeriodError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail={"code": "INVALID_PERIOD", "message": str(exc)},
+        ) from exc
+
+    return ExamPerformanceOut(
+        graded_attempts=report.graded_attempts,
+        average_score_pct=report.average_score_pct,
+        pass_count=report.pass_count,
+        fail_count=report.fail_count,
+        pass_rate=report.pass_rate,
+        fail_rate=report.fail_rate,
+        pending_grading=report.pending_grading,
+        by_exam=[
+            {
+                "exam_id": entry.exam_id,
+                "title": entry.title,
+                "graded_attempts": entry.graded_attempts,
+                "pass_count": entry.pass_count,
+                "fail_count": entry.fail_count,
+                "pass_rate": entry.pass_rate,
+                "fail_rate": entry.fail_rate,
+                "average_score_pct": entry.average_score_pct,
+                "limited_sample": entry.limited_sample,
+            }
+            for entry in report.by_exam
+        ],
+        filters=report.filters,
+        generated_at=datetime.now(UTC),
     )

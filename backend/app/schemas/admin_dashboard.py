@@ -50,3 +50,32 @@ class QuestionAnswerRateList(BaseModel):
 
     items: list[QuestionAnswerRateOut]
     count: int
+
+
+class ExamPerformanceRowOut(BaseModel):
+    """One by-exam row of the exam-performance report (JHEP-116)."""
+
+    exam_id: UUID | None
+    title: str
+    graded_attempts: int
+    pass_count: int
+    fail_count: int
+    pass_rate: float | None
+    fail_rate: float | None
+    average_score_pct: float | None
+    limited_sample: bool
+
+
+class ExamPerformanceOut(BaseModel):
+    """The exam-performance report: summary cards + by-exam table."""
+
+    graded_attempts: int
+    average_score_pct: float | None
+    pass_count: int
+    fail_count: int
+    pass_rate: float | None
+    fail_rate: float | None
+    pending_grading: int
+    by_exam: list[ExamPerformanceRowOut]
+    filters: dict
+    generated_at: datetime
