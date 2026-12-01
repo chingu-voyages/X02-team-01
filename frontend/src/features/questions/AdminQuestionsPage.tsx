@@ -6,14 +6,14 @@ import { useEffect, useMemo, useState } from "react";
 import PageHeader from "@/shared/components/layouts/PageHeader";
 import { useDemoSession } from "@/features/auth/AuthProvider";
 import { ApiError } from "@/shared/api/api-client";
-import { getManagedQuestions } from "@/lib/admin-question-api";
+import { getManagedQuestions } from "@/features/admin/question-bank/api/admin-question-api";
 import QuestionBankFilters from "./QuestionBankFilters";
 import QuestionBankTable, {
   formatQuestionStatus,
   shortQuestionId,
 } from "./QuestionBankTable";
 
-import type { AdminQuestionBankItem } from "@/types/admin-question-api.types";
+import type { AdminQuestionBankItem } from "@/features/admin/question-bank/types/admin-question-api.types";
 
 type LoadStatus = "loading" | "ready" | "error" | "forbidden";
 

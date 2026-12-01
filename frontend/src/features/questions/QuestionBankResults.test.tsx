@@ -2,7 +2,7 @@ import { cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import QuestionBankResults, { canEditBankQuestion, questionBankStatus } from "./QuestionBankResults";
-import type { AdminQuestionBankItem } from "@/types/admin-question-api.types";
+import type { AdminQuestionBankItem } from "@/features/admin/question-bank/types/admin-question-api.types";
 
 const ownerId = "55555555-5555-4555-8555-555555555555";
 const draft: AdminQuestionBankItem = {

@@ -2,8 +2,8 @@ import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import AdminQuestionDetailPage from "./page";
-import { getManagedQuestion } from "@/lib/admin-question-api";
-import type { AdminQuestionDetail } from "@/types/admin-question-api.types";
+import { getManagedQuestion } from "@/features/admin/question-bank/api/admin-question-api";
+import type { AdminQuestionDetail } from "@/features/admin/question-bank/types/admin-question-api.types";
 
 const contributorToken = "header.eyJyb2xlIjoiY29udHJpYnV0b3IifQ.signature";
 const { handleError, auth } = vi.hoisted(() => ({ handleError: vi.fn(), auth: { token: "" } }));
@@ -14,7 +14,7 @@ vi.mock("next/navigation", () => ({
 vi.mock("@/features/auth/AuthProvider", () => ({
   useDemoSession: () => ({ token: auth.token, ready: true, handleError }),
 }));
-vi.mock("@/lib/admin-question-api", () => ({
+vi.mock("@/features/admin/question-bank/api/admin-question-api", () => ({
   getManagedQuestion: vi.fn(),
   publishManagedQuestion: vi.fn(),
   rejectManagedQuestion: vi.fn(),

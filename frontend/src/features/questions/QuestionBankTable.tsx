@@ -8,7 +8,7 @@ import type {
   AdminQuestionBankItem,
   AdminQuestionType,
   AdminReviewStatus,
-} from "@/types/admin-question-api.types";
+} from "@/features/admin/question-bank/types/admin-question-api.types";
 
 export type DisplayQuestionStatus =
   | "Published"

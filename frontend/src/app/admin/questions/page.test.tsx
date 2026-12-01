@@ -7,7 +7,7 @@ import {
   getAdminCategories,
   getAdminCertifications,
 } from "@/lib/admin-catalog-api";
-import { getManagedQuestions } from "@/lib/admin-question-api";
+import { getManagedQuestions } from "@/features/admin/question-bank/api/admin-question-api";
 
 const { mockHandleError } = vi.hoisted(() => ({
   mockHandleError: vi.fn(),
@@ -26,7 +26,7 @@ vi.mock("@/features/auth/AuthProvider", () => ({
   }),
 }));
 
-vi.mock("@/lib/admin-question-api", () => ({
+vi.mock("@/features/admin/question-bank/api/admin-question-api", () => ({
   getManagedQuestions: vi.fn(),
 }));
 

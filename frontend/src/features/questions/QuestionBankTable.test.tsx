@@ -6,7 +6,7 @@ import QuestionBankTable, {
   formatQuestionStatus,
   shortQuestionId,
 } from "./QuestionBankTable";
-import type { AdminQuestionBankItem } from "@/types/admin-question-api.types";
+import type { AdminQuestionBankItem } from "@/features/admin/question-bank/types/admin-question-api.types";
 
 const sampleQuestions: AdminQuestionBankItem[] = [
   {

@@ -5,14 +5,14 @@ import userEvent from "@testing-library/user-event";
 import AdminQuestionsPage from "./AdminQuestionsPage";
 import { useDemoSession } from "@/features/auth/AuthProvider";
 import { ApiError } from "@/shared/api/api-client";
-import { getManagedQuestions } from "@/lib/admin-question-api";
-import type { AdminQuestionBankItem } from "@/types/admin-question-api.types";
+import { getManagedQuestions } from "@/features/admin/question-bank/api/admin-question-api";
+import type { AdminQuestionBankItem } from "@/features/admin/question-bank/types/admin-question-api.types";
 
 vi.mock("@/features/auth/AuthProvider", () => ({
   useDemoSession: vi.fn(),
 }));
 
-vi.mock("@/lib/admin-question-api", () => ({
+vi.mock("@/features/admin/question-bank/api/admin-question-api", () => ({
   getManagedQuestions: vi.fn(),
 }));
 

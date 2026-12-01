@@ -14,17 +14,17 @@ import type {
 import type {
   AdminQuestionBankListResponse,
   AdminQuestionDetail,
-} from "../src/types/admin-question-api.types";
+} from "../src/features/admin/question-bank/types/admin-question-api.types";
 import type {
   QuestionImportBatch,
   QuestionImportCommitResponse,
   QuestionImportHistoryPage,
   QuestionImportRowsPage,
-} from "../src/types/question-import-api.types";
+} from "../src/features/admin/question-import/types/question-import-api.types";
 import type {
   ImportCatalogConfirmationResponse,
   ImportCatalogPlan,
-} from "../src/lib/question-import-catalog-api";
+} from "../src/features/admin/question-import/api/question-import-catalog-api";
 
 type Credentials = { email: string; password: string };
 type Fixture = {

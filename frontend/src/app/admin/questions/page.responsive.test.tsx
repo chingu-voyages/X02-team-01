@@ -6,12 +6,12 @@ import {
   getAdminCategories,
   getAdminCertifications,
 } from "@/lib/admin-catalog-api";
-import { getManagedQuestions } from "@/lib/admin-question-api";
+import { getManagedQuestions } from "@/features/admin/question-bank/api/admin-question-api";
 import { ApiError } from "@/shared/api/api-client";
 import type {
   AdminQuestionBankItem,
   AdminQuestionBankListResponse,
-} from "@/types/admin-question-api.types";
+} from "@/features/admin/question-bank/types/admin-question-api.types";
 
 const { handleError } = vi.hoisted(() => ({ handleError: vi.fn() }));
 
@@ -33,7 +33,7 @@ vi.mock("@/lib/admin-catalog-api", () => ({
   getAdminCertifications: vi.fn(),
 }));
 
-vi.mock("@/lib/admin-question-api", () => ({
+vi.mock("@/features/admin/question-bank/api/admin-question-api", () => ({
   getManagedQuestions: vi.fn(),
 }));
 

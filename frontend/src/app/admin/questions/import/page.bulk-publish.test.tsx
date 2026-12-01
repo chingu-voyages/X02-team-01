@@ -29,7 +29,7 @@ import {
   revalidateQuestionImport,
   uploadQuestionImport,
   uploadQuestionImportAsset,
-} from "@/lib/question-import-api";
+} from "@/features/admin/question-import/api/question-import-api";
 
 
 const {
@@ -65,7 +65,7 @@ vi.mock(
 
 
 vi.mock(
-  "@/lib/question-import-api",
+  "@/features/admin/question-import/api/question-import-api",
   () => ({
     cancelQuestionImport:
       vi.fn(),

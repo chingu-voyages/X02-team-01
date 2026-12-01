@@ -4,7 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 
 import { useParams } from "next/navigation";
 
-import AdminQuestionForm from "@/features/admin/question-bank/AdminQuestionForm";
+import AdminQuestionForm from "@/features/admin/question-bank/components/AdminQuestionForm";
 
 import { useDemoSession } from "@/features/auth/AuthProvider";
 
@@ -15,14 +15,14 @@ import { ApiError } from "@/shared/api/api-client";
 import {
   editManagedQuestion,
   getManagedQuestion,
-} from "@/lib/admin-question-api";
+} from "@/features/admin/question-bank/api/admin-question-api";
 
 import type { PracticeCategory } from "@/types/category-api.types";
 
 import type {
   AdminQuestionDetail,
   AdminQuestionDraftEditRequest,
-} from "@/types/admin-question-api.types";
+} from "@/features/admin/question-bank/types/admin-question-api.types";
 
 type LoadStatus = "loading" | "ready" | "error";
 type LoadScope = { questionId: string; token: string };

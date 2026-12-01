@@ -4,9 +4,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type {
   AdminQuestionDetail,
   AdminQuestionDraftEditRequest,
-} from "@/types/admin-question-api.types";
+} from "@/features/admin/question-bank/types/admin-question-api.types";
 import { getAdminQuestionCategories } from "@/lib/admin-catalog-api";
-import { editManagedQuestion, getManagedQuestion } from "@/lib/admin-question-api";
+import { editManagedQuestion, getManagedQuestion } from "@/features/admin/question-bank/api/admin-question-api";
 import EditAdminQuestionPage from "./page";
 
 const { route, session, handleError } = vi.hoisted(() => ({
@@ -20,7 +20,7 @@ vi.mock("@/features/auth/AuthProvider", () => ({
   useDemoSession: () => ({ token: session.token, ready: true, handleError }),
 }));
 vi.mock("@/lib/admin-catalog-api", () => ({ getAdminQuestionCategories: vi.fn() }));
-vi.mock("@/lib/admin-question-api", () => ({
+vi.mock("@/features/admin/question-bank/api/admin-question-api", () => ({
   getManagedQuestion: vi.fn(),
   editManagedQuestion: vi.fn(),
 }));
@@ -42,7 +42,7 @@ const payload: AdminQuestionDraftEditRequest = {
   criteria_markdown: null,
 };
 
-vi.mock("@/features/admin/question-bank/AdminQuestionForm", () => ({
+vi.mock("@/features/admin/question-bank/components/AdminQuestionForm", () => ({
   default: ({ initialQuestion, onSubmit }: {
     initialQuestion: AdminQuestionDetail;
     onSubmit: (draft: AdminQuestionDraftEditRequest) => Promise<string>;

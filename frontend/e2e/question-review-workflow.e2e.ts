@@ -1,7 +1,7 @@
 import { spawnSync } from "node:child_process";
 import path from "node:path";
 import { expect, test, type Page } from "@playwright/test";
-import type { AdminQuestionDetail, AdminQuestionDraftCreateRequest, AdminQuestionDraftCreated } from "../src/types/admin-question-api.types";
+import type { AdminQuestionDetail, AdminQuestionDraftCreateRequest, AdminQuestionDraftCreated } from "../src/features/admin/question-bank/types/admin-question-api.types";
 
 type Credentials = { email: string; password: string };
 type Fixture = { administrator: Credentials & { totp_secret: string }; contributor: Credentials; certification_id: string; category_id: string };
