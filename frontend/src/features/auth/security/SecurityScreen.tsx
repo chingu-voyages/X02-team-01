@@ -5,6 +5,8 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import { CheckCircle2, ShieldCheck } from "lucide-react";
 import { useAuth, useDemoSession } from "@/features/auth/AuthProvider";
 import { isEnrollmentOnlyToken } from "@/features/auth/session-scope";
+import { useAuthOperation } from "../useAuthOperation";
+import { AuthRequestError, requestAuth } from "../login/auth-request";
 
 type MfaStatus = {
   configured: boolean;
@@ -22,15 +24,14 @@ class SecurityRequestError extends Error {
 }
 
 async function securityRequest<T>(token: string, path: string, init: RequestInit = {}): Promise<T> {
-  const response = await fetch(`/api/v1/auth/mfa/${path}`, {
+  const { response, data } = await requestAuth(`/api/v1/auth/mfa/${path}`, {
     ...init,
     headers: {
       Authorization: `Bearer ${token}`,
       ...(init.body ? { "Content-Type": "application/json" } : {}),
     },
     cache: "no-store",
-  });
-  const data: unknown = await response.json().catch(() => null);
+  }, () => undefined);
   if (!response.ok) {
     let message = "Unable to complete the security request. Try again.";
     if (response.status === 401) {
@@ -62,7 +63,7 @@ function SecurityWorkspace({ token, logout }: { token: string; logout: () => voi
   const [busy, setBusy] = useState(false);
   const [recoveryCodes, setRecoveryCodes] = useState<string[] | null>(null);
   const [saved, setSaved] = useState(false);
-  const inFlight = useRef(false);
+  const operation = useAuthOperation(token, true);
   const codeInput = useRef<HTMLInputElement>(null);
   const recoveryHeading = useRef<HTMLHeadingElement>(null);
 
@@ -100,44 +101,48 @@ function SecurityWorkspace({ token, logout }: { token: string; logout: () => voi
   }
 
   async function startSetup() {
-    if (inFlight.current || !status?.configured || !status.available || status.enrolled) return;
-    inFlight.current = true;
+    if (!status?.configured || !status.available || status.enrolled || mustSignIn) return;
+    const request = operation.begin();
+    if (!request) return;
     setBusy(true);
     setError("");
     setCodeError("");
     try {
-      const result = await securityRequest<SetupData>(token, "enroll/setup", { method: "POST" });
+      const result = await securityRequest<SetupData>(token, "enroll/setup", { method: "POST", signal: request.signal });
+      if (!operation.isCurrent(request)) return;
       setSetup(result);
       setCode("");
       // Manual setup remains available even if local QR rendering fails.
       const image = await QRCode.toDataURL(result.otpauth_uri, { width: 220, margin: 2 }).catch(() => null);
-      setQr(image);
+      if (operation.isCurrent(request)) setQr(image);
     } catch (caught: unknown) {
-      displayError(caught);
+      if (operation.isCurrent(request)) displayError(caught);
     } finally {
-      inFlight.current = false;
-      setBusy(false);
+      if (operation.finish(request)) setBusy(false);
     }
   }
 
   async function confirmSetup(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (inFlight.current || !setup || mustSignIn) return;
+    if (operation.isLocked() || !setup || mustSignIn) return;
     const normalized = code.trim();
     if (!/^\d{6}$/.test(normalized)) {
       setCodeError("Enter all six digits from your authenticator.");
       codeInput.current?.focus();
       return;
     }
-    inFlight.current = true;
+    const request = operation.begin();
+    if (!request) return;
     setBusy(true);
     setError("");
     setCodeError("");
     try {
       const result = await securityRequest<Confirmation>(token, "enroll/verify", {
         method: "POST",
+        signal: request.signal,
         body: JSON.stringify({ code: normalized }),
       });
+      if (!operation.isCurrent(request)) return;
       // Confirmation invalidates this token. Keep the receipt in memory
       // until the user explicitly finishes saving their recovery codes.
       setRecoveryCodes(result.recovery_codes);
@@ -145,13 +150,20 @@ function SecurityWorkspace({ token, logout }: { token: string; logout: () => voi
       setQr(null);
       setCode("");
     } catch (caught: unknown) {
-      if (caught instanceof SecurityRequestError && caught.status === 400) {
+      if (!operation.isCurrent(request)) return;
+      if (caught instanceof AuthRequestError) {
+        // The server may have enrolled the account even if its receipt was lost.
+        setError("Unable to confirm enrollment. Sign in again to check your security status. Contact an administrator if recovery codes were not received.");
+        setMustSignIn(true);
+        setSetup(null);
+        setQr(null);
+        setCode("");
+      } else if (caught instanceof SecurityRequestError && caught.status === 400) {
         setCodeError(caught.message);
         codeInput.current?.focus();
       } else displayError(caught);
     } finally {
-      inFlight.current = false;
-      setBusy(false);
+      if (operation.finish(request)) setBusy(false);
     }
   }
 

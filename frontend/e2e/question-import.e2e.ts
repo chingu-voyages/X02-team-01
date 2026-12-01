@@ -928,7 +928,7 @@ test.describe.serial(
 
         await expect(
           page.getByText(
-            "No questions match the current filters.",
+            "No questions match the current filters",
             {
               exact:
                 true,

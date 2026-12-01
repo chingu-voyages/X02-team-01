@@ -27,6 +27,7 @@ import {
   setAdminCertificationPublication,
 } from "@/lib/admin-catalog-api";
 import { ApiError } from "@/lib/api-client";
+import { useAdminOperation } from "@/hooks/useAdminOperation";
 import type {
   AdminCategory,
   AdminCategoryCreateRequest,
@@ -40,8 +41,22 @@ import CreateCertificationForm from "./CreateCertificationForm";
 type LoadStatus = "loading" | "ready" | "error";
 
 export default function AdminCatalogScreen() {
-  const { token, ready, role, handleError } = useDemoSession();
+  const session = useDemoSession();
+  return (
+    <CatalogSession
+      key={JSON.stringify([session.token, session.role, session.ready])}
+      {...session}
+    />
+  );
+}
 
+function CatalogSession({
+  token,
+  ready,
+  role,
+  handleError,
+}: ReturnType<typeof useDemoSession>) {
+  const operation = useAdminOperation();
   const [certifications, setCertifications] = useState<AdminCertification[]>([]);
   const [categories, setCategories] = useState<AdminCategory[]>([]);
   const [loadStatus, setLoadStatus] = useState<LoadStatus>("loading");
@@ -58,6 +73,9 @@ export default function AdminCatalogScreen() {
     string | null
   >(null);
 
+  const mutationBusy =
+    savingCertification || savingCategory || changingPublicationId !== null;
+
   const loadCatalog = useCallback(async () => {
     if (!token) return;
 
@@ -67,6 +85,7 @@ export default function AdminCatalogScreen() {
         getAdminCategories(token),
       ]);
 
+      if (!operation.isActive()) return;
       setCertifications(certificationData);
       setCategories(categoryData);
       setLoadStatus("ready");
@@ -75,6 +94,7 @@ export default function AdminCatalogScreen() {
         (current) => current || certificationData[0]?.id || "",
       );
     } catch (error: unknown) {
+      if (!operation.isActive()) return;
       if (error instanceof ApiError && error.status === 401) {
         handleError(error);
         return;
@@ -83,7 +103,7 @@ export default function AdminCatalogScreen() {
       setLoadStatus("error");
       setLoadError("Unable to load the admin catalog.");
     }
-  }, [handleError, token]);
+  }, [handleError, token, operation]);
 
   useEffect(() => {
     if (!ready || !token) return;
@@ -132,23 +152,27 @@ export default function AdminCatalogScreen() {
   }, [categories]);
 
   function openCertificationForm() {
+    if (operation.isLocked()) return;
     setActionError("");
     setShowCategoryForm(false);
     setShowCertificationForm(true);
   }
 
   function closeCertificationForm() {
+    if (operation.isLocked()) return;
     setActionError("");
     setShowCertificationForm(false);
   }
 
   function openCategoryForm() {
+    if (operation.isLocked()) return;
     setActionError("");
     setShowCertificationForm(false);
     setShowCategoryForm(true);
   }
 
   function closeCategoryForm() {
+    if (operation.isLocked()) return;
     setActionError("");
     setShowCategoryForm(false);
   }
@@ -175,41 +199,49 @@ export default function AdminCatalogScreen() {
   async function handleCreateCertification(
     payload: AdminCertificationCreateRequest,
   ) {
-    if (!token || savingCertification) return;
+    if (!token || !operation.begin()) return;
 
     setSavingCertification(true);
     setActionError("");
 
     try {
       await createAdminCertification(token, payload);
+      if (!operation.isActive()) return;
       setShowCertificationForm(false);
       await loadCatalog();
     } catch (error: unknown) {
-      handleActionError(error, "Unable to create the certification.");
+      if (operation.isActive()) {
+        handleActionError(error, "Unable to create the certification.");
+      }
     } finally {
-      setSavingCertification(false);
+      operation.finish();
+      if (operation.isActive()) setSavingCertification(false);
     }
   }
 
   async function handleCreateCategory(payload: AdminCategoryCreateRequest) {
-    if (!token || savingCategory) return;
+    if (!token || !operation.begin()) return;
 
     setSavingCategory(true);
     setActionError("");
 
     try {
       await createAdminCategory(token, payload);
+      if (!operation.isActive()) return;
       setShowCategoryForm(false);
       await loadCatalog();
     } catch (error: unknown) {
-      handleActionError(error, "Unable to create the category.");
+      if (operation.isActive()) {
+        handleActionError(error, "Unable to create the category.");
+      }
     } finally {
-      setSavingCategory(false);
+      operation.finish();
+      if (operation.isActive()) setSavingCategory(false);
     }
   }
 
   async function toggleCertification(certification: AdminCertification) {
-    if (!token || changingPublicationId) return;
+    if (!token || !operation.begin()) return;
 
     setChangingPublicationId(certification.id);
     setActionError("");
@@ -220,16 +252,20 @@ export default function AdminCatalogScreen() {
         certification.id,
         !certification.is_published,
       );
+      if (!operation.isActive()) return;
       await loadCatalog();
     } catch (error: unknown) {
-      handleActionError(error, "Unable to change certification publication.");
+      if (operation.isActive()) {
+        handleActionError(error, "Unable to change certification publication.");
+      }
     } finally {
-      setChangingPublicationId(null);
+      operation.finish();
+      if (operation.isActive()) setChangingPublicationId(null);
     }
   }
 
   async function toggleCategory(category: AdminCategory) {
-    if (!token || changingPublicationId) return;
+    if (!token || !operation.begin()) return;
 
     setChangingPublicationId(category.id);
     setActionError("");
@@ -240,11 +276,15 @@ export default function AdminCatalogScreen() {
         category.id,
         !category.is_published,
       );
+      if (!operation.isActive()) return;
       await loadCatalog();
     } catch (error: unknown) {
-      handleActionError(error, "Unable to change category publication.");
+      if (operation.isActive()) {
+        handleActionError(error, "Unable to change category publication.");
+      }
     } finally {
-      setChangingPublicationId(null);
+      operation.finish();
+      if (operation.isActive()) setChangingPublicationId(null);
     }
   }
 
@@ -292,8 +332,9 @@ export default function AdminCatalogScreen() {
         <button
           type="button"
           onClick={() => {
+            if (!operation.begin()) return;
             setLoadStatus("loading");
-            void loadCatalog();
+            void loadCatalog().finally(operation.finish);
           }}
           className="mt-5 inline-flex min-h-10 cursor-pointer items-center gap-2 rounded-xl border border-brand-primary bg-white px-4 py-2 text-sm font-semibold text-brand-primary transition-colors hover:bg-brand-surface"
         >
@@ -308,7 +349,7 @@ export default function AdminCatalogScreen() {
     <div className="grid min-w-0 grid-cols-2 gap-2.5 sm:flex sm:items-center">
       <button
         type="button"
-        disabled={certifications.length === 0 || showCategoryForm}
+        disabled={mutationBusy || certifications.length === 0 || showCategoryForm}
         onClick={openCategoryForm}
         className="inline-flex min-h-11 min-w-0 cursor-pointer items-center justify-center gap-2 rounded-xl border border-brand-border bg-white px-4 py-2.5 text-xs font-semibold text-brand-text shadow-2xs transition-colors hover:border-brand-primary/60 hover:bg-brand-surface disabled:cursor-not-allowed disabled:opacity-45 sm:text-sm"
       >
@@ -318,7 +359,7 @@ export default function AdminCatalogScreen() {
 
       <button
         type="button"
-        disabled={showCertificationForm}
+        disabled={mutationBusy || showCertificationForm}
         onClick={openCertificationForm}
         className="inline-flex min-h-11 min-w-0 cursor-pointer items-center justify-center gap-2 rounded-xl bg-brand-primary px-4 py-2.5 text-xs font-semibold text-white shadow-2xs transition-colors hover:bg-brand-primary-dark disabled:cursor-not-allowed disabled:opacity-45 sm:text-sm"
       >
@@ -355,6 +396,7 @@ export default function AdminCatalogScreen() {
       {showCertificationForm && (
         <CreateCertificationForm
           saving={savingCertification}
+          disabled={mutationBusy}
           onValidationError={setActionError}
           onSubmit={handleCreateCertification}
           onCancel={closeCertificationForm}
@@ -366,6 +408,7 @@ export default function AdminCatalogScreen() {
           certifications={certifications}
           defaultCertificationId={defaultCategoryCertId}
           saving={savingCategory}
+          disabled={mutationBusy}
           onValidationError={setActionError}
           onSubmit={handleCreateCategory}
           onCancel={closeCategoryForm}
@@ -393,6 +436,7 @@ export default function AdminCatalogScreen() {
               <button
                 type="button"
                 onClick={openCertificationForm}
+                disabled={mutationBusy}
                 className="mt-5 inline-flex min-h-10 cursor-pointer items-center gap-2 rounded-xl bg-brand-primary px-5 py-2 text-xs font-semibold text-white transition-colors hover:bg-brand-primary-dark sm:text-sm"
               >
                 <Plus aria-hidden="true" className="size-4" />
@@ -411,6 +455,7 @@ export default function AdminCatalogScreen() {
                 categoriesByCertification.get(certification.id) ?? []
               }
               changingPublicationId={changingPublicationId}
+              disabled={mutationBusy}
               onToggleCertification={(item) => void toggleCertification(item)}
               onToggleCategory={(item) => void toggleCategory(item)}
             />

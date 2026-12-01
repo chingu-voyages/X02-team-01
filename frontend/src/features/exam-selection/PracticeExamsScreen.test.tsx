@@ -147,6 +147,40 @@ describe("PracticeExamsScreen — published exam selection and isolation", () =>
     });
   });
 
+  it("keeps start controls locked after success until navigation", async () => {
+    mockedGet.mockResolvedValue([exam, otherExam]);
+    const user = await startFirstExam();
+    await waitFor(() =>
+      expect(mockPush).toHaveBeenCalledWith(`/exams/${createdAttemptId}`),
+    );
+    expect(startButton(exam)).toBeDisabled();
+    expect(startButton(otherExam)).toBeDisabled();
+    expect(screen.getByLabelText("Certification or topic")).toBeDisabled();
+    await user.click(startButton(exam));
+    await user.click(startButton(otherExam));
+    expect(mockedStart).toHaveBeenCalledTimes(1);
+    expect(mockPush).toHaveBeenCalledTimes(1);
+  });
+
+  it("ignores a late start error after changing accounts", async () => {
+    let rejectStart!: (reason: unknown) => void;
+    mockedStart.mockImplementationOnce(() =>
+      new Promise<ExamCreatedResponse>((_resolve, reject) => {
+        rejectStart = reject;
+      }),
+    );
+    const user = userEvent.setup();
+    const { rerender } = render(<PracticeExamsScreen />);
+    await user.click(await screen.findByRole("button", { name: `Start exam — ${exam.name}` }));
+    mockSession = { ...mockSession, token: "other-token" };
+    rerender(<PracticeExamsScreen />);
+    await waitFor(() => expect(startButton(exam)).toBeEnabled());
+    await act(async () => rejectStart(new ApiError(401, "Expired old session")));
+    expect(mockHandleError).not.toHaveBeenCalled();
+    expect(mockPush).not.toHaveBeenCalled();
+    expect(startButton(exam)).toBeEnabled();
+  });
+
   it("shows the empty state when no exams are published", async () => {
     mockedGet.mockResolvedValue([]);
     render(<PracticeExamsScreen />);

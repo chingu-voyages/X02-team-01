@@ -155,9 +155,17 @@ describe("AdminQuestionForm", () => {
       });
     });
 
-    expect(mockPush).toHaveBeenCalledWith(
-      "/admin/questions/99999999-9999-4999-8999-999999999999",
-    );
+    await waitFor(() => {
+      expect(mockPush).toHaveBeenCalledWith(
+        "/admin/questions/99999999-9999-4999-8999-999999999999",
+      );
+      // A successful save without media must not enter image recovery.
+      expect(
+        screen.queryByRole("button", { name: "Retry Image Upload" }),
+      ).toBeNull();
+    });
+    expect(mockedUploadImage).not.toHaveBeenCalled();
+    expect(onSubmit).toHaveBeenCalledTimes(1);
   });
 
   it("submits a written essay question with rubric points summed into max_points", async () => {
@@ -266,6 +274,13 @@ describe("AdminQuestionForm", () => {
       await screen.findByText(/image storage is temporarily unavailable/i),
     ).toBeTruthy();
     expect(onSubmit).toHaveBeenCalledTimes(1);
+    expect(mockedUploadImage).toHaveBeenCalledWith(
+      "admin-token",
+      "created-q-id",
+      expect.any(File),
+      "Architecture diagram",
+    );
+    expect(mockPush).not.toHaveBeenCalled();
 
     await user.click(
       screen.getByRole("button", { name: "Retry Image Upload" }),
@@ -275,7 +290,18 @@ describe("AdminQuestionForm", () => {
       expect(mockedUploadImage).toHaveBeenCalledTimes(2);
       expect(onSubmit).toHaveBeenCalledTimes(1);
       expect(mockPush).toHaveBeenCalledWith("/admin/questions/created-q-id");
+      // Recovery is finished: it must not remain actionable after success.
+      expect(
+        screen.queryByRole("button", { name: "Retry Image Upload" }),
+      ).toBeNull();
     });
+    expect(mockedUploadImage).toHaveBeenNthCalledWith(
+      2,
+      "admin-token",
+      "created-q-id",
+      expect.any(File),
+      "Architecture diagram",
+    );
   });
 
   it("locks category and difficulty when editing an active published question", () => {

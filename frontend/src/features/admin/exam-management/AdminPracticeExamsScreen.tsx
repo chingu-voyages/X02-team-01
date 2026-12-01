@@ -19,6 +19,7 @@ import {
   updateAdminPracticeExam,
 } from "@/lib/admin-practice-exam-api";
 import { ApiError } from "@/lib/api-client";
+import { useAdminOperation } from "@/hooks/useAdminOperation";
 import { validateQuestionMix } from "@/lib/exam-question-mix";
 import type {
   AdminCategory,
@@ -44,7 +45,19 @@ import {
 } from "@/lib/exam-management-utils";
 
 export default function AdminPracticeExamsScreen() {
-  const { token, role, ready, handleError } = useDemoSession();
+  const session = useDemoSession();
+  return (
+    <ExamManagementSession
+      key={JSON.stringify([session.token, session.role, session.ready])}
+      {...session}
+    />
+  );
+}
+
+function ExamManagementSession({
+  token, role, ready, handleError,
+}: ReturnType<typeof useDemoSession>) {
+  const operation = useAdminOperation();
   const [loadState, setLoadState] = useState<LoadState>("loading");
   const [reloadKey, setReloadKey] = useState(0);
   const [loadError, setLoadError] = useState("");
@@ -317,7 +330,7 @@ export default function AdminPracticeExamsScreen() {
   }
 
   async function refreshList() {
-    if (!token || controlsLocked) return;
+    if (!token || controlsLocked || !operation.begin()) return;
     const revision = ++examListRevisionRef.current;
     setRefreshing(true);
     setSuccessMessage(null);
@@ -325,7 +338,7 @@ export default function AdminPracticeExamsScreen() {
     setDeletionNotice("");
     try {
       const results = await getAdminPracticeExams(token);
-      if (revision !== examListRevisionRef.current) return;
+      if (!operation.isActive() || revision !== examListRevisionRef.current) return;
       setExams(results);
       setSelectedId((current) =>
         current && results.some((exam) => exam.id === current)
@@ -335,7 +348,7 @@ export default function AdminPracticeExamsScreen() {
       setLoadError("");
       setLoadState("ready");
     } catch (error: unknown) {
-      if (revision !== examListRevisionRef.current) return;
+      if (!operation.isActive() || revision !== examListRevisionRef.current) return;
       if (error instanceof ApiError && error.status === 401) {
         handleError(error);
         return;
@@ -347,7 +360,8 @@ export default function AdminPracticeExamsScreen() {
         message: errorMessage(error, "Unable to refresh practice exams."),
       });
     } finally {
-      setRefreshing(false);
+      operation.finish();
+      if (operation.isActive()) setRefreshing(false);
     }
   }
 
@@ -359,14 +373,16 @@ export default function AdminPracticeExamsScreen() {
   }
 
   async function refreshReadiness() {
-    if (!token || !selectedExam || controlsLocked) return;
+    if (!token || !selectedExam || controlsLocked || !operation.begin()) return;
     setRefreshing(true);
     setActionError(null);
     setSuccessMessage(null);
     try {
       const updated = await getAdminPracticeExam(token, selectedExam.id);
+      if (!operation.isActive()) return;
       upsertExam(updated);
     } catch (error: unknown) {
+      if (!operation.isActive()) return;
       if (error instanceof ApiError && error.status === 401) {
         handleError(error);
         return;
@@ -378,7 +394,8 @@ export default function AdminPracticeExamsScreen() {
         message: errorMessage(error, "Unable to recheck publishing readiness."),
       });
     } finally {
-      setRefreshing(false);
+      operation.finish();
+      if (operation.isActive()) setRefreshing(false);
     }
   }
 
@@ -477,6 +494,7 @@ export default function AdminPracticeExamsScreen() {
       return;
     }
 
+    if (!operation.begin()) return;
     setSaving(true);
     clearFormFeedback();
     setActionError(null);
@@ -495,6 +513,7 @@ export default function AdminPracticeExamsScreen() {
       const saved = editingExam
         ? await updateAdminPracticeExam(token, editingExam.id, payload)
         : await createAdminPracticeExam(token, payload);
+      if (!operation.isActive()) return;
       upsertExam(saved);
       setSelectedId(saved.id);
       setStatusFilter("all");
@@ -508,6 +527,7 @@ export default function AdminPracticeExamsScreen() {
           : `“${saved.name}” was created as a Draft. Review readiness before publishing.`,
       });
     } catch (error: unknown) {
+      if (!operation.isActive()) return;
       if (error instanceof ApiError && error.status === 401) {
         handleError(error);
         return;
@@ -531,7 +551,8 @@ export default function AdminPracticeExamsScreen() {
         );
       }
     } finally {
-      setSaving(false);
+      operation.finish();
+      if (operation.isActive()) setSaving(false);
     }
   }
 
@@ -549,6 +570,7 @@ export default function AdminPracticeExamsScreen() {
       return;
     }
 
+    if (!operation.begin()) return;
     setChanging(true);
     setActionError(null);
     setSuccessMessage(null);
@@ -560,6 +582,7 @@ export default function AdminPracticeExamsScreen() {
         pending.examId,
         publish,
       );
+      if (!operation.isActive()) return;
       upsertExam(updated);
       setPending(null);
       setStatusFilter("all");
@@ -573,6 +596,7 @@ export default function AdminPracticeExamsScreen() {
           : `“${updated.name}” is now Unpublished. New attempts are blocked.`,
       });
     } catch (error: unknown) {
+      if (!operation.isActive()) return;
       if (error instanceof ApiError && error.status === 401) {
         setPending(null);
         handleError(error);
@@ -602,7 +626,8 @@ export default function AdminPracticeExamsScreen() {
         setPending(null);
       }
     } finally {
-      setChanging(false);
+      operation.finish();
+      if (operation.isActive()) setChanging(false);
     }
   }
 
@@ -622,7 +647,7 @@ export default function AdminPracticeExamsScreen() {
   }
 
   function cancelAction() {
-    if (changing || deleteRequestRef.current) return;
+    if (changing || deleteRequestRef.current || operation.isLocked()) return;
     if (pending?.action === "delete") deletionFocusRef.current = "trigger";
     setPending(null);
   }
@@ -647,6 +672,7 @@ export default function AdminPracticeExamsScreen() {
       return;
     }
 
+    if (!operation.begin()) return;
     const target = pendingExam;
     deleteRequestRef.current = true;
     setChanging(true);
@@ -656,6 +682,7 @@ export default function AdminPracticeExamsScreen() {
 
     try {
       await deleteAdminPracticeExam(token, target.id);
+      if (!operation.isActive()) return;
       examListRevisionRef.current += 1;
       setExams((current) => current.filter((exam) => exam.id !== target.id));
       setSelectedId((current) => (current === target.id ? null : current));
@@ -663,6 +690,7 @@ export default function AdminPracticeExamsScreen() {
       setDeletionNotice(`“${target.name}” was deleted successfully.`);
       deletionFocusRef.current = "list";
     } catch (error: unknown) {
+      if (!operation.isActive()) return;
       if (error instanceof ApiError && error.status === 401) {
         handleError(error);
         return;
@@ -735,8 +763,11 @@ export default function AdminPracticeExamsScreen() {
       setActionError(problem);
     } finally {
       deleteRequestRef.current = false;
-      setPending(null);
-      setChanging(false);
+      operation.finish();
+      if (operation.isActive()) {
+        setPending(null);
+        setChanging(false);
+      }
     }
   }
 

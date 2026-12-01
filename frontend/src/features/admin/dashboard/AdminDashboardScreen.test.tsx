@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 import AdminDashboardScreen from "./AdminDashboardScreen";
@@ -126,6 +126,42 @@ describe("AdminDashboardScreen", () => {
     expect(screen.getByRole("status").textContent).toBe(
       "Select a start and end date to apply the custom period.",
     );
+  });
+
+  it("ignores a delayed dashboard response after newer filters have loaded", async () => {
+    const user = userEvent.setup();
+    let resolveOlder!: (value: DashboardOverview) => void;
+    const older = new Promise<DashboardOverview>((resolve) => { resolveOlder = resolve; });
+    mockedGetOverview
+      .mockResolvedValueOnce(sampleOverview)
+      .mockReturnValueOnce(older)
+      .mockResolvedValueOnce({ ...sampleOverview, completed_attempts: 999 });
+
+    render(<AdminDashboardScreen />);
+    await screen.findByText("486");
+    await user.selectOptions(screen.getByLabelText("Reporting period"), "7");
+    expect(screen.queryByText("312")).toBeNull();
+    await user.selectOptions(screen.getByLabelText("Reporting period"), "90");
+    expect(await screen.findByText("999")).toBeTruthy();
+
+    await act(async () => { resolveOlder({ ...sampleOverview, completed_attempts: 777 }); });
+    expect(screen.queryByText("777")).toBeNull();
+    expect(screen.getByText("999")).toBeTruthy();
+  });
+
+  it("ignores a previous session's delayed unauthorized error", async () => {
+    let rejectOlder!: (error: unknown) => void;
+    mockedGetOverview
+      .mockReturnValueOnce(new Promise<DashboardOverview>((_resolve, reject) => { rejectOlder = reject; }))
+      .mockResolvedValueOnce({ ...sampleOverview, completed_attempts: 999 });
+    const { rerender } = render(<AdminDashboardScreen />);
+    await waitFor(() => expect(mockedGetOverview).toHaveBeenCalledTimes(1));
+    mockSession = { ...mockSession, token: "other-admin-token" };
+    rerender(<AdminDashboardScreen />);
+    expect(await screen.findByText("999")).toBeTruthy();
+    await act(async () => { rejectOlder(new ApiError(401, "Expired")); });
+    expect(mockHandleError).not.toHaveBeenCalled();
+    expect(screen.getByText("999")).toBeTruthy();
   });
 
   it("renders AdminAccessDenied when the API responds with 403 Forbidden", async () => {

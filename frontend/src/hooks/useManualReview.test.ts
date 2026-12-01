@@ -160,4 +160,100 @@ describe("useManualReview", () => {
     });
     expect(mockHandleError).toHaveBeenCalledWith(unauthorized);
   });
+
+  it("hides old responses and ignores out-of-order detail requests", async () => {
+    const second = { ...detail, attempt_id: "second-attempt" };
+    const third = { ...detail, attempt_id: "third-attempt" };
+    let resolveSecond!: (value: WrittenResponseDetail) => void;
+    vi.mocked(getWrittenResponseDetail)
+      .mockResolvedValueOnce(detail)
+      .mockImplementationOnce(() => new Promise((resolve) => {
+        resolveSecond = resolve;
+      }))
+      .mockResolvedValueOnce(third);
+
+    const { result, rerender } = renderHook(
+      ({ id }) => useManualReview(id, questionVersionId),
+      { initialProps: { id: attemptId } },
+    );
+    await waitFor(() => expect(result.current.state.status).toBe("ready"));
+    await act(async () => { await result.current.recordGrade("", ""); });
+    expect(result.current.submitError).not.toBeNull();
+
+    rerender({ id: second.attempt_id });
+    expect(result.current.state.status).toBe("loading");
+    expect(result.current.submitError).toBeNull();
+    await act(async () => { await result.current.recordGrade("2", ""); });
+    expect(submitManualGrade).not.toHaveBeenCalled();
+    await waitFor(() => expect(getWrittenResponseDetail).toHaveBeenCalledTimes(2));
+
+    rerender({ id: third.attempt_id });
+    await waitFor(() => expect(result.current.state).toEqual({ status: "ready", data: third }));
+    await act(async () => { resolveSecond(second); });
+    expect(result.current.state).toEqual({ status: "ready", data: third });
+  });
+
+  it("ignores a previous session's unauthorized detail response", async () => {
+    let rejectOld!: (reason: unknown) => void;
+    vi.mocked(getWrittenResponseDetail)
+      .mockImplementationOnce(() => new Promise((_, reject) => {
+        rejectOld = reject;
+      }))
+      .mockResolvedValueOnce(detail);
+    const { result, rerender } = renderHook(() => useManualReview(attemptId, questionVersionId));
+    await waitFor(() => expect(getWrittenResponseDetail).toHaveBeenCalledTimes(1));
+    vi.mocked(useDemoSession).mockReturnValue({
+      token: "new-token", role: "administrator", ready: true, handleError: mockHandleError,
+    });
+    rerender();
+    await waitFor(() => expect(result.current.state.status).toBe("ready"));
+    await act(async () => { rejectOld(new ApiError(401, "Old session expired")); });
+    expect(mockHandleError).not.toHaveBeenCalled();
+    expect(result.current.state.status).toBe("ready");
+  });
+
+  it("prevents duplicate grade submissions and ignores a late grade after navigation", async () => {
+    type GradeResult = Awaited<ReturnType<typeof submitManualGrade>>;
+    let resolveGrade!: (value: GradeResult) => void;
+    vi.mocked(submitManualGrade).mockImplementationOnce(() => new Promise((resolve) => {
+      resolveGrade = resolve;
+    }));
+    const next = { ...detail, attempt_id: "next-attempt" };
+    vi.mocked(getWrittenResponseDetail).mockResolvedValueOnce(detail).mockResolvedValueOnce(next);
+    const { result, rerender } = renderHook(
+      ({ id }) => useManualReview(id, questionVersionId),
+      { initialProps: { id: attemptId } },
+    );
+    await waitFor(() => expect(result.current.state.status).toBe("ready"));
+    let pending!: Promise<void>;
+    act(() => {
+      pending = result.current.recordGrade("2", "Original feedback");
+      void result.current.recordGrade("1", "Duplicate feedback");
+    });
+    expect(submitManualGrade).toHaveBeenCalledTimes(1);
+    expect(submitManualGrade).toHaveBeenCalledWith("token", attemptId, questionVersionId, 2, "Original feedback");
+    expect(result.current.submitting).toBe(true);
+
+    rerender({ id: next.attempt_id });
+    await waitFor(() => expect(result.current.state).toEqual({ status: "ready", data: next }));
+    expect(result.current.submitting).toBe(false);
+    await act(async () => {
+      resolveGrade({ attempt_id: attemptId, question_version_id: questionVersionId,
+        outcome: "manually_graded", score: 2, max_points: 2,
+        feedback: "Original feedback", grader_role: "administrator", action: "graded" });
+      await pending;
+    });
+    expect(result.current.success).toBeNull();
+    expect(result.current.submitError).toBeNull();
+    expect(result.current.state).toEqual({ status: "ready", data: next });
+    expect(getWrittenResponseDetail).toHaveBeenCalledTimes(2);
+  });
+
+  it("rejects detail returned for a different response identity", async () => {
+    vi.mocked(getWrittenResponseDetail).mockResolvedValueOnce({ ...detail, question_version_id: "other-version" });
+    const { result } = renderHook(() => useManualReview(attemptId, questionVersionId));
+    await waitFor(() => expect(result.current.state.status).toBe("error"));
+    await act(async () => { await result.current.recordGrade("2", ""); });
+    expect(submitManualGrade).not.toHaveBeenCalled();
+  });
 });

@@ -149,6 +149,10 @@ export default function QuestionDetailScreen() {
   const isAdministrator = role === "administrator";
   const currentUserId = userIdFromToken(token);
 
+  const [loadedScope, setLoadedScope] = useState<{
+    questionId: string;
+    token: string;
+  } | null>(null);
   const [question, setQuestion] = useState<AdminQuestionDetail | null>(null);
   const [loadStatus, setLoadStatus] = useState<LoadStatus>("loading");
   const [loadError, setLoadError] = useState("");
@@ -161,6 +165,7 @@ export default function QuestionDetailScreen() {
     getManagedQuestion(token, questionId)
       .then((data) => {
         if (cancelled) return;
+        setLoadedScope({ questionId, token });
         setQuestion(data);
         setLoadStatus("ready");
         setLoadError("");
@@ -171,6 +176,7 @@ export default function QuestionDetailScreen() {
           handleError(error);
           return;
         }
+        setLoadedScope({ questionId, token });
         setLoadStatus("error");
         setLoadError(
           error instanceof ApiError && error.status === 404
@@ -197,7 +203,11 @@ export default function QuestionDetailScreen() {
     );
   }
 
-  if (loadStatus === "loading") {
+  if (
+    loadStatus === "loading" ||
+    loadedScope?.questionId !== questionId ||
+    loadedScope?.token !== token
+  ) {
     return (
       <div
         role="status"

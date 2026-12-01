@@ -12,6 +12,7 @@ interface CreateCategoryFormProps {
   certifications: AdminCertification[];
   defaultCertificationId: string;
   saving: boolean;
+  disabled?: boolean;
   onValidationError: (message: string) => void;
   onSubmit: (payload: AdminCategoryCreateRequest) => Promise<void>;
   onCancel: () => void;
@@ -21,6 +22,7 @@ export default function CreateCategoryForm({
   certifications,
   defaultCertificationId,
   saving,
+  disabled = false,
   onValidationError,
   onSubmit,
   onCancel,
@@ -38,7 +40,7 @@ export default function CreateCategoryForm({
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (saving) return;
+    if (saving || disabled) return;
 
     if (!activeCertificationId || !name.trim()) {
       onValidationError("Select a certification and enter a category name.");
@@ -70,7 +72,7 @@ export default function CreateCategoryForm({
           <select
             value={activeCertificationId}
             onChange={(event) => setCertificationId(event.target.value)}
-            disabled={saving}
+            disabled={saving || disabled}
             className="mt-1.5 min-h-11 w-full cursor-pointer rounded-xl border border-brand-border bg-brand-surface/35 px-3.5 py-2 text-base font-normal text-brand-text transition-colors focus:bg-white focus-visible:ring-2 focus-visible:ring-brand-primary focus-visible:outline-none sm:text-sm"
           >
             {certifications.map((certification) => (
@@ -86,7 +88,7 @@ export default function CreateCategoryForm({
           <input
             value={name}
             onChange={(event) => setName(event.target.value)}
-            disabled={saving}
+            disabled={saving || disabled}
             className="mt-1.5 min-h-11 w-full rounded-xl border border-brand-border bg-brand-surface/35 px-3.5 py-2 text-base font-normal text-brand-text transition-colors focus:bg-white focus-visible:ring-2 focus-visible:ring-brand-primary focus-visible:outline-none sm:text-sm"
             placeholder="Scrum Fundamentals"
           />
@@ -97,7 +99,7 @@ export default function CreateCategoryForm({
         <button
           type="button"
           onClick={onCancel}
-          disabled={saving}
+          disabled={saving || disabled}
           className="inline-flex min-h-10 cursor-pointer items-center justify-center rounded-xl border border-brand-border bg-white px-4 py-2 text-sm font-semibold text-brand-text transition-colors hover:border-brand-primary/60 hover:bg-brand-surface disabled:opacity-50"
         >
           Cancel
@@ -105,7 +107,7 @@ export default function CreateCategoryForm({
 
         <button
           type="submit"
-          disabled={saving}
+          disabled={saving || disabled}
           className="inline-flex min-h-10 cursor-pointer items-center justify-center gap-2 rounded-xl bg-brand-primary px-5 py-2 text-sm font-semibold text-white shadow-2xs transition-colors hover:bg-brand-primary-dark disabled:cursor-not-allowed disabled:opacity-50"
         >
           {saving && (

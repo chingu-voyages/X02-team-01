@@ -109,7 +109,8 @@ export default function ImportCompleteStep({
         <button
           type="button"
           onClick={onReset}
-          className="inline-flex min-h-11 cursor-pointer items-center justify-center rounded-xl border border-brand-border bg-white px-6 py-2.5 text-sm font-semibold text-brand-text transition-colors hover:border-brand-primary/60 hover:bg-brand-surface"
+          disabled={busy}
+          className="inline-flex min-h-11 cursor-pointer items-center justify-center rounded-xl border border-brand-border bg-white px-6 py-2.5 text-sm font-semibold text-brand-text transition-colors hover:border-brand-primary/60 hover:bg-brand-surface disabled:cursor-not-allowed disabled:opacity-50"
         >
           Import Another File
         </button>

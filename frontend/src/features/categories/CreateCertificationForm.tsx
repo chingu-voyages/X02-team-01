@@ -10,6 +10,7 @@ import type {
 
 interface CreateCertificationFormProps {
   saving: boolean;
+  disabled?: boolean;
   onValidationError: (message: string) => void;
   onSubmit: (payload: AdminCertificationCreateRequest) => Promise<void>;
   onCancel: () => void;
@@ -17,6 +18,7 @@ interface CreateCertificationFormProps {
 
 export default function CreateCertificationForm({
   saving,
+  disabled = false,
   onValidationError,
   onSubmit,
   onCancel,
@@ -29,7 +31,7 @@ export default function CreateCertificationForm({
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (saving) return;
+    if (saving || disabled) return;
 
     const parsedThreshold = Number(threshold);
     if (
@@ -72,7 +74,7 @@ export default function CreateCertificationForm({
           <input
             value={name}
             onChange={(event) => setName(event.target.value)}
-            disabled={saving}
+            disabled={saving || disabled}
             className="mt-1.5 min-h-11 w-full rounded-xl border border-brand-border bg-brand-surface/35 px-3.5 py-2 text-base font-normal text-brand-text transition-colors focus:bg-white focus-visible:ring-2 focus-visible:ring-brand-primary focus-visible:outline-none sm:text-sm"
             placeholder="Professional Scrum Master I"
           />
@@ -83,7 +85,7 @@ export default function CreateCertificationForm({
           <input
             value={code}
             onChange={(event) => setCode(event.target.value)}
-            disabled={saving}
+            disabled={saving || disabled}
             className="mt-1.5 min-h-11 w-full rounded-xl border border-brand-border bg-brand-surface/35 px-3.5 py-2 text-base font-normal text-brand-text transition-colors focus:bg-white focus-visible:ring-2 focus-visible:ring-brand-primary focus-visible:outline-none sm:text-sm"
             placeholder="PSM-I"
           />
@@ -97,7 +99,7 @@ export default function CreateCertificationForm({
             max="100"
             value={threshold}
             onChange={(event) => setThreshold(event.target.value)}
-            disabled={saving}
+            disabled={saving || disabled}
             className="mt-1.5 min-h-11 w-full rounded-xl border border-brand-border bg-brand-surface/35 px-3.5 py-2 text-base font-normal text-brand-text transition-colors focus:bg-white focus-visible:ring-2 focus-visible:ring-brand-primary focus-visible:outline-none sm:text-sm"
           />
         </label>
@@ -109,7 +111,7 @@ export default function CreateCertificationForm({
             onChange={(event) =>
               setFeedbackMode(event.target.value as AdminFeedbackMode)
             }
-            disabled={saving}
+            disabled={saving || disabled}
             className="mt-1.5 min-h-11 w-full cursor-pointer rounded-xl border border-brand-border bg-brand-surface/35 px-3.5 py-2 text-base font-normal text-brand-text transition-colors focus:bg-white focus-visible:ring-2 focus-visible:ring-brand-primary focus-visible:outline-none sm:text-sm"
           >
             <option value="immediate">Immediate</option>
@@ -122,7 +124,7 @@ export default function CreateCertificationForm({
         <button
           type="button"
           onClick={onCancel}
-          disabled={saving}
+          disabled={saving || disabled}
           className="inline-flex min-h-10 cursor-pointer items-center justify-center rounded-xl border border-brand-border bg-white px-4 py-2 text-sm font-semibold text-brand-text transition-colors hover:border-brand-primary/60 hover:bg-brand-surface disabled:opacity-50"
         >
           Cancel
@@ -130,7 +132,7 @@ export default function CreateCertificationForm({
 
         <button
           type="submit"
-          disabled={saving}
+          disabled={saving || disabled}
           className="inline-flex min-h-10 cursor-pointer items-center justify-center gap-2 rounded-xl bg-brand-primary px-5 py-2 text-sm font-semibold text-white shadow-2xs transition-colors hover:bg-brand-primary-dark disabled:cursor-not-allowed disabled:opacity-50"
         >
           {saving && (

@@ -67,7 +67,7 @@ export default function PracticeExamsScreen() {
 
     // Fetch independently. Recovery may succeed even if the new-attempt
     // catalog is down; never present an unfinished exam as a new attempt.
-    void getUnfinishedExamAttempts(token).then((attempts) => {
+    const recoveryRequest = getUnfinishedExamAttempts(token).then((attempts) => {
       if (cancelled || expired) return;
       setUnfinishedState({ token, reloadKey, attempts, failed: false });
     }).catch((error: unknown) => {
@@ -75,10 +75,9 @@ export default function PracticeExamsScreen() {
       setUnfinishedState({ token, reloadKey, attempts: [], failed: true });
     });
 
-    void getPublishedPracticeExams(token).then((exams) => {
+    const catalogRequest = getPublishedPracticeExams(token).then((exams) => {
       if (cancelled || expired) return;
       setCatalogState({ token, reloadKey, exams, failed: false });
-      if (!startingRef.current) setStartingRequest(null);
       // Conflict hints remain useful if discovery fails, but a new visit
       // should not carry stale IDs or stale configuration errors.
       setResumeState(null);
@@ -87,7 +86,14 @@ export default function PracticeExamsScreen() {
     }).catch((error: unknown) => {
       if (cancelled || reportExpired(error) || expired) return;
       setCatalogState({ token, reloadKey, exams: [], failed: true });
-      if (!startingRef.current) setStartingRequest(null);
+    });
+
+    // A cached route can return after starting an exam. Keep its controls
+    // locked until both discovery requests have settled for this visit.
+    void Promise.allSettled([recoveryRequest, catalogRequest]).then(() => {
+      if (!cancelled && !expired && !startingRef.current) {
+        setStartingRequest(null);
+      }
     });
 
     return () => {
@@ -139,10 +145,12 @@ export default function PracticeExamsScreen() {
       delete issues[exam.id];
       return { token, issues };
     });
+    let navigating = false;
     try {
       const attempt = await startPublishedPracticeExam(token, exam);
       if (startingRef.current !== request) return;
       router.push(`/exams/${encodeURIComponent(attempt.attempt_id)}`);
+      navigating = true;
     } catch (error: unknown) {
       if (startingRef.current !== request) return;
       if (error instanceof ApiError && error.status === 401) {
@@ -163,7 +171,8 @@ export default function PracticeExamsScreen() {
         ...(previous?.token === token ? previous.issues : {}), [exam.id]: getExamStartIssue(error),
       } }));
     } finally {
-      if (startingRef.current === request) {
+      // Do not allow a second attempt while the successful navigation is pending.
+      if (!navigating && startingRef.current === request) {
         startingRef.current = null;
         setStartingRequest(null);
       }

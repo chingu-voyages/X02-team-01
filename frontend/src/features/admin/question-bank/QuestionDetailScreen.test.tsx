@@ -13,12 +13,13 @@ const adminPayload = btoa(
 );
 const adminToken = `header.${adminPayload}.signature`;
 
-const { mockHandleError } = vi.hoisted(() => ({
+const { mockHandleError, route } = vi.hoisted(() => ({
   mockHandleError: vi.fn(),
+  route: { questionId: "33333333-3333-4333-8333-333333333333" },
 }));
 
 vi.mock("next/navigation", () => ({
-  useParams: () => ({ questionId: "33333333-3333-4333-8333-333333333333" }),
+  useParams: () => route,
 }));
 
 vi.mock("next/link", () => ({
@@ -90,7 +91,8 @@ const writtenQuestion: AdminQuestionDetail = {
 
 describe("QuestionDetailScreen", () => {
   beforeEach(() => {
-    vi.clearAllMocks();
+    vi.resetAllMocks();
+    route.questionId = writtenQuestion.question_id;
   });
 
   afterEach(() => {
@@ -116,6 +118,29 @@ describe("QuestionDetailScreen", () => {
     expect(screen.getByText("1. DNS routing configuration")).toBeTruthy();
     expect(screen.getByText("+3")).toBeTruthy();
     expect(screen.getByText("Current version v2")).toBeTruthy();
+  });
+
+  it("hides the old question while another question loads", async () => {
+    const nextQuestion = {
+      ...writtenQuestion,
+      question_id: "55555555-5555-4555-8555-555555555555",
+      question_version_id: "66666666-6666-4666-8666-666666666666",
+      question_text: "Explain the new architecture.",
+    };
+    let resolveNext!: (value: AdminQuestionDetail) => void;
+    const pendingNext = new Promise<AdminQuestionDetail>((resolve) => {
+      resolveNext = resolve;
+    });
+    mockedGetQuestion.mockResolvedValueOnce(writtenQuestion).mockReturnValueOnce(pendingNext);
+    const { rerender } = render(<QuestionDetailScreen />);
+    await screen.findByText(writtenQuestion.question_text);
+
+    route.questionId = nextQuestion.question_id;
+    rerender(<QuestionDetailScreen />);
+    expect(screen.queryByText(writtenQuestion.question_text)).toBeNull();
+    expect(screen.getByRole("status")).toHaveTextContent("Loading question details");
+    resolveNext(nextQuestion);
+    expect(await screen.findByText(nextQuestion.question_text)).toBeTruthy();
   });
 
   it("renders 404 error state and retries loading when requested", async () => {

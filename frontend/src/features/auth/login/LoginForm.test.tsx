@@ -449,6 +449,55 @@ describe("authentication request recovery", () => {
     });
   }
 
+  it("blocks duplicate login submissions and freezes the submitted credentials", async () => {
+    const originalFetch = global.fetch;
+    mockSetToken.mockClear();
+    let resolveRequest!: (value: Response) => void;
+    const fetchMock = vi.fn<typeof fetch>().mockImplementation(() =>
+      new Promise<Response>((resolve) => { resolveRequest = resolve; }),
+    );
+    global.fetch = fetchMock;
+    try {
+      render(<LoginForm />);
+      await fillLogin();
+      const submit = screen.getByRole("button", { name: /^sign in$/i });
+      const form = submit.closest("form")!;
+      act(() => {
+        fireEvent.submit(form);
+        fireEvent.submit(form);
+      });
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      expect(screen.getByLabelText(/email address/i)).toBeDisabled();
+      expect(screen.getByLabelText(/^password$/i)).toBeDisabled();
+      await act(async () => resolveRequest(new Response(
+        JSON.stringify({ message: "Invalid credentials" }), { status: 401 },
+      )));
+      expect(submit).toBeEnabled();
+      expect(mockSetToken).not.toHaveBeenCalled();
+    } finally { global.fetch = originalFetch; }
+  });
+
+  it("aborts an abandoned login and ignores its late successful response", async () => {
+    const originalFetch = global.fetch;
+    mockSetToken.mockClear();
+    let resolveRequest!: (value: Response) => void;
+    const fetchMock = vi.fn<typeof fetch>().mockImplementation(() =>
+      new Promise<Response>((resolve) => { resolveRequest = resolve; }),
+    );
+    global.fetch = fetchMock;
+    try {
+      const { unmount } = render(<LoginForm />);
+      await fillLogin();
+      fireEvent.click(screen.getByRole("button", { name: /^sign in$/i }));
+      unmount();
+      expect(fetchMock.mock.calls[0][1]?.signal?.aborted).toBe(true);
+      await act(async () => resolveRequest(new Response(JSON.stringify({
+        access_token: "abandoned-token", learner: { role: "learner" },
+      }), { status: 200 })));
+      expect(mockSetToken).not.toHaveBeenCalled();
+    } finally { global.fetch = originalFetch; }
+  });
+
   it("shows slow feedback, times out a stalled login, and permits a successful retry", async () => {
     vi.useFakeTimers();
     const originalFetch = global.fetch;
@@ -529,6 +578,14 @@ describe("authentication request recovery", () => {
       await act(async () => { fireEvent.click(screen.getByRole("button", { name: /^sign in$/i })); });
       fireEvent.change(screen.getByLabelText(/authenticator code/i), { target: { value: "123456" } });
       await act(async () => { fireEvent.click(screen.getByRole("button", { name: /^verify$/i })); });
+      expect(screen.getByLabelText(/authenticator code/i)).toBeDisabled();
+      expect(screen.getByRole("button", { name: /use a recovery code/i })).toBeDisabled();
+      const verifyForm = screen.getByRole("button", { name: /verifying/i }).closest("form")!;
+      await act(async () => {
+        fireEvent.submit(verifyForm);
+        fireEvent.submit(verifyForm);
+      });
+      expect(fetchMock).toHaveBeenCalledTimes(2);
       await act(async () => { await vi.advanceTimersByTimeAsync(authTimeoutMs); });
       expect(screen.getByRole("alert")).toHaveTextContent(/too long/i);
       expect(screen.getByRole("button", { name: /^verify$/i })).toBeEnabled();
