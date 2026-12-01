@@ -138,9 +138,9 @@ const navSections: NavSection[] = [
       },
       {
         label: "Audit Log",
+        href: "/admin/audit-log",
         icon: History,
-        roles: ["contributor", "administrator"],
-        disabled: true,
+        roles: ["administrator"],
       },
     ],
   },
