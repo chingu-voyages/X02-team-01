@@ -28,6 +28,7 @@ describe("administrator audit log navigation", () => {
     expect(link).toHaveAttribute("href", "/admin/audit-log");
     expect(link).toHaveAttribute("aria-current", "page");
     expect(link.className).toContain("bg-brand-accent");
+    expect(screen.getByRole("link", { name: "Dashboard" }).className).not.toContain("bg-brand-accent");
   });
   it("hides administrator audit history from contributors", () => {
     mock.role = "contributor";

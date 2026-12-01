@@ -71,7 +71,7 @@ function AuditLogWorkspace({ token, onUnauthorized }: {
         )}
       </div>
       <p className="text-xs leading-relaxed text-brand-text/65">
-        Actors may be administrators or authorized contributors. The current API provides IDs, not names. Select “Show ID” to reveal a full reference. Question text, answers, and private notes are never shown.
+        Actors may be administrators or authorized contributors. Names reflect current account details; unavailable names fall back to stable references. Select “Show ID” for investigation. Question text, answers, and private notes are never shown.
       </p>
     </section>
   );

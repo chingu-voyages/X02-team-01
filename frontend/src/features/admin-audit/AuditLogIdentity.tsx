@@ -6,17 +6,20 @@ import { shortAuditId } from "./audit-log-format";
 type Props = {
   id: string | null;
   label: string;
+  displayName?: string | null;
   onFilterActor?: (id: string) => void;
 };
 
-/** IDs are references, never person names. The filter action is actor-only. */
-export default function AuditLogIdentity({ id, label, onFilterActor }: Props) {
+/** Prefer readable current account names; retain the stable ID for investigations. */
+export default function AuditLogIdentity({ id, label, displayName, onFilterActor }: Props) {
   const [expanded, setExpanded] = useState(false);
   if (!id) return <span className="text-brand-text/65">{label} · Unknown</span>;
 
   return (
     <span className="flex min-w-0 flex-col items-start gap-1.5">
-      <span>{label} · {shortAuditId(id)}</span>
+      <span className="max-w-full break-words">
+        {displayName ? <span className="font-semibold">{displayName}</span> : `${label} · ${shortAuditId(id)}`}
+      </span>
       <span className="flex max-w-full flex-wrap gap-2">
         <button
           type="button"

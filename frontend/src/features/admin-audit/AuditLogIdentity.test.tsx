@@ -37,6 +37,21 @@ describe("AuditLogIdentity", () => {
       .toContain("min-h-11");
   });
 
+  it("shows a resolved name and preserves the stable actor filter", async () => {
+    const user = userEvent.setup();
+    const filter = vi.fn();
+    render(<AuditLogIdentity id={actorId} label="Actor" displayName="Test Administrator" onFilterActor={filter} />);
+    expect(screen.getByText("Test Administrator")).toBeTruthy();
+    expect(screen.queryByText(actorId)).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Filter by this actor" }));
+    expect(filter).toHaveBeenCalledWith(actorId);
+  });
+
+  it("falls back to the reference if a name is unavailable", () => {
+    render(<AuditLogIdentity id={actorId} label="Actor" displayName={null} />);
+    expect(screen.getByText("Actor · bbbbbbbb…")).toBeTruthy();
+  });
+
   it("does not offer actions for an unknown actor", () => {
     render(<AuditLogIdentity id={null} label="Actor" onFilterActor={vi.fn()} />);
     expect(screen.getByText("Actor · Unknown")).toBeTruthy();

@@ -15,6 +15,7 @@ from app.schemas.audit_log import (
     AuditLogQuery,
     AuditOutcome,
 )
+from app.services.audit_identity_service import resolve_account_names
 from app.services.audit_log_service import list_audit_events
 
 router = APIRouter(dependencies=[Depends(require_administrator)])
@@ -37,7 +38,7 @@ def get_audit_log(
     if date_from is not None and date_to is not None and date_from > date_to:
         raise HTTPException(422, detail="Start date cannot be after end date")
     response.headers["Cache-Control"] = "private, no-store"
-    return list_audit_events(
+    page = list_audit_events(
         session,
         AuditLogQuery(
             date_from=date_from,
@@ -49,3 +50,4 @@ def get_audit_log(
             offset=offset,
         ),
     )
+    return resolve_account_names(session, page)

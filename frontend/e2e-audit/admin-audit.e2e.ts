@@ -19,12 +19,14 @@ test.describe("JHEP-111 administrator audit viewer (synthetic read API)", () => 
     if (width >= 1280) {
       const table = page.getByRole("table", { name: /Account and question activity/ });
       await expect(table).toBeVisible();
+      await expect(table.getByText("Test Administrator", { exact: true }).first()).toBeVisible();
       await expect(table.getByRole("columnheader", { name: "Actor" })).toBeVisible();
       const navigation = page.getByRole("navigation", { name: "Main navigation" });
       await expect(navigation.getByRole("link", { name: "Audit Log" })).toHaveAttribute("aria-current", "page");
     } else {
       const list = page.getByRole("list", { name: /Account and question activity/ });
       await expect(list).toBeVisible();
+      await expect(list.getByText("Test Administrator", { exact: true }).first()).toBeVisible();
       await expect(page.getByRole("table", { name: /Account and question activity/ })).toBeHidden();
       if (width < 1024) {
         await page.getByRole("button", { name: "Open navigation menu" }).click();

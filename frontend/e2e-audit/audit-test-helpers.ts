@@ -14,6 +14,7 @@ const records: AuditLogEvent[] = Array.from({ length: 27 }, (_, index) => {
     occurred_at: new Date(Date.UTC(2026, 10, 30, 21, 0 - index)).toISOString(),
     action: isImport ? "question_import.committed" : "question.published",
     actor_id: index % 2 === 0 ? actorA : actorB,
+    actor_name: index % 2 === 0 ? "Test Administrator" : "Test Contributor",
     target_type: isImport ? "import_batch" : "question",
     target_id: "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
     outcome: isFailure ? "failure" : "success",

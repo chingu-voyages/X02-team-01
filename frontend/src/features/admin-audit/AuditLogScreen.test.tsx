@@ -20,6 +20,7 @@ const event: AuditLogEvent = {
   occurred_at: "2026-11-30T21:00:00Z",
   action: "question_import.committed",
   actor_id: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+  actor_name: "Test Administrator",
   target_type: "import_batch",
   target_id: "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
   outcome: "success", result_code: "completed",
@@ -48,8 +49,10 @@ describe("administrator audit page", () => {
     const table = await screen.findByRole("table", { name: /Account and question activity/ });
     expect(within(table).getByRole("columnheader", { name: "When (UTC)" })).toBeTruthy();
     expect(within(table).getByText("Question import committed")).toBeTruthy();
+    expect(within(table).getByText("Test Administrator")).toBeTruthy();
     const cards = screen.getByRole("list", { name: /Account and question activity/ });
     expect(within(cards).getByText("Question import committed")).toBeTruthy();
+    expect(within(cards).getByText("Test Administrator")).toBeTruthy();
     expect(screen.getByText("1 event found")).toBeTruthy();
   });
 

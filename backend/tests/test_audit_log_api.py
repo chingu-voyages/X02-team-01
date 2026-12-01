@@ -13,6 +13,7 @@ from app.api.deps import get_current_user
 from app.api.v1.endpoints.audit_log import router
 from app.db.session import get_session
 from app.models.audit_log import AuditLogEvent
+from app.models.user import User
 from app.schemas.audit_log import AuditEventInput
 from app.services.audit_log_service import record_audit_event
 
@@ -24,7 +25,9 @@ def api():
     engine = create_engine(
         "sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool
     )
-    SQLModel.metadata.create_all(engine, tables=[AuditLogEvent.__table__])
+    SQLModel.metadata.create_all(
+        engine, tables=[User.__table__, AuditLogEvent.__table__]
+    )
     app = FastAPI()
     app.include_router(router, prefix=PATH)
 
@@ -103,9 +106,85 @@ def test_response_has_only_approved_metadata(api):
         "target_id",
         "outcome",
         "result_code",
+        "actor_name",
+        "target_account_name",
     }
+    assert item["actor_name"] is None
+    assert item["target_account_name"] is None
     assert item["occurred_at"].endswith("Z")
     assert response.json()["total"] == 1
+
+
+def test_resolves_current_names_without_copying_sensitive_fields(api):
+    app, client, engine = api
+    sign_in(app, "administrator")
+    actor_id, target_id = uuid4(), uuid4()
+    with Session(engine) as session:
+        session.add_all(
+            [
+                User(
+                    id=actor_id,
+                    full_name="Test Administrator",
+                    email="actor-private@example.test",
+                    role="administrator",
+                    hashed_password="PRIVATE-HASH",
+                    totp_secret_encrypted="PRIVATE-MFA",
+                ),
+                User(
+                    id=target_id,
+                    full_name="Test Learner",
+                    email="target-private@example.test",
+                ),
+            ]
+        )
+        record_audit_event(
+            session,
+            AuditEventInput(
+                action="account.role_changed",
+                actor_id=actor_id,
+                target_type="account",
+                target_id=target_id,
+                outcome="success",
+                result_code="completed",
+            ),
+        )
+        # A question ID must never be interpreted as an account ID.
+        record_audit_event(
+            session,
+            AuditEventInput(
+                action="question.created",
+                actor_id=actor_id,
+                target_type="question",
+                target_id=target_id,
+                outcome="success",
+                result_code="completed",
+            ),
+        )
+        session.commit()
+
+    response = client.get(PATH, params={"actor_id": str(actor_id)})
+    assert response.status_code == 200, response.text
+    items = {item["action"]: item for item in response.json()["items"]}
+    assert items["account.role_changed"]["actor_name"] == "Test Administrator"
+    assert items["account.role_changed"]["target_account_name"] == "Test Learner"
+    assert items["question.created"]["target_account_name"] is None
+    assert "PRIVATE-" not in response.text
+    assert "private@example.test" not in response.text
+    assert "no-store" in response.headers["cache-control"]
+    with Session(engine) as session:
+        actor = session.get(User, actor_id)
+        actor.full_name = "Renamed Administrator"
+        session.add(actor)
+        session.commit()
+    updated = client.get(PATH, params={"actor_id": str(actor_id)}).json()
+    assert updated["total"] == 2
+    assert all(
+        item["actor_name"] == "Renamed Administrator" for item in updated["items"]
+    )
+    sign_in(app, "contributor")
+    denied = client.get(PATH)
+    assert denied.status_code == 403
+    assert "Renamed Administrator" not in denied.text
 
 
 @pytest.mark.parametrize(

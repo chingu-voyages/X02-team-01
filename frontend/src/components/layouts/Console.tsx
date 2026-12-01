@@ -262,7 +262,7 @@ export default function Console({ children }: { children: React.ReactNode }) {
                   !item.disabled &&
                   Boolean(item.href) &&
                   (pathname === item.href ||
-                    pathname.startsWith(`${item.href}/`));
+                    (item.href !== "/admin" && pathname.startsWith(`${item.href}/`)));
 
                 if (item.disabled || !item.href) {
                   return (

@@ -27,11 +27,11 @@ export default function AuditLogMobileCards({ events, onFilterActor }: Props) {
           <dl className="grid min-w-0 gap-3 border-t border-brand-border pt-3 text-sm sm:grid-cols-2">
             <div className="min-w-0">
               <dt className="mb-1 text-xs font-semibold text-brand-text/65">Actor</dt>
-              <dd><AuditLogIdentity id={event.actor_id} label="Actor" onFilterActor={onFilterActor} /></dd>
+              <dd><AuditLogIdentity id={event.actor_id} label="Actor" displayName={event.actor_name} onFilterActor={onFilterActor} /></dd>
             </div>
             <div className="min-w-0">
               <dt className="mb-1 text-xs font-semibold text-brand-text/65">Item</dt>
-              <dd><AuditLogIdentity id={event.target_id} label={targetTypeLabel(event.target_type)} /></dd>
+              <dd><AuditLogIdentity id={event.target_id} label={targetTypeLabel(event.target_type)} displayName={event.target_type === "account" ? event.target_account_name : null} /></dd>
             </div>
           </dl>
         </li>

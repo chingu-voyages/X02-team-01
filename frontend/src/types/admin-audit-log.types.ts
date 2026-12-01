@@ -31,6 +31,9 @@ export interface AuditLogEvent {
   occurred_at: string;
   action: AuditAction;
   actor_id: string | null;
+  /** Current account labels; absent on older API deployments. */
+  actor_name?: string | null;
+  target_account_name?: string | null;
   target_type: AuditTargetType;
   target_id: string | null;
   outcome: AuditOutcome;

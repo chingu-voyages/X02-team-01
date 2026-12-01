@@ -130,6 +130,11 @@ class AuditLogItem(BaseModel):
     outcome: AuditOutcome
     result_code: AuditResultCode
 
+    # Current account names resolved only for the administrator read response.
+    # Neither field is part of the persisted event or write contract.
+    actor_name: str | None = None
+    target_account_name: str | None = None
+
     @field_validator("occurred_at")
     @classmethod
     def serialize_utc(cls, value: datetime) -> datetime:

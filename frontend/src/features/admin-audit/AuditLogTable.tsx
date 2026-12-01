@@ -31,11 +31,11 @@ export default function AuditLogTable({ events, onFilterActor }: Props) {
                 <time dateTime={event.occurred_at}>{formatAuditTime(event.occurred_at)}</time>
               </td>
               <td className={cell}>
-                <AuditLogIdentity id={event.actor_id} label="Actor" onFilterActor={onFilterActor} />
+                <AuditLogIdentity id={event.actor_id} label="Actor" displayName={event.actor_name} onFilterActor={onFilterActor} />
               </td>
               <td className={`${cell} font-semibold`}>{actionLabels[event.action]}</td>
               <td className={cell}>
-                <AuditLogIdentity id={event.target_id} label={targetTypeLabel(event.target_type)} />
+                <AuditLogIdentity id={event.target_id} label={targetTypeLabel(event.target_type)} displayName={event.target_type === "account" ? event.target_account_name : null} />
               </td>
               <td className={cell}>
                 <span className={`inline-flex max-w-full items-center rounded-full px-2.5 py-1 text-xs font-semibold ${event.outcome === "failure" ? "bg-red-50 text-red-800" : "bg-emerald-50 text-emerald-800"}`}>
