@@ -11,6 +11,7 @@ import { journalReturnHref, withJournalReturn } from "@/lib/journal";
 import { getCompletedExamReview } from "@/lib/exam-review";
 import { getCompletedQuestionReview, questionReviewHref, reviewNeighbors } from "@/lib/exam-question-review";
 import type { CompletedQuestionReview } from "@/types/exam-question-review.types";
+import AiFeedbackPanel from "@/features/ai-feedback/AiFeedbackPanel";
 import CompletedQuestionContent from "./CompletedQuestionContent";
 import QuestionReviewStatus from "./QuestionReviewStatus";
 
@@ -86,6 +87,9 @@ export default function CompletedQuestionReviewScreen({ attemptId, questionVersi
         <>
           <SaveQuestionControl attemptId={attemptId} questionVersionId={questionVersionId} accessToken={accessToken} />
           <CompletedQuestionContent key={result.detail.question_version_id} detail={result.detail} />
+          {result.detail.question_type === "short_answer" && result.detail.submitted_response?.is_submitted && (
+            <AiFeedbackPanel audience="learner" attemptId={attemptId} questionId={result.detail.question_version_id} token={accessToken} />
+          )}
           <nav aria-label="Review question navigation" className="grid min-w-0 grid-cols-1 gap-2 sm:grid-cols-2">
             {result.neighbors.previous ? <Link prefetch={false} href={detailHref(result.neighbors.previous.question_version_id)} className={linkStyle}><ChevronLeft aria-hidden="true" className="size-4 shrink-0" />Previous question</Link> : <span className="flex min-h-11 items-center justify-center rounded-xl border border-brand-border bg-brand-surface p-2 text-sm text-brand-text/80">First question</span>}
             {result.neighbors.next ? <Link prefetch={false} href={detailHref(result.neighbors.next.question_version_id)} className={linkStyle}>Next question<ChevronRight aria-hidden="true" className="size-4 shrink-0" /></Link> : <Link href={reviewHref} className={linkStyle}>Back to question list</Link>}

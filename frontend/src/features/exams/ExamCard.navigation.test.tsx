@@ -5,6 +5,7 @@ import type { ComponentProps, ReactNode } from "react";
 import ExamCard from "./ExamCard";
 import ExamSidebar from "./ExamSidebar";
 import { getExam, submitAnswer } from "@/lib/exam-api";
+import { getAiFeedback } from "@/lib/ai-feedback-api";
 import { submitExam } from "@/lib/exam-submission";
 import type { ExamAttempt } from "@/types/exam-api.types";
 
@@ -17,6 +18,7 @@ vi.mock("@/lib/exam-recovery-api", () => ({
 
 vi.mock("@/lib/exam-api", () => ({ getExam: vi.fn(), submitAnswer: vi.fn(), setQuestionFlag: vi.fn() }));
 vi.mock("@/lib/exam-submission", () => ({ submitExam: vi.fn() }));
+vi.mock("@/lib/ai-feedback-api", () => ({ getAiFeedback: vi.fn() }));
 vi.mock("@/features/auth/AuthProvider", () => ({
   useDemoSession: () => ({ token: "test-token", ready: true, handleError }),
   useAuth: () => ({ logout }),
@@ -65,10 +67,27 @@ async function submitFirst(user: ReturnType<typeof userEvent.setup>) {
   await waitFor(() => expect(questionButton(1)).toHaveAccessibleDescription("Submitted"));
   expect(screen.getByRole("button", { name: "First choice" })).toBeDisabled();
 }
-beforeEach(() => { vi.resetAllMocks(); vi.mocked(getExam).mockResolvedValue(attempt()); });
+beforeEach(() => { vi.resetAllMocks(); vi.mocked(getExam).mockResolvedValue(attempt()); vi.mocked(getAiFeedback).mockResolvedValue({ state: "unavailable" }); });
 afterEach(cleanup);
 
 describe("ExamCard numbered navigation", () => {
+  it("requests feedback only after a short answer is locked and permits navigation while pending", async () => {
+    const user = userEvent.setup();
+    const shortId = attempt().questions[1].id;
+    vi.mocked(submitAnswer).mockResolvedValue({ question_version_id: shortId, is_submitted: true, feedback_released: false });
+    vi.mocked(getAiFeedback).mockResolvedValue({ state: "processing" });
+    await loadCard();
+    await user.click(questionButton(2));
+    await user.type(screen.getByRole("textbox", { name: "Your answer" }), "My written answer");
+    expect(getAiFeedback).not.toHaveBeenCalled();
+    await user.click(screen.getByRole("button", { name: "Submit answer" }));
+    await screen.findByText("Generating feedback. You can continue without waiting.");
+    expect(getAiFeedback).toHaveBeenCalledWith("learner", attemptId, shortId, "test-token", expect.any(AbortSignal));
+    await user.click(questionButton(3));
+    expect(screen.queryByRole("region", { name: "AI-assisted short-answer feedback" })).toBeNull();
+    expect(vi.mocked(getAiFeedback).mock.calls[0][4].aborted).toBe(true);
+    expect(submitExam).not.toHaveBeenCalled();
+  });
   it("jumps directly and retains unsubmitted option selections and short answers without submitting", async () => {
     const user = userEvent.setup();
     await loadCard();

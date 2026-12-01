@@ -9,6 +9,7 @@ import ExamSaveStatus from "./ExamSaveStatus";
 import ExamRecoveryReview from "./ExamRecoveryReview";
 import { useEffect, useRef } from "react";
 import { useExamAttempt } from "@/hooks/useExamAttempt";
+import AiFeedbackPanel from "@/features/ai-feedback/AiFeedbackPanel";
 
 interface ExamCardProps {
   attemptId: string;
@@ -243,6 +244,10 @@ export default function ExamCard({ attemptId }: ExamCardProps) {
             onNext={() => goToQuestion(currentQuestionIndex + 1)}
             onReviewUnsubmitted={() => goToQuestion(firstUnsubmittedIndex)}
           />
+
+          {currentQuestion.question_type === "short_answer" && isSubmitted && (!isAttemptSubmitted || Boolean(textValue.trim())) && (
+            <AiFeedbackPanel audience="learner" attemptId={attemptId} questionId={currentQuestion.id} token={token} />
+          )}
 
           {(!isAttemptSubmitted || saveState.pendingCount > 0) && <ExamSaveStatus
             state={saveState}

@@ -1,9 +1,10 @@
 "use client";
 
 import Link from "next/link";
-import { ArrowLeft, Sparkles } from "lucide-react";
+import { ArrowLeft } from "lucide-react";
 
 import PageHeader from "@/components/layouts/PageHeader";
+import AiFeedbackPanel from "@/features/ai-feedback/AiFeedbackPanel";
 
 import GradeSubmissionForm from "./GradeSubmissionForm";
 import GradingHistorySection from "./GradingHistorySection";
@@ -27,6 +28,7 @@ export default function ManualReviewScreen({
     ready,
     canReview,
     state,
+    token,
     submitting,
     submitError,
     success,
@@ -85,21 +87,16 @@ export default function ManualReviewScreen({
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
         <ResponseRubricPanel detail={detail} />
 
-        <div className="space-y-4">
-          <div className="rounded-2xl border border-brand-border bg-white p-5 shadow-2xs sm:p-6">
-            <h2 className="flex items-center gap-2 text-sm font-bold text-brand-text">
-              <Sparkles
-                aria-hidden="true"
-                className="size-4 shrink-0 text-brand-primary"
-              />
-              <span>{detail.provisional_ai_feedback.label}</span>
-            </h2>
-            <p className="mt-2 text-sm leading-relaxed text-brand-text/75">
-              {detail.provisional_ai_feedback.available
-                ? detail.provisional_ai_feedback.content
-                : "No provisional AI feedback is available. It is never treated as a final grade."}
-            </p>
-          </div>
+        <div className="min-w-0 space-y-4">
+          {detail.response_type === "short_answer" && token && (
+            <AiFeedbackPanel
+              audience="reviewer"
+              attemptId={attemptId}
+              questionId={questionVersionId}
+              token={token}
+              rubric={detail.rubric}
+            />
+          )}
 
           <GradeSubmissionForm
             detail={detail}

@@ -3,6 +3,7 @@ import { act, cleanup, render, screen, waitFor, within } from "@testing-library/
 import userEvent from "@testing-library/user-event";
 import CompletedQuestionReviewScreen from "./CompletedQuestionReviewScreen";
 import { ApiError } from "@/lib/api-client";
+import { getAiFeedback } from "@/lib/ai-feedback-api";
 import { getCompletedQuestionReview, questionReviewHref } from "@/lib/exam-question-review";
 import { getCompletedExamReview } from "@/lib/exam-review";
 import { detail, attemptId, versionId, otherId } from "@/lib/exam-question-review.fixture";
@@ -13,6 +14,7 @@ const { logout } = vi.hoisted(() => ({ logout: vi.fn() }));
 // with this screen in CompletedQuestionJournal.integration.test.tsx.
 vi.mock("@/features/answer-journal/SaveQuestionControl", () => ({ default: () => null }));
 vi.mock("@/features/auth/AuthProvider", () => ({ useAuth: () => ({ logout }) }));
+vi.mock("@/lib/ai-feedback-api", () => ({ getAiFeedback: vi.fn() }));
 vi.mock("@/lib/exam-question-review", async (importOriginal) => ({ ...await importOriginal<typeof import("@/lib/exam-question-review")>(), getCompletedQuestionReview: vi.fn() }));
 vi.mock("@/lib/exam-review", async (importOriginal) => ({ ...await importOriginal<typeof import("@/lib/exam-review")>(), getCompletedExamReview: vi.fn() }));
 const load = vi.mocked(getCompletedQuestionReview);
@@ -25,10 +27,20 @@ const show = () => render(<CompletedQuestionReviewScreen attemptId={attemptId} q
 const ready = () => screen.findByRole("heading", { name: "Question 1 of 2" });
 const options = () => screen.getByRole("list", { name: "Recorded answer options" });
 
-beforeEach(() => { vi.resetAllMocks(); loadList.mockResolvedValue(list); });
+beforeEach(() => { vi.resetAllMocks(); loadList.mockResolvedValue(list); vi.mocked(getAiFeedback).mockResolvedValue({ state: "unavailable" }); });
 afterEach(cleanup);
 
 describe("CompletedQuestionReviewScreen", () => {
+  it("shows permitted provisional short-answer feedback separately from a human grade", async () => {
+    load.mockResolvedValue({ ...detail, question_type: "short_answer", question_status: "manually_graded", options: [], correct_option_ids: null,
+      submitted_response: { ...detail.submitted_response!, selected_option_ids: [], text_response: "A written answer" },
+      grading: { outcome: "manually_graded", points_earned: 2, max_points: 3, feedback: "Human feedback" } });
+    vi.mocked(getAiFeedback).mockResolvedValue({ state: "ready", provisional_score: 1, max_points: 3, strengths: "Good start", improvements: "Explain more" });
+    show(); await ready();
+    expect(await screen.findByText("Suggested score: 1 / 3")).toBeTruthy();
+    expect(screen.getByText("Score: 2 / 3")).toBeTruthy();
+    expect(screen.getByText("Human feedback")).toBeTruthy();
+  });
   it("shows recorded strict-match outcome, chosen and missed options, explanation and no edit controls", async () => {
     load.mockResolvedValue(detail);
     show();

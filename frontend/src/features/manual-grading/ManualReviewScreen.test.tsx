@@ -16,6 +16,7 @@ import userEvent from "@testing-library/user-event";
 
 import ManualReviewScreen from "./ManualReviewScreen";
 import { useDemoSession } from "@/features/auth/AuthProvider";
+import { getAiFeedback } from "@/lib/ai-feedback-api";
 import {
   getWrittenResponseDetail,
   submitManualGrade,
@@ -51,6 +52,7 @@ const detail: WrittenResponseDetail = {
 vi.mock("@/features/auth/AuthProvider", () => ({
   useDemoSession: vi.fn(),
 }));
+vi.mock("@/lib/ai-feedback-api", () => ({ getAiFeedback: vi.fn() }));
 
 vi.mock("@/lib/manual-grading-api", () => ({
   getWrittenResponseDetail: vi.fn(),
@@ -67,6 +69,11 @@ describe("ManualReviewScreen", () => {
       handleError: vi.fn(),
     } as ReturnType<typeof useDemoSession>);
     vi.mocked(getWrittenResponseDetail).mockResolvedValue(detail);
+    vi.mocked(getAiFeedback).mockResolvedValue({
+      state: "ready", provisional_score: 1, max_points: 2,
+      strengths: "Good start.", improvements: "Consider adding an example.",
+      criteria: [{ position: 1, awarded_points: 1, max_points: 2 }],
+    });
     vi.mocked(submitManualGrade).mockResolvedValue({
       attempt_id: attemptId,
       question_version_id: questionVersionId,
@@ -93,12 +100,10 @@ describe("ManualReviewScreen", () => {
 
     expect(await screen.findByText("They differ in scope.")).toBeTruthy();
     expect(screen.getByText("One is narrower.")).toBeTruthy();
-    expect(
-      screen.getByText(
-        "Provisional AI feedback — context only, not a final grade",
-      ),
-    ).toBeTruthy();
+    expect(await screen.findByText("Suggested score: 1 / 2")).toBeTruthy();
+    expect(screen.getByText("Provisional")).toBeTruthy();
     expect(screen.getByText("Consider adding an example.")).toBeTruthy();
+    expect((screen.getByLabelText("Score (0–2)") as HTMLInputElement).value).toBe("");
   });
 
   it("rejects an out-of-range score before calling the API", async () => {
