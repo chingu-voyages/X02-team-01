@@ -56,6 +56,7 @@ export function targetLabel(event: AuditLogEvent): string {
 }
 
 export function outcomeLabel(event: AuditLogEvent): string {
-  return event.outcome === "failure" ? `Failed · ${resultLabels[event.result_code]}` : resultLabels[event.result_code];
+  if (event.outcome === "failure") return `Failed · ${resultLabels[event.result_code]}`;
+  return event.result_code === "unchanged" ? "Succeeded · No change" : "Succeeded";
 }
 

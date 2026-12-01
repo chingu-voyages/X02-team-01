@@ -61,13 +61,13 @@ export default function AuditLogFilters({ draft, error, onChange, onApply, onCle
         </label>
         <div className="min-w-0 sm:col-span-2">
           <label htmlFor="audit-actor-id" className="mb-1.5 block text-sm font-semibold text-brand-text">
-            Administrator ID
+            Actor ID
           </label>
           <input id="audit-actor-id" className={fieldClass} type="text" spellCheck={false} autoComplete="off"
-            placeholder="Full administrator UUID" aria-describedby="audit-actor-hint"
+            placeholder="Full actor UUID" aria-describedby="audit-actor-hint"
             value={draft.actor_id} onChange={(event) => onChange("actor_id", event.target.value)} />
           <p id="audit-actor-hint" className="mt-1.5 text-xs text-brand-text/70">
-            Optional. Copy an administrator ID from an event to filter by that person.
+            Optional. Select “Filter by this actor” on a record, or enter the full ID of an administrator or contributor.
           </p>
         </div>
       </div>

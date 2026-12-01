@@ -84,6 +84,14 @@ export function useAdminAuditLog(
     setRequest({ filters: { ...emptyAuditFilters }, offset: 0 });
   }
 
+  /** Use the last applied filters, not unsaved draft edits, when selecting an actor. */
+  function filterByActor(actorId: string): void {
+    const filters = { ...request.filters, actor_id: actorId };
+    setDraft(filters);
+    setValidationError(null);
+    setRequest({ filters, offset: 0 });
+  }
+
   function setPageOffset(offset: number): void {
     if (offset < 0 || offset === request.offset) return;
     setRequest((previous) => ({ ...previous, offset }));
@@ -95,7 +103,7 @@ export function useAdminAuditLog(
 
   return {
     draft, applied: request.filters, validationError, updateDraft,
-    applyFilters, clearFilters, refresh, setPageOffset,
+    applyFilters, clearFilters, filterByActor, refresh, setPageOffset,
     page, offset: request.offset,
     loading: current === null, error: current?.error ?? null,
     forbidden: current?.forbidden ?? false,

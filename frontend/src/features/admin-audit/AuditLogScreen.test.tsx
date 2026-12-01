@@ -45,10 +45,10 @@ describe("administrator audit page", () => {
 
   it("renders readable action labels, desktop headers and mobile cards", async () => {
     render(<AuditLogScreen />);
-    const table = await screen.findByRole("table", { name: /Administrator actions/ });
+    const table = await screen.findByRole("table", { name: /Account and question activity/ });
     expect(within(table).getByRole("columnheader", { name: "When (UTC)" })).toBeTruthy();
     expect(within(table).getByText("Question import committed")).toBeTruthy();
-    const cards = screen.getByRole("list", { name: /Administrator actions/ });
+    const cards = screen.getByRole("list", { name: /Account and question activity/ });
     expect(within(cards).getByText("Question import committed")).toBeTruthy();
     expect(screen.getByText("1 event found")).toBeTruthy();
   });
@@ -74,10 +74,23 @@ describe("administrator audit page", () => {
     render(<AuditLogScreen />);
     await screen.findByRole("table");
     const form = screen.getByRole("form", { name: "Audit log filters" });
-    await user.type(within(form).getByLabelText("Administrator ID"), "not-a-uuid");
+    await user.type(within(form).getByLabelText("Actor ID"), "not-a-uuid");
     await user.click(within(form).getByRole("button", { name: "Apply filters" }));
     expect(screen.getByRole("alert")).toHaveTextContent(/full ID/);
     expect(getAdminAuditLog).toHaveBeenCalledTimes(1);
+  });
+
+  it("filters by a selected actor and focuses the actor field", async () => {
+    const user = userEvent.setup();
+    render(<AuditLogScreen />);
+    const table = await screen.findByRole("table");
+    await user.click(within(table).getByRole("button", { name: "Filter by this actor" }));
+    await waitFor(() => expect(getAdminAuditLog).toHaveBeenLastCalledWith(
+      "admin-token", expect.objectContaining({ actor_id: event.actor_id }), 0,
+    ));
+    const field = screen.getByLabelText("Actor ID");
+    expect(field).toHaveValue(event.actor_id);
+    expect(document.activeElement).toBe(field);
   });
 
   it("provides a clear empty state for filters", async () => {

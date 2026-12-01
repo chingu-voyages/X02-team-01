@@ -30,15 +30,21 @@ function AuditLogWorkspace({ token, onUnauthorized }: {
 }) {
   const {
     draft, applied, validationError, updateDraft, applyFilters, clearFilters,
-    refresh, setPageOffset, page, loading, error, forbidden,
+    refresh, setPageOffset, filterByActor, page, loading, error, forbidden,
   } = useAdminAuditLog(token, onUnauthorized);
+
+  function selectActor(id: string): void {
+    filterByActor(id);
+    // Bring the selected filter into view for keyboard and screen-reader users.
+    document.getElementById("audit-actor-id")?.focus();
+  }
 
   return (
     <section className="mx-auto w-full min-w-0 max-w-6xl space-y-5 text-brand-text sm:space-y-6">
       <PageHeader
         stepLabel="Admin Console · Reporting"
         title="Audit Log"
-        subtitle="Review administrator actions, investigate failures, and track question publishing decisions."
+        subtitle="Review access changes and question publishing decisions, including failed attempts."
         note="Records are read-only and displayed newest first. All dates use UTC."
         action={<button type="button" disabled={loading} onClick={refresh}
           className="min-h-11 w-full rounded-xl border border-brand-border bg-white px-5 py-2 text-sm font-semibold text-brand-primary shadow-2xs hover:bg-brand-surface disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-primary md:w-auto">
@@ -58,14 +64,14 @@ function AuditLogWorkspace({ token, onUnauthorized }: {
           empty={Boolean(page && page.items.length === 0)} applied={applied} retry={refresh} />
         {!loading && page && page.items.length > 0 && (
           <>
-            <AuditLogTable events={page.items} />
-            <AuditLogMobileCards events={page.items} />
+            <AuditLogTable events={page.items} onFilterActor={selectActor} />
+            <AuditLogMobileCards events={page.items} onFilterActor={selectActor} />
             <AuditLogPagination page={page} onGoToOffset={setPageOffset} />
           </>
         )}
       </div>
       <p className="text-xs leading-relaxed text-brand-text/65">
-        Actor and item names are not provided by the current audit API. Select “Show ID” on a record to reveal the full identifier when investigating an action. No question text, answers, or private notes appear in the log.
+        Actors may be administrators or authorized contributors. The current API provides IDs, not names. Select “Show ID” to reveal a full reference. Question text, answers, and private notes are never shown.
       </p>
     </section>
   );

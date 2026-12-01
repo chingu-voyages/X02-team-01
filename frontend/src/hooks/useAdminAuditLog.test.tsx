@@ -68,6 +68,28 @@ describe("audit log data hook", () => {
     expect(getAdminAuditLog).toHaveBeenCalledTimes(2);
   });
 
+  it("filters directly by actor while preserving applied filters, not unsaved edits", async () => {
+    const onUnauthorized = vi.fn();
+    const actor = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+    const { result } = renderHook(() => useAdminAuditLog("token", onUnauthorized));
+    await waitFor(() => expect(result.current.loading).toBe(false));
+
+    act(() => result.current.updateDraft("outcome", "failure"));
+    act(() => result.current.applyFilters());
+    await waitFor(() => expect(getAdminAuditLog).toHaveBeenCalledTimes(2));
+
+    // Draft edits that have not been applied must not silently take effect.
+    act(() => result.current.updateDraft("action", "question.created"));
+    act(() => result.current.filterByActor(actor));
+    await waitFor(() => expect(getAdminAuditLog).toHaveBeenCalledTimes(3));
+
+    const [, filters, offset] = vi.mocked(getAdminAuditLog).mock.calls[2];
+    expect(filters).toMatchObject({ actor_id: actor, outcome: "failure", action: "" });
+    expect(offset).toBe(0);
+    expect(result.current.draft).toMatchObject(filters);
+    expect(result.current.validationError).toBeNull();
+  });
+
   it("does not refetch indefinitely when an empty page is still in range", async () => {
     const onUnauthorized = vi.fn();
     vi.mocked(getAdminAuditLog)

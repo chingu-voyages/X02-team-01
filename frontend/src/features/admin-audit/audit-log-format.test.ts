@@ -23,7 +23,7 @@ describe("audit log display formatting", () => {
   });
   it("labels import batches and unchanged outcomes without exposing payloads", () => {
     expect(targetLabel(example)).toBe("Import batch · cccccccc…");
-    expect(outcomeLabel(example)).toBe("No change");
+    expect(outcomeLabel(example)).toBe("Succeeded · No change");
     expect(outcomeLabel({ ...example, outcome: "failure", result_code: "forbidden" }))
       .toBe("Failed · Access denied");
   });
