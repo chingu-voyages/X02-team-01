@@ -35,6 +35,8 @@ from sqlmodel import Session, select
 from app.core.roles import UserRole
 from app.models.exam_attempt import ExamAttempt
 from app.models.exam_question_grade import ExamQuestionGrade
+from app.models.exam_response import ExamResponse
+from app.models.exam_result import ExamResult
 from app.models.practice_exam import PracticeExam
 from app.models.question_version import QuestionVersion
 from app.models.user import User
@@ -336,3 +338,181 @@ def question_answer_rates(
 
     rates.sort(key=lambda item: (item.correct_rate or 0.0, item.responses))
     return rates
+
+
+def _attempt_pending_count(session: Session, attempt_id) -> int:
+    """JHEP-116 AC2: the per-attempt finality rule from JHEP-122.
+
+    Mirrors ``ExamAttemptService.results_payload``: a completed attempt is
+    still Pending Grading while any submitted written response carries an
+    ``ungraded`` grade. AI-provisional scores do not exist yet (JHEP-182/
+    194), so they can never enter these aggregates.
+    """
+    rows = session.exec(
+        select(ExamQuestionGrade, ExamResponse)
+        .join(
+            ExamResponse,
+            (ExamResponse.attempt_id == ExamQuestionGrade.attempt_id)
+            & (
+                ExamResponse.question_version_id
+                == ExamQuestionGrade.question_version_id
+            ),
+        )
+        .where(ExamQuestionGrade.attempt_id == attempt_id)
+    ).all()
+    return sum(
+        1
+        for grade, response in rows
+        if grade.outcome == "ungraded"
+        and response.is_submitted
+        and bool(response.text_response)
+    )
+
+
+@dataclass(frozen=True)
+class ExamPerformanceEntry:
+    """One by-exam row of the exam-performance report (JHEP-116)."""
+
+    exam_id: UUID | None
+    title: str
+    graded_attempts: int
+    pass_count: int
+    fail_count: int
+    pass_rate: float | None
+    fail_rate: float | None
+    average_score_pct: float | None
+    limited_sample: bool
+
+
+@dataclass(frozen=True)
+class ExamPerformance:
+    graded_attempts: int
+    average_score_pct: float | None
+    pass_count: int
+    fail_count: int
+    pass_rate: float | None
+    fail_rate: float | None
+    pending_grading: int
+    by_exam: list[ExamPerformanceEntry]
+    filters: dict
+
+
+def exam_performance(
+    session: Session,
+    *,
+    period: str = "30",
+    from_date: str | None = None,
+    to_date: str | None = None,
+    exam_id: UUID | None = None,
+    search: str | None = None,
+) -> ExamPerformance:
+    """JHEP-116: final scores and pass rates per practice exam.
+
+    AC2: only completed attempts with a valid final result count toward
+    score/pass/fail; attempts still holding ungraded written answers are
+    reported separately as Pending Grading.
+    AC3: pass/fail counts sum to Graded Attempts; rates divide by Graded
+    Attempts; Average Score is the mean of each attempt's stored final
+    percentage.
+    AC4: ``ExamResult`` rows carry each attempt's own snapshot score and
+    threshold, so later threshold changes never rewrite older outcomes.
+    AC6: zero graded attempts yield real zeros and N/A rates.
+    """
+    window = _window(period, from_date, to_date)
+    rows = _completed_attempt_rows(session, window, exam_id)
+
+    graded = 0
+    passed = 0
+    failed = 0
+    pending = 0
+    scores: list[float] = []
+
+    counts: dict[UUID | None, dict[str, list]] = {}
+
+    for attempt in rows:
+        result = session.exec(
+            select(ExamResult).where(ExamResult.attempt_id == attempt.id)
+        ).first()
+        pending_count = _attempt_pending_count(session, attempt.id)
+
+        if pending_count > 0 or result is None:
+            # AC2: not a valid final result yet — Pending Grading only.
+            pending += 1
+            continue
+
+        graded += 1
+        scores.append(float(result.score_pct))
+        if result.passed:
+            passed += 1
+        else:
+            failed += 1
+
+        bucket = counts.setdefault(attempt.practice_exam_id, [])
+        bucket.append(result)
+
+    titles: dict[UUID, str] = {}
+    exam_ids = [exam_id for exam_id in counts if exam_id is not None]
+    if exam_ids:
+        exams = session.exec(
+            select(PracticeExam).where(PracticeExam.id.in_(exam_ids))
+        ).all()
+        titles = {exam.id: exam.name for exam in exams}
+
+    by_exam: list[ExamPerformanceEntry] = []
+    for practice_exam_id, results in counts.items():
+        title = (
+            titles.get(practice_exam_id, "Unavailable")
+            if practice_exam_id is not None
+            else LEGACY_EXAM_ROW_TITLE
+        )
+        entry_pass = sum(1 for result in results if result.passed)
+        entry_fail = len(results) - entry_pass
+        entry_avg = (
+            round(sum(float(r.score_pct) for r in results) / len(results), 1)
+            if results
+            else None
+        )
+        by_exam.append(
+            ExamPerformanceEntry(
+                exam_id=practice_exam_id,
+                title=title,
+                graded_attempts=len(results),
+                pass_count=entry_pass,
+                fail_count=entry_fail,
+                pass_rate=(
+                    round(entry_pass * 100.0 / len(results), 1) if results else None
+                ),
+                fail_rate=(
+                    round(entry_fail * 100.0 / len(results), 1) if results else None
+                ),
+                average_score_pct=entry_avg,
+                limited_sample=0 < len(results) < LIMITED_SAMPLE_THRESHOLD,
+            )
+        )
+
+    normalized_search = search.strip().lower() if search else None
+    if normalized_search:
+        by_exam = [
+            entry for entry in by_exam if normalized_search in entry.title.lower()
+        ]
+
+    by_exam.sort(key=lambda entry: entry.graded_attempts, reverse=True)
+
+    average_score = round(sum(scores) / len(scores), 1) if scores else None
+
+    return ExamPerformance(
+        graded_attempts=graded,
+        average_score_pct=average_score,
+        pass_count=passed,
+        fail_count=failed,
+        pass_rate=round(passed * 100.0 / graded, 1) if graded else None,
+        fail_rate=round(failed * 100.0 / graded, 1) if graded else None,
+        pending_grading=pending,
+        by_exam=by_exam,
+        filters={
+            "period": period,
+            "from": from_date,
+            "to": to_date,
+            "exam_id": str(exam_id) if exam_id else None,
+        },
+    )
