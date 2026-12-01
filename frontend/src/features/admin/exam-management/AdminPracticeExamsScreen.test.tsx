@@ -1,4 +1,4 @@
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -138,6 +138,28 @@ describe("AdminPracticeExamsScreen", () => {
       "Administrator access is required to manage practice exams.",
     );
     expect(mockedGetExams).not.toHaveBeenCalled();
+  });
+
+  it("discards a pending publication callback when the session changes", async () => {
+    const user = userEvent.setup();
+    let rejectPublication!: (error: Error) => void;
+    mockedSetPublication.mockReturnValueOnce(new Promise((_, reject) => {
+      rejectPublication = reject;
+    }));
+    const { rerender } = render(<AdminPracticeExamsScreen />);
+    await screen.findByRole("heading", { name: initialExam.name });
+    await user.click(screen.getByRole("button", { name: "Publish exam" }));
+    await user.click(screen.getByRole("button", { name: "Confirm publish" }));
+    expect(mockedSetPublication).toHaveBeenCalledTimes(1);
+
+    mockedGetExams.mockResolvedValueOnce([]);
+    mockSession = { ...mockSession, token: "new-admin-token" };
+    rerender(<AdminPracticeExamsScreen />);
+    expect(screen.queryByRole("heading", { name: initialExam.name })).toBeNull();
+    expect(screen.queryByRole("dialog")).toBeNull();
+    await screen.findByText("No practice exams yet. Create a Draft to get started.");
+    await act(async () => rejectPublication(new ApiError(401, "Expired")));
+    expect(mockHandleError).not.toHaveBeenCalled();
   });
 
   it("loads exams, creates a new draft exam, and selects it", async () => {

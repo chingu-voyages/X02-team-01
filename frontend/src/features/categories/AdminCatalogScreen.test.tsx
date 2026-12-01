@@ -1,4 +1,4 @@
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -122,6 +122,30 @@ describe("AdminCatalogScreen", () => {
 
     expect(screen.getByRole("status").textContent).toBe("Checking session...");
     expect(mockedGetCertifications).not.toHaveBeenCalled();
+  });
+
+  it("isolates pending publication and catalog data across sessions", async () => {
+    const user = userEvent.setup();
+    let rejectPublication!: (error: Error) => void;
+    mockedSetCertPublication.mockReturnValueOnce(new Promise((_, reject) => {
+      rejectPublication = reject;
+    }));
+    const { rerender } = render(<AdminCatalogScreen />);
+    await screen.findByRole("heading", { name: sampleCertification.name });
+    await user.click(screen.getByRole("button", { name: "Publish Certification" }));
+    expect(screen.getByRole("button", { name: "Category" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Publish" })).toBeDisabled();
+    expect(mockedSetCertPublication).toHaveBeenCalledTimes(1);
+
+    mockedGetCertifications.mockResolvedValueOnce([]);
+    mockedGetCategories.mockResolvedValueOnce([]);
+    mockSession = { ...mockSession, token: "new-admin-token" };
+    rerender(<AdminCatalogScreen />);
+    expect(screen.queryByRole("heading", { name: sampleCertification.name })).toBeNull();
+    await screen.findByText("No certifications exist yet");
+    await act(async () => rejectPublication(new ApiError(401, "Expired")));
+    expect(mockHandleError).not.toHaveBeenCalled();
+    expect(screen.getByText("No certifications exist yet")).toBeTruthy();
   });
 
   it("renders empty state, disables header button while form is open, and clears errors on cancel", async () => {

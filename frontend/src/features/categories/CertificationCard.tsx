@@ -9,6 +9,7 @@ type CertificationCardProps = {
   certification: AdminCertification;
   categories: AdminCategory[];
   changingPublicationId: string | null;
+  disabled?: boolean;
   onToggleCertification: (certification: AdminCertification) => void;
   onToggleCategory: (category: AdminCategory) => void;
 };
@@ -17,6 +18,7 @@ export default function CertificationCard({
   certification,
   categories,
   changingPublicationId,
+  disabled = false,
   onToggleCertification,
   onToggleCategory,
 }: CertificationCardProps) {
@@ -56,7 +58,7 @@ export default function CertificationCard({
 
         <button
           type="button"
-          disabled={isUpdatingCertification}
+          disabled={disabled || isUpdatingCertification}
           onClick={() => onToggleCertification(certification)}
           className="inline-flex min-h-10 shrink-0 cursor-pointer items-center justify-center rounded-xl border border-brand-border bg-white px-4 py-2 text-xs font-semibold text-brand-text transition-colors hover:border-brand-primary/60 hover:bg-brand-surface hover:text-brand-primary disabled:cursor-not-allowed disabled:opacity-50 sm:text-sm"
         >
@@ -124,7 +126,7 @@ export default function CertificationCard({
 
                   <button
                     type="button"
-                    disabled={isUpdatingCategory}
+                    disabled={disabled || isUpdatingCategory}
                     onClick={() => onToggleCategory(category)}
                     className="inline-flex min-h-9 shrink-0 cursor-pointer items-center justify-center rounded-xl border border-brand-border bg-brand-surface/45 px-4 py-1.5 text-xs font-semibold text-brand-text transition-colors hover:border-brand-primary/60 hover:bg-brand-surface hover:text-brand-primary disabled:cursor-not-allowed disabled:opacity-50 sm:text-sm"
                   >
