@@ -1,24 +1,14 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
-import { useRouter } from "next/navigation";
+import { useMemo, useState } from "react";
 import { ArrowLeft, CircleAlert, Info, Loader2 } from "lucide-react";
 
 import PageHeader from "@/components/layouts/PageHeader";
 import AdminQuestionImageField from "@/features/admin/question-bank/AdminQuestionImageField";
-import {
-  removeManagedQuestionImage,
-  replaceManagedQuestionImage,
-  uploadManagedQuestionImage,
-} from "@/lib/admin-question-api";
-import { ApiError } from "@/lib/api-client";
 import type { PracticeCategory } from "@/types/category-api.types";
 import type {
   AdminDifficulty,
-  AdminQuestionDetail,
-  AdminQuestionDraftCreateRequest,
-  AdminQuestionDraftEditRequest,
   AdminQuestionType,
 } from "@/types/admin-question-api.types";
 import MultipleChoiceEditor from "@/features/admin/question-bank/MultipleChoiceEditor";
@@ -27,49 +17,17 @@ import WrittenRubricEditor from "@/features/admin/question-bank/WrittenRubricEdi
 import {
   allowedImageTypes,
   type CriterionState,
-  type FormErrors,
-  imageErrorMessage,
   initialOptions,
   initialRubric,
   maxImageBytes,
   optionId,
   type OptionState,
-  questionErrorMessage,
   shortQuestionId,
 } from "@/lib/question-form-utils";
-import {
-  buildQuestionDraftPayload,
-  validateQuestionDraft,
-} from "./questionDraft";
-
-type CommonProps = {
-  token: string;
-  categories: PracticeCategory[];
-  onUnauthorized: (error: ApiError) => void;
-};
-
-type CreateProps = CommonProps & {
-  mode: "create";
-  initialQuestion?: never;
-  onSubmit: (payload: AdminQuestionDraftCreateRequest) => Promise<string>;
-};
-
-type EditProps = CommonProps & {
-  mode: "edit";
-  initialQuestion: AdminQuestionDetail;
-  onSubmit: (payload: AdminQuestionDraftEditRequest) => Promise<string>;
-};
-
-type AdminQuestionFormProps = CreateProps | EditProps;
-
-type SubmissionState =
-  | { status: "idle" }
-  | { status: "media-retry"; questionId: string }
-  | { status: "complete" };
+import { useQuestionSubmission, type AdminQuestionFormProps } from "./useQuestionSubmission";
 
 export default function AdminQuestionForm(props: AdminQuestionFormProps) {
-  const router = useRouter();
-  const { mode, categories, onUnauthorized, token } = props;
+  const { mode, categories } = props;
 
   const initialQuestion = mode === "edit" ? props.initialQuestion : undefined;
   const existingImage = initialQuestion?.images?.[0];
@@ -111,29 +69,33 @@ export default function AdminQuestionForm(props: AdminQuestionFormProps) {
   );
   const [removeExistingImage, setRemoveExistingImage] = useState(false);
 
-  const [submission, setSubmission] = useState<SubmissionState>({
-    status: "idle",
+  const {
+    errors,
+    setErrors,
+    submitError,
+    saving,
+    mediaRetryQuestionId,
+    submissionComplete,
+    contentLocked,
+    submitLabel,
+    submit,
+  } = useQuestionSubmission(props, {
+    categoryId,
+    difficulty,
+    questionText,
+    questionType,
+    allowsMultipleAnswers,
+    explanation,
+    options,
+    expectedAnswer,
+    rubric,
+    criteriaMarkdown,
+  }, {
+    selectedImage,
+    existingImage,
+    removeExistingImage,
+    imageAltText,
   });
-  const submissionLock = useRef(false);
-  const mounted = useRef(true);
-
-  useEffect(() => {
-    mounted.current = true;
-    return () => {
-      mounted.current = false;
-    };
-  }, []);
-  const [errors, setErrors] = useState<FormErrors>({});
-  const [submitError, setSubmitError] = useState("");
-  const [saving, setSaving] = useState(false);
-  const mediaRetryQuestionId =
-    submission.status === "media-retry" ? submission.questionId : null;
-  const submissionComplete = submission.status === "complete";
-  const contentLocked = saving || submission.status !== "idle";
-
-  const selectedCategory = categories.find(
-    (category) => category.id === categoryId,
-  );
 
   const certifications = useMemo(() => {
     const grouped = new Map<
@@ -168,18 +130,6 @@ export default function AdminQuestionForm(props: AdminQuestionFormProps) {
       : publishedRevision
         ? `Draft revision (v${initialQuestion!.version_number + 1})`
         : "Draft";
-
-  const submitLabel = submissionComplete
-    ? "Saved"
-    : mediaRetryQuestionId
-      ? selectedImage
-        ? "Retry Image Upload"
-        : removeExistingImage
-          ? "Retry Image Removal"
-          : "Finish Saving"
-      : publishedRevision
-        ? "Save Draft Revision"
-        : "Save Draft";
 
   const cancelHref =
     mode === "edit"
@@ -284,120 +234,6 @@ export default function AdminQuestionForm(props: AdminQuestionFormProps) {
     setRemoveExistingImage(false);
   }
 
-  async function saveMedia(questionId: string) {
-    if (removeExistingImage && existingImage) {
-      await removeManagedQuestionImage(token, questionId, existingImage.id);
-      return;
-    }
-
-    if (!selectedImage) return;
-
-    if (existingImage) {
-      await replaceManagedQuestionImage(
-        token,
-        questionId,
-        existingImage.id,
-        selectedImage,
-        imageAltText.trim(),
-      );
-      return;
-    }
-
-    await uploadManagedQuestionImage(
-      token,
-      questionId,
-      selectedImage,
-      imageAltText.trim(),
-    );
-  }
-
-  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (submissionLock.current || submissionComplete) return;
-    setSubmitError("");
-
-    const draft = {
-      categoryId,
-      difficulty,
-      questionText,
-      questionType,
-      allowsMultipleAnswers,
-      explanation,
-      options,
-      expectedAnswer,
-      rubric,
-      criteriaMarkdown,
-    };
-    const validationErrors = validateQuestionDraft(draft, {
-      selectedImage,
-      existingImage,
-      removeExistingImage,
-      imageAltText,
-    });
-    setErrors(validationErrors);
-    if (Object.keys(validationErrors).length > 0) return;
-
-    if (!selectedCategory && mode === "create") {
-      setErrors((current) => ({
-        ...current,
-        category: "Select a valid certification and category.",
-      }));
-      return;
-    }
-
-    const common = buildQuestionDraftPayload(draft);
-
-    submissionLock.current = true;
-    setSaving(true);
-    let questionId: string | null = mediaRetryQuestionId;
-    let completed = false;
-
-    try {
-      if (!questionId) {
-        if (mode === "create") {
-          questionId = await props.onSubmit({
-            ...common,
-            certification_id: selectedCategory!.certification_id,
-          });
-        } else {
-          questionId = await props.onSubmit(common);
-        }
-      }
-
-      if (!mounted.current) return;
-
-      try {
-        await saveMedia(questionId);
-      } catch (mediaError: unknown) {
-        if (!mounted.current) return;
-        // The draft is already persisted. Retry only its media operation.
-        setSubmission({ status: "media-retry", questionId });
-        if (mediaError instanceof ApiError && mediaError.status === 401) {
-          onUnauthorized(mediaError);
-          return;
-        }
-        setSubmitError(imageErrorMessage(mediaError));
-        return;
-      }
-
-      if (!mounted.current) return;
-      completed = true;
-      setSubmission({ status: "complete" });
-      router.push(`/admin/questions/${encodeURIComponent(questionId)}`);
-    } catch (error: unknown) {
-      if (!mounted.current) return;
-      if (error instanceof ApiError && error.status === 401) {
-        onUnauthorized(error);
-        return;
-      }
-      setSubmitError(questionErrorMessage(error));
-    } finally {
-      // Keep the form locked after success until navigation unmounts it.
-      if (!completed) submissionLock.current = false;
-      if (mounted.current) setSaving(false);
-    }
-  }
-
   const backAction = (
     <Link
       href={cancelHref}
@@ -469,7 +305,10 @@ export default function AdminQuestionForm(props: AdminQuestionFormProps) {
       )}
 
       <form
-        onSubmit={(event) => void handleSubmit(event)}
+        onSubmit={(event) => {
+          event.preventDefault();
+          void submit();
+        }}
         className="space-y-5"
       >
         <div className="grid gap-5 lg:grid-cols-[minmax(0,1.8fr)_minmax(280px,0.85fr)]">
