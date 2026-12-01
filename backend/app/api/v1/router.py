@@ -4,6 +4,7 @@ from app.api.v1.endpoints import (
     admin,
     admin_practice_exams,
     admin_promotion,
+    audit_log,
     auth,
     categories,
     dashboard,
@@ -60,6 +61,12 @@ api_router.include_router(
     admin.router,
     prefix="/admin",
     tags=["admin"],
+)
+
+api_router.include_router(
+    audit_log.router,
+    prefix="/admin/audit-logs",
+    tags=["admin", "audit"],
 )
 
 api_router.include_router(
