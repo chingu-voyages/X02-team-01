@@ -17,6 +17,7 @@ from app.schemas.audit_log import (
 )
 from app.services.audit_identity_service import resolve_account_names
 from app.services.audit_log_service import list_audit_events
+from app.services.audit_question_context import resolve_question_context
 
 router = APIRouter(dependencies=[Depends(require_administrator)])
 
@@ -31,6 +32,9 @@ def get_audit_log(
     date_to: Annotated[date | None, Query(description="Inclusive UTC end date")] = None,
     action: AuditAction | None = None,
     actor_id: UUID | None = None,
+    actor_search: Annotated[
+        str | None, Query(max_length=255, description="Current actor name or email")
+    ] = None,
     outcome: AuditOutcome | None = None,
     limit: Annotated[int, Query(ge=1, le=100)] = 25,
     offset: Annotated[int, Query(ge=0)] = 0,
@@ -45,9 +49,10 @@ def get_audit_log(
             date_to=date_to,
             action=action,
             actor_id=actor_id,
+            actor_search=actor_search,
             outcome=outcome,
             limit=limit,
             offset=offset,
         ),
     )
-    return resolve_account_names(session, page)
+    return resolve_question_context(session, resolve_account_names(session, page))

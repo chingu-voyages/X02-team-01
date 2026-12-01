@@ -37,11 +37,13 @@ test.describe("JHEP-111 administrator audit viewer (synthetic read API)", () => 
     }
 
     await noHorizontalOverflow(page);
-    const reveal = page.getByRole("button", { name: "Show actor ID" }).first();
+    await expect(page.getByText("Computer Science · Networking", { exact: true }).filter({ visible: true }).first()).toBeVisible();
+    await expect(page.getByText(actorA, { exact: true })).toHaveCount(0);
+    const reveal = page.getByRole("button", { name: "View details", exact: true }).first();
     await touchTarget(reveal);
     await reveal.focus();
     await reveal.press("Enter");
-    await expect(page.getByRole("button", { name: "Hide actor ID" }).first())
+    await expect(page.getByRole("button", { name: "Hide details", exact: true }).first())
       .toHaveAttribute("aria-expanded", "true");
     await expect(page.getByText(actorA, { exact: true }).first()).toBeVisible();
     await noHorizontalOverflow(page);
@@ -55,12 +57,14 @@ test.describe("JHEP-111 administrator audit viewer (synthetic read API)", () => 
     const { requests } = await interceptAudit(page);
     await openAudit(page);
     await expect(page.getByText("27 events found")).toBeVisible();
+    await page.getByRole("button", { name: "View details", exact: true }).first().click();
     const filterActor = page.getByRole("button", { name: "Filter by this actor" }).first();
     await touchTarget(filterActor);
     await filterActor.click();
-    await expect(page.getByLabel("Actor ID")).toHaveValue(actorA);
-    await expect(page.getByLabel("Actor ID")).toBeFocused();
+    await expect(page.getByLabel("Actor", { exact: true })).toHaveValue(actorA);
+    await expect(page.getByLabel("Actor", { exact: true })).toBeFocused();
     await expect(page.getByText("14 events found")).toBeVisible();
+    await expect(page.getByRole("button", { name: "Hide details", exact: true })).toHaveCount(0);
     expect(requests.at(-1)?.searchParams.get("actor_id")).toBe(actorA);
 
     await page.getByLabel("Outcome").selectOption("failure");
@@ -69,7 +73,28 @@ test.describe("JHEP-111 administrator audit viewer (synthetic read API)", () => 
     expect(requests.at(-1)?.searchParams.get("outcome")).toBe("failure");
     await page.getByRole("button", { name: "Clear filters" }).click();
     await expect(page.getByText("27 events found")).toBeVisible();
-    await expect(page.getByLabel("Actor ID")).toHaveValue("");
+    await expect(page.getByLabel("Actor", { exact: true })).toHaveValue("");
+  });
+
+  test("searches activity by name or email without exposing email in rows", async ({ page }) => {
+    await startSession(page, "administrator");
+    const { requests } = await interceptAudit(page);
+    await openAudit(page);
+    await expect(page.getByText("27 events found")).toBeVisible();
+    const actor = page.getByLabel("Actor", { exact: true });
+    await actor.fill("Test Contributor");
+    await page.getByRole("button", { name: "Apply filters", exact: true }).click();
+    await expect(page.getByText("13 events found")).toBeVisible();
+    expect(requests.at(-1)?.searchParams.get("actor_search")).toBe("Test Contributor");
+    await actor.fill("administrator@example.test");
+    await page.getByRole("button", { name: "Apply filters", exact: true }).click();
+    await expect(page.getByText("14 events found")).toBeVisible();
+    expect(requests.at(-1)?.searchParams.get("actor_search")).toBe("administrator@example.test");
+    await expect(page.getByText("administrator@example.test", { exact: true })).toHaveCount(0);
+    await page.getByRole("button", { name: "Clear filters", exact: true }).click();
+    await expect(page.getByText("27 events found")).toBeVisible();
+    await expect(actor).toHaveValue("");
+    await noHorizontalOverflow(page);
   });
 
   test("paging does not load more than the server's 25-row page", async ({ page }) => {

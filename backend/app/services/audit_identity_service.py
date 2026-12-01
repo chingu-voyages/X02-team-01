@@ -23,13 +23,17 @@ def resolve_account_names(session: Session, page: AuditLogPage) -> AuditLogPage:
         return page
 
     rows = session.exec(
-        select(User.id, User.full_name).where(col(User.id).in_(account_ids))
+        select(User.id, User.full_name, User.role).where(col(User.id).in_(account_ids))
     ).all()
-    names = {account_id: name.strip() or None for account_id, name in rows}
+    names = {account_id: name.strip() or None for account_id, name, _ in rows}
+    roles = {account_id: role for account_id, _, role in rows}
     items = [
         item.model_copy(
             update={
                 "actor_name": names.get(item.actor_id) if item.actor_id else None,
+                "actor_current_role": roles.get(item.actor_id)
+                if item.actor_id
+                else None,
                 "target_account_name": (
                     names.get(item.target_id)
                     if item.target_type == AuditTargetType.ACCOUNT and item.target_id

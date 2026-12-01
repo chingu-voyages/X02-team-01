@@ -2,10 +2,12 @@
 
 from datetime import UTC, datetime, time
 
+from sqlalchemy import or_
 from sqlalchemy.exc import SQLAlchemyError
-from sqlmodel import Session, func, select
+from sqlmodel import Session, col, func, select
 
 from app.models.audit_log import AuditLogEvent
+from app.models.user import User
 from app.schemas.audit_log import (
     AuditEventInput,
     AuditLogItem,
@@ -61,6 +63,17 @@ def list_audit_events(session: Session, query: AuditLogQuery) -> AuditLogPage:
         filters.append(AuditLogEvent.action == query.action.value)
     if query.actor_id is not None:
         filters.append(AuditLogEvent.actor_id == query.actor_id)
+    # Match the actual actor, not the affected account. Apply this predicate
+    # before both the count and page query; no per-row lookup or client filtering.
+    search = (query.actor_search or "").strip().lower()
+    if search:
+        matching_actors = select(User.id).where(
+            or_(
+                func.lower(User.full_name).contains(search, autoescape=True),
+                func.lower(User.email).contains(search, autoescape=True),
+            )
+        )
+        filters.append(col(AuditLogEvent.actor_id).in_(matching_actors))
     if query.outcome is not None:
         filters.append(AuditLogEvent.outcome == query.outcome.value)
 

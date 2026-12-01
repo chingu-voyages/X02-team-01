@@ -8,6 +8,13 @@ describe("audit filters", () => {
     const filters = normalizeAuditFilters({ ...emptyAuditFilters, actor_id: "  abc  " });
     expect(filters.actor_id).toBe("abc");
   });
+  it("normalizes names, email addresses and pasted exact UUIDs", () => {
+    expect(normalizeAuditFilters({ ...emptyAuditFilters, actor_search: "  Name  " }).actor_search).toBe("Name");
+    expect(validateAuditFilters({ ...emptyAuditFilters, actor_search: "person@example.test" })).toBeNull();
+    expect(validateAuditFilters({ ...emptyAuditFilters, actor_search: "x".repeat(256) })).toMatch(/255/);
+    const id = "00000000-0000-4000-8000-000000000000";
+    expect(normalizeAuditFilters({ ...emptyAuditFilters, actor_search: id })).toMatchObject({ actor_id: id, actor_search: "" });
+  });
   it("rejects backwards and invalid UTC date ranges", () => {
     expect(validateAuditFilters({ ...emptyAuditFilters, date_from: "2026-12-01", date_to: "2026-11-30" }))
       .toMatch(/Start date/);

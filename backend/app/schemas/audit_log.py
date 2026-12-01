@@ -107,6 +107,7 @@ class AuditLogQuery(BaseModel):
     date_to: date | None = None
     action: AuditAction | None = None
     actor_id: UUID | None = None
+    actor_search: str | None = Field(default=None, max_length=255)
     outcome: AuditOutcome | None = None
     limit: int = Field(default=25, ge=1, le=100)
     offset: int = Field(default=0, ge=0)
@@ -134,6 +135,11 @@ class AuditLogItem(BaseModel):
     # Neither field is part of the persisted event or write contract.
     actor_name: str | None = None
     target_account_name: str | None = None
+    # Current read-side context only; never historical role/status snapshots.
+    actor_current_role: str | None = None
+    question_certification_name: str | None = None
+    question_category_name: str | None = None
+    question_current_type: str | None = None
 
     @field_validator("occurred_at")
     @classmethod

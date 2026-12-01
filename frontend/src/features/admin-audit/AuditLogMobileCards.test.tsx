@@ -21,8 +21,9 @@ describe("AuditLogMobileCards", () => {
   it("has semantic actor/item labels and an explicit failure outcome", () => {
     render(<AuditLogMobileCards events={[event]} onFilterActor={vi.fn()} />);
     const list = screen.getByRole("list", { name: /Account and question activity/ });
-    expect(within(list).getByText("Actor", { selector: "dt" })).toBeTruthy();
-    expect(within(list).getByText("Item", { selector: "dt" })).toBeTruthy();
+    expect(within(list).getByText("Account unavailable")).toBeTruthy();
+    expect(within(list).getByText("Question import batch")).toBeTruthy();
+    expect(within(list).queryByText(event.actor_id!)).toBeNull();
     expect(within(list).getByText("Question import committed")).toBeTruthy();
     expect(within(list).getByText("Failed · Action unavailable")).toBeTruthy();
     expect(list.className).toContain("xl:hidden");
@@ -32,6 +33,7 @@ describe("AuditLogMobileCards", () => {
     const user = userEvent.setup();
     const filter = vi.fn();
     render(<AuditLogMobileCards events={[event]} onFilterActor={filter} />);
+    await user.click(screen.getByRole("button", { name: "View details" }));
     await user.click(screen.getByRole("button", { name: "Filter by this actor" }));
     expect(filter).toHaveBeenCalledWith(event.actor_id);
   });

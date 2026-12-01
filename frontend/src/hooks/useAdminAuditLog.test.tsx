@@ -1,6 +1,7 @@
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { getAdminAuditLog } from "@/lib/admin-audit-log-api";
+import { ApiError } from "@/lib/api-client";
 import type { AuditLogEvent, AuditLogPage } from "@/types/admin-audit-log.types";
 import { useAdminAuditLog } from "./useAdminAuditLog";
 
@@ -66,6 +67,54 @@ describe("audit log data hook", () => {
     await act(async () => resolveFirst({ ...emptyPage, total: 99 }));
     expect(result.current.page?.total).toBe(1);
     expect(getAdminAuditLog).toHaveBeenCalledTimes(2);
+  });
+
+  it("aborts replaced requests and ignores late unauthorized errors", async () => {
+    let rejectFirst: (error: unknown) => void = () => {};
+    vi.mocked(getAdminAuditLog)
+      .mockImplementationOnce(() => new Promise<AuditLogPage>((_, reject) => { rejectFirst = reject; }))
+      .mockResolvedValueOnce({ ...emptyPage, total: 3 });
+    const handler = vi.fn();
+    const { result } = renderHook(() => useAdminAuditLog("token", handler));
+    const firstSignal = vi.mocked(getAdminAuditLog).mock.calls[0][3];
+    act(() => result.current.updateDraft("actor_search", "Administrator"));
+    act(() => result.current.applyFilters());
+    await waitFor(() => expect(result.current.page?.total).toBe(3));
+    expect(firstSignal?.aborted).toBe(true);
+    await act(async () => rejectFirst(new ApiError(401, "Expired")));
+    expect(handler).not.toHaveBeenCalled();
+    expect(result.current.page?.total).toBe(3);
+  });
+
+  it("hides the previous session's results and aborts its request", async () => {
+    let resolveNext: (page: AuditLogPage) => void = () => {};
+    vi.mocked(getAdminAuditLog)
+      .mockResolvedValueOnce({ ...emptyPage, total: 7 })
+      .mockImplementationOnce(() => new Promise<AuditLogPage>((resolve) => { resolveNext = resolve; }));
+    const handler = vi.fn();
+    const { result, rerender, unmount } = renderHook(
+      ({ token }) => useAdminAuditLog(token, handler), { initialProps: { token: "first" } },
+    );
+    await waitFor(() => expect(result.current.page?.total).toBe(7));
+    rerender({ token: "second" });
+    expect(result.current.page).toBeNull();
+    expect(vi.mocked(getAdminAuditLog).mock.calls[0][3]?.aborted).toBe(true);
+    await act(async () => resolveNext({ ...emptyPage, total: 2 }));
+    expect(result.current.page?.total).toBe(2);
+    const secondSignal = vi.mocked(getAdminAuditLog).mock.calls[1][3];
+    unmount();
+    expect(secondSignal?.aborted).toBe(true);
+  });
+
+  it("clears an exact actor selection when a new name or email is typed", async () => {
+    const handler = vi.fn();
+    const { result } = renderHook(() => useAdminAuditLog("token", handler));
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    act(() => result.current.filterByActor("bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"));
+    act(() => result.current.updateDraft("actor_search", "  new@example.test  "));
+    act(() => result.current.applyFilters());
+    await waitFor(() => expect(result.current.applied).toMatchObject({ actor_id: "", actor_search: "new@example.test" }));
+    expect(result.current.offset).toBe(0);
   });
 
   it("filters directly by actor while preserving applied filters, not unsaved edits", async () => {

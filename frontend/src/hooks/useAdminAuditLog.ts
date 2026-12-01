@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { ApiError } from "@/lib/api-client";
 import { auditPageSize, getAdminAuditLog } from "@/lib/admin-audit-log-api";
@@ -15,6 +15,7 @@ import {
 type AuditRequest = { filters: AppliedAuditFilters; offset: number };
 type LoadState = {
   request: AuditRequest;
+  token: string;
   page: AuditLogPage | null;
   error: string | null;
   forbidden: boolean;
@@ -31,40 +32,57 @@ export function useAdminAuditLog(
     filters: { ...emptyAuditFilters }, offset: 0,
   });
   const [loaded, setLoaded] = useState<LoadState | null>(null);
+  const requestRef = useRef(request);
+
+  function beginRequest(next: AuditRequest): void {
+    requestRef.current = next;
+    setRequest(next);
+  }
 
   useEffect(() => {
     let cancelled = false;
-    getAdminAuditLog(token, request.filters, request.offset)
+    const controller = new AbortController();
+    const isCurrent = () => !cancelled && requestRef.current === request;
+    getAdminAuditLog(token, request.filters, request.offset, controller.signal)
       .then((page) => {
-        if (cancelled) return;
+        if (!isCurrent()) return;
         // Data may have been removed since the last page was fetched.
         // Fetch the last existing page instead of stranding users on an empty one.
         // Recover only if the requested offset is now outside the result set.
         // An empty page that is still in range must not trigger a fetch loop.
         if (request.offset > 0 && page.items.length === 0 && page.total > 0 && page.total <= request.offset) {
           const lastOffset = Math.floor((page.total - 1) / auditPageSize) * auditPageSize;
-          setRequest((previous) => ({ ...previous, offset: lastOffset }));
+          const next = { ...request, offset: lastOffset };
+          requestRef.current = next;
+          setRequest(next);
           return;
         }
-        setLoaded({ request, page, error: null, forbidden: false });
+        setLoaded({ request, token, page, error: null, forbidden: false });
       })
       .catch((error: unknown) => {
-        if (cancelled) return;
+        if (!isCurrent()) return;
         if (error instanceof ApiError && error.status === 401) onUnauthorized(error);
         setLoaded({
-          request, page: null,
+          request, token, page: null,
           forbidden: error instanceof ApiError && error.status === 403,
           error: error instanceof Error ? error.message : "Unable to load audit events.",
         });
       });
-    return () => { cancelled = true; };
+    return () => {
+      cancelled = true;
+      controller.abort();
+    };
   }, [request, token, onUnauthorized]);
 
-  const current = loaded?.request === request ? loaded : null;
+  const current = loaded?.request === request && loaded.token === token ? loaded : null;
   const page = current?.page ?? null;
 
   function updateDraft<K extends keyof AuditLogFiltersValue>(key: K, value: AuditLogFiltersValue[K]) {
-    setDraft((previous) => ({ ...previous, [key]: value }));
+    setDraft((previous) => ({
+      ...previous,
+      ...(key === "actor_search" ? { actor_id: "" } : {}),
+      [key]: value,
+    }));
     setValidationError(null);
   }
 
@@ -75,30 +93,32 @@ export function useAdminAuditLog(
       return;
     }
     setValidationError(null);
-    setRequest({ filters: normalizeAuditFilters(draft), offset: 0 });
+    const filters = normalizeAuditFilters(draft);
+    setDraft(filters);
+    beginRequest({ filters, offset: 0 });
   }
 
   function clearFilters(): void {
     setDraft({ ...emptyAuditFilters });
     setValidationError(null);
-    setRequest({ filters: { ...emptyAuditFilters }, offset: 0 });
+    beginRequest({ filters: { ...emptyAuditFilters }, offset: 0 });
   }
 
   /** Use the last applied filters, not unsaved draft edits, when selecting an actor. */
   function filterByActor(actorId: string): void {
-    const filters = { ...request.filters, actor_id: actorId };
+    const filters = { ...requestRef.current.filters, actor_id: actorId, actor_search: "" };
     setDraft(filters);
     setValidationError(null);
-    setRequest({ filters, offset: 0 });
+    beginRequest({ filters, offset: 0 });
   }
 
   function setPageOffset(offset: number): void {
-    if (offset < 0 || offset === request.offset) return;
-    setRequest((previous) => ({ ...previous, offset }));
+    if (offset < 0 || offset === requestRef.current.offset) return;
+    beginRequest({ ...requestRef.current, offset });
   }
 
   function refresh(): void {
-    setRequest((previous) => ({ ...previous }));
+    beginRequest({ ...requestRef.current });
   }
 
   return {

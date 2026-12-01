@@ -8,6 +8,7 @@ import AuditLogMobileCards from "./AuditLogMobileCards";
 import AuditLogPagination from "./AuditLogPagination";
 import AuditLogStates from "./AuditLogStates";
 import AuditLogTable from "./AuditLogTable";
+import { auditSecondary } from "./audit-log-ui";
 
 export default function AuditLogScreen() {
   const { token, role, ready, handleError } = useDemoSession();
@@ -40,14 +41,14 @@ function AuditLogWorkspace({ token, onUnauthorized }: {
   }
 
   return (
-    <section className="mx-auto w-full min-w-0 max-w-6xl space-y-5 text-brand-text sm:space-y-6">
+    <section className="mx-auto w-full min-w-0 max-w-7xl space-y-5 text-brand-text sm:space-y-6">
       <PageHeader
         stepLabel="Admin Console · Reporting"
         title="Audit Log"
         subtitle="Review access changes and question publishing decisions, including failed attempts."
         note="Records are read-only and displayed newest first. All dates use UTC."
         action={<button type="button" disabled={loading} onClick={refresh}
-          className="min-h-11 w-full rounded-xl border border-brand-border bg-white px-5 py-2 text-sm font-semibold text-brand-primary shadow-2xs hover:bg-brand-surface disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-primary md:w-auto">
+          className={auditSecondary}>
           Refresh activity
         </button>}
       />
@@ -71,7 +72,7 @@ function AuditLogWorkspace({ token, onUnauthorized }: {
         )}
       </div>
       <p className="text-xs leading-relaxed text-brand-text/65">
-        Actors may be administrators or authorized contributors. Names reflect current account details; unavailable names fall back to stable references. Select “Show ID” for investigation. Question text, answers, and private notes are never shown.
+        Account names, roles and catalog details reflect current information, not historical snapshots. Use View details for stable references and actor filtering. Question text, answers and private notes are never shown.
       </p>
     </section>
   );

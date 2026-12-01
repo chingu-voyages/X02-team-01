@@ -14,6 +14,9 @@ export function validateAuditFilters(value: AuditLogFiltersValue): string | null
   if (value.date_from && value.date_to && value.date_from > value.date_to) {
     return "Start date must be on or before end date.";
   }
+  if (value.actor_search.trim().length > 255) {
+    return "Actor search must be 255 characters or fewer.";
+  }
   if (value.actor_id.trim() && !uuid.test(value.actor_id.trim())) {
     return "Enter the administrator's full ID (UUID).";
   }
@@ -21,5 +24,8 @@ export function validateAuditFilters(value: AuditLogFiltersValue): string | null
 }
 
 export function normalizeAuditFilters(value: AuditLogFiltersValue): AuditLogFiltersValue {
-  return { ...value, actor_id: value.actor_id.trim() };
+  const search = value.actor_search.trim();
+  // A pasted full UUID remains an exact, stable reference search.
+  if (uuid.test(search)) return { ...value, actor_id: search, actor_search: "" };
+  return { ...value, actor_id: value.actor_id.trim(), actor_search: search };
 }

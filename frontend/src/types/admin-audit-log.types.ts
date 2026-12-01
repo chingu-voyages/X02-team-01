@@ -34,6 +34,11 @@ export interface AuditLogEvent {
   /** Current account labels; absent on older API deployments. */
   actor_name?: string | null;
   target_account_name?: string | null;
+  // Read-side context is current, not a historical snapshot.
+  actor_current_role?: string | null;
+  question_certification_name?: string | null;
+  question_category_name?: string | null;
+  question_current_type?: string | null;
   target_type: AuditTargetType;
   target_id: string | null;
   outcome: AuditOutcome;
@@ -53,6 +58,7 @@ export interface AuditLogFiltersValue {
   date_to: string;
   action: AuditAction | "";
   actor_id: string;
+  actor_search: string;
   outcome: AuditOutcome | "";
 }
 
@@ -63,5 +69,6 @@ export const emptyAuditFilters: AuditLogFiltersValue = {
   date_to: "",
   action: "",
   actor_id: "",
+  actor_search: "",
   outcome: "",
 };

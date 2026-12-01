@@ -64,36 +64,54 @@ describe("administrator audit page", () => {
     await user.selectOptions(within(form).getByLabelText("Outcome"), "failure");
     await user.click(within(form).getByRole("button", { name: "Apply filters" }));
     await waitFor(() => expect(getAdminAuditLog).toHaveBeenLastCalledWith(
-      "admin-token", expect.objectContaining({ outcome: "failure" }), 0,
+      "admin-token", expect.objectContaining({ outcome: "failure" }), 0, expect.any(AbortSignal),
     ));
     await user.click(within(form).getByRole("button", { name: "Clear filters" }));
     await waitFor(() => expect(getAdminAuditLog).toHaveBeenLastCalledWith(
-      "admin-token", expect.objectContaining({ outcome: "" }), 0,
+      "admin-token", expect.objectContaining({ outcome: "" }), 0, expect.any(AbortSignal),
     ));
   });
 
-  it("blocks an invalid actor ID without making another request", async () => {
+  it("searches by name or email only when the form is submitted", async () => {
     const user = userEvent.setup();
     render(<AuditLogScreen />);
     await screen.findByRole("table");
     const form = screen.getByRole("form", { name: "Audit log filters" });
-    await user.type(within(form).getByLabelText("Actor ID"), "not-a-uuid");
-    await user.click(within(form).getByRole("button", { name: "Apply filters" }));
-    expect(screen.getByRole("alert")).toHaveTextContent(/full ID/);
+    await user.type(within(form).getByLabelText("Actor", { exact: true }), "person@example.test");
     expect(getAdminAuditLog).toHaveBeenCalledTimes(1);
+    await user.click(within(form).getByRole("button", { name: "Apply filters" }));
+    await waitFor(() => expect(getAdminAuditLog).toHaveBeenLastCalledWith(
+      "admin-token", expect.objectContaining({ actor_search: "person@example.test", actor_id: "" }),
+      0, expect.any(AbortSignal),
+    ));
   });
 
   it("filters by a selected actor and focuses the actor field", async () => {
     const user = userEvent.setup();
     render(<AuditLogScreen />);
     const table = await screen.findByRole("table");
+    await user.click(within(table).getByRole("button", { name: "View details" }));
     await user.click(within(table).getByRole("button", { name: "Filter by this actor" }));
     await waitFor(() => expect(getAdminAuditLog).toHaveBeenLastCalledWith(
-      "admin-token", expect.objectContaining({ actor_id: event.actor_id }), 0,
+      "admin-token", expect.objectContaining({ actor_id: event.actor_id, actor_search: "" }), 0, expect.any(AbortSignal),
     ));
-    const field = screen.getByLabelText("Actor ID");
+    const field = screen.getByLabelText("Actor", { exact: true });
     expect(field).toHaveValue(event.actor_id);
     expect(document.activeElement).toBe(field);
+  });
+
+  it("closes event details on refresh and does not display the old row", async () => {
+    const user = userEvent.setup();
+    render(<AuditLogScreen />);
+    const table = await screen.findByRole("table");
+    await user.click(within(table).getByRole("button", { name: "View details" }));
+    expect(within(table).getByText(event.actor_id!)).toBeTruthy();
+    vi.mocked(getAdminAuditLog).mockResolvedValue({ ...page, items: [{ ...event, actor_id: "new-actor", actor_name: "New actor" }] });
+    await user.click(screen.getByRole("button", { name: "Refresh activity" }));
+    const refreshed = await screen.findByRole("table");
+    expect(within(refreshed).getByText("New actor")).toBeTruthy();
+    expect(within(refreshed).queryByText(event.actor_id!)).toBeNull();
+    expect(within(refreshed).getByRole("button", { name: "View details" })).toHaveAttribute("aria-expanded", "false");
   });
 
   it("provides a clear empty state for filters", async () => {

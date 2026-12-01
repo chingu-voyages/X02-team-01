@@ -1,49 +1,24 @@
-"use client";
+import { actorInitials, currentRoleLabel } from "./audit-activity-context";
 
-import { useState } from "react";
-import { shortAuditId } from "./audit-log-format";
-
-type Props = {
+interface Props {
   id: string | null;
-  label: string;
   displayName?: string | null;
-  onFilterActor?: (id: string) => void;
-};
+  currentRole?: string | null;
+}
 
-/** Prefer readable current account names; retain the stable ID for investigations. */
-export default function AuditLogIdentity({ id, label, displayName, onFilterActor }: Props) {
-  const [expanded, setExpanded] = useState(false);
-  if (!id) return <span className="text-brand-text/65">{label} · Unknown</span>;
-
+/** Presentation only. Stable identifiers live in the event details. */
+export default function AuditLogIdentity({ id, displayName, currentRole }: Props) {
+  const name = id ? displayName?.trim() : null;
+  const role = id ? currentRoleLabel(currentRole) : null;
   return (
-    <span className="flex min-w-0 flex-col items-start gap-1.5">
-      <span className="max-w-full break-words">
-        {displayName ? <span className="font-semibold">{displayName}</span> : `${label} · ${shortAuditId(id)}`}
+    <div className="flex min-w-0 items-start gap-2.5">
+      <span aria-hidden="true" className="flex size-9 shrink-0 items-center justify-center rounded-full bg-brand-secondary text-xs font-bold text-brand-primary-dark">
+        {actorInitials(name)}
       </span>
-      <span className="flex max-w-full flex-wrap gap-2">
-        <button
-          type="button"
-          aria-expanded={expanded}
-          onClick={() => setExpanded((previous) => !previous)}
-          className="inline-flex min-h-11 items-center rounded-lg px-2.5 text-xs font-semibold text-brand-primary underline-offset-2 hover:bg-brand-surface hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-primary"
-        >
-          {expanded ? `Hide ${label.toLowerCase()} ID` : `Show ${label.toLowerCase()} ID`}
-        </button>
-        {onFilterActor && (
-          <button
-            type="button"
-            onClick={() => onFilterActor(id)}
-            className="inline-flex min-h-11 items-center rounded-lg border border-brand-border px-2.5 text-xs font-semibold text-brand-primary hover:bg-brand-surface focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-primary"
-          >
-            Filter by this actor
-          </button>
-        )}
-      </span>
-      {expanded && (
-        <code className="max-w-full select-all break-all rounded-lg bg-brand-surface px-2 py-1.5 text-xs font-normal text-brand-text">
-          {id}
-        </code>
-      )}
-    </span>
+      <div className="min-w-0 space-y-0.5 wrap-anywhere">
+        <p className="font-semibold text-brand-text">{name || (id ? "Account unavailable" : "Unknown actor")}</p>
+        {role && <p className="text-xs text-brand-text/70">Current role: {role}</p>}
+      </div>
+    </div>
   );
 }

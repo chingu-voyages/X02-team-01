@@ -7,6 +7,17 @@ vi.mock("@/lib/api-client", () => ({ apiRequest: vi.fn() }));
 afterEach(() => vi.resetAllMocks());
 
 describe("administrator audit API", () => {
+  it("encodes actor search literally and forwards the abort signal", async () => {
+    const controller = new AbortController();
+    await getAdminAuditLog("admin-token", {
+      ...emptyAuditFilters, actor_search: "Name + tag@example.test",
+    }, 0, controller.signal);
+    const [url, , init] = vi.mocked(apiRequest).mock.calls[0];
+    const params = new URL(url, "http://localhost").searchParams;
+    expect(params.get("actor_search")).toBe("Name + tag@example.test");
+    expect(params.has("actor_id")).toBe(false);
+    expect(init?.signal).toBe(controller.signal);
+  });
   it("sends exact server filter names through the shared authenticated client", async () => {
     vi.mocked(apiRequest).mockResolvedValueOnce({ items: [], total: 0, limit: 25, offset: 0, has_more: false });
     await getAdminAuditLog("admin-token", {

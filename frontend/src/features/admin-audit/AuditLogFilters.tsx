@@ -2,6 +2,7 @@
 
 import type { FormEvent } from "react";
 import { actionLabels } from "./audit-log-format";
+import { auditPrimary, auditSecondary } from "./audit-log-ui";
 import { auditActions, type AuditLogFiltersValue } from "@/types/admin-audit-log.types";
 
 type Props = {
@@ -61,23 +62,25 @@ export default function AuditLogFilters({ draft, error, onChange, onApply, onCle
         </label>
         <div className="min-w-0 sm:col-span-2">
           <label htmlFor="audit-actor-id" className="mb-1.5 block text-sm font-semibold text-brand-text">
-            Actor ID
+            Actor
           </label>
-          <input id="audit-actor-id" className={fieldClass} type="text" spellCheck={false} autoComplete="off"
-            placeholder="Full actor UUID" aria-describedby="audit-actor-hint"
-            value={draft.actor_id} onChange={(event) => onChange("actor_id", event.target.value)} />
+          <input id="audit-actor-id" className={fieldClass} type="search" spellCheck={false} autoComplete="off" maxLength={255}
+            placeholder="Search by name or email" aria-describedby="audit-actor-hint"
+            value={draft.actor_id || draft.actor_search} onChange={(event) => onChange("actor_search", event.target.value)} />
           <p id="audit-actor-hint" className="mt-1.5 text-xs text-brand-text/70">
-            Optional. Select “Filter by this actor” on a record, or enter the full ID of an administrator or contributor.
+            {draft.actor_id
+              ? "Exact actor selected. Edit this field to search for another person."
+              : "Search by name or email, or paste a full actor ID. You can also select an actor from the activity history."}
           </p>
         </div>
       </div>
 
       {error && <p role="alert" className="text-sm font-medium text-red-700">{error}</p>}
-      <div className="flex flex-wrap gap-2">
-        <button type="submit" className="min-h-11 rounded-xl bg-brand-primary px-5 py-2 text-sm font-semibold text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-primary hover:bg-brand-primary-dark">
+      <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap">
+        <button type="submit" className={auditPrimary}>
           Apply filters
         </button>
-        <button type="button" onClick={onClear} className="min-h-11 rounded-xl border border-brand-border bg-white px-5 py-2 text-sm font-semibold text-brand-primary hover:bg-brand-surface focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-primary">
+        <button type="button" onClick={onClear} className={auditSecondary}>
           Clear filters
         </button>
       </div>
