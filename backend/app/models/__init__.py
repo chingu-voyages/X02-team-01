@@ -1,3 +1,4 @@
+from .ai_dispatch import ShortAnswerAiDispatch as ShortAnswerAiDispatch
 from .ai_evaluation import ShortAnswerAiEvaluation as ShortAnswerAiEvaluation
 from .answer_option import AnswerOption as AnswerOption
 from .audit_log import AuditLogEvent as AuditLogEvent
