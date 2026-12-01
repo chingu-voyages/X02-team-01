@@ -10,7 +10,7 @@ import {
   startCategoryExam,
 } from "./category-api";
 
-import type { PracticeCategory } from "@/types/category-api.types";
+import type { PracticeCategory } from "@/features/admin/catalog/types/category-api.types";
 
 const category: PracticeCategory = {
   id: "11111111-1111-4111-8111-111111111111",

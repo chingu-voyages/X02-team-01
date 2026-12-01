@@ -6,7 +6,7 @@ import type { ReactNode } from "react";
 import AdminQuestionForm from "./AdminQuestionForm";
 import { uploadManagedQuestionImage } from "@/features/admin/question-bank/api/admin-question-api";
 import { ApiError } from "@/shared/api/api-client";
-import type { PracticeCategory } from "@/types/category-api.types";
+import type { PracticeCategory } from "@/features/admin/catalog/types/category-api.types";
 import type { AdminQuestionDetail } from "@/features/admin/question-bank/types/admin-question-api.types";
 
 const { mockPush } = vi.hoisted(() => ({

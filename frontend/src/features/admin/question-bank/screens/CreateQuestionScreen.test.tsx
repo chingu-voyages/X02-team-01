@@ -4,7 +4,7 @@ import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import CreateQuestionScreen from "./CreateQuestionScreen";
-import { getAdminQuestionCategories } from "@/lib/admin-catalog-api";
+import { getAdminQuestionCategories } from "@/features/admin/catalog/api/admin-catalog-api";
 import { createManagedQuestion } from "@/features/admin/question-bank/api/admin-question-api";
 import { ApiError } from "@/shared/api/api-client";
 
@@ -44,7 +44,7 @@ vi.mock("@/features/auth/AuthProvider", () => ({
   useDemoSession: () => mockSession,
 }));
 
-vi.mock("@/lib/admin-catalog-api", () => ({
+vi.mock("@/features/admin/catalog/api/admin-catalog-api", () => ({
   getAdminQuestionCategories: vi.fn(),
 }));
 

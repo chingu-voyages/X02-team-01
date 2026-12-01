@@ -23,7 +23,7 @@ import {
   changeAdminUserRole,
   getAdminUsers,
   type AdminUsersPage as AdminUsersPageData,
-} from "@/lib/admin-users-api";
+} from "@/features/admin/user-management/api/admin-users-api";
 
 const { mockPush, mockHandleError } = vi.hoisted(() => ({
   mockPush: vi.fn(),
@@ -50,7 +50,7 @@ vi.mock("@/features/auth/AuthProvider", () => ({
   }),
 }));
 
-vi.mock("@/lib/admin-users-api", () => ({
+vi.mock("@/features/admin/user-management/api/admin-users-api", () => ({
   getAdminUsers: vi.fn(),
   changeAdminUserRole: vi.fn(),
   updateGradingPermissions: vi.fn(),

@@ -6,7 +6,7 @@ import { ArrowLeft, CircleAlert, Info, Loader2 } from "lucide-react";
 
 import PageHeader from "@/shared/components/layouts/PageHeader";
 import AdminQuestionImageField from "@/features/admin/question-bank/components/AdminQuestionImageField";
-import type { PracticeCategory } from "@/types/category-api.types";
+import type { PracticeCategory } from "@/features/admin/catalog/types/category-api.types";
 import type {
   AdminDifficulty,
   AdminQuestionType,

@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { ApiError } from "@/shared/api/api-client";
 import { imageErrorMessage, questionErrorMessage, type FormErrors } from "@/features/admin/question-bank/utils/question-form-utils";
-import type { PracticeCategory } from "@/types/category-api.types";
+import type { PracticeCategory } from "@/features/admin/catalog/types/category-api.types";
 import type {
   AdminQuestionDetail,
   AdminQuestionDraftCreateRequest,

@@ -7,7 +7,7 @@ import { useImportOperation } from "../hooks/useImportOperation";
 import { AlertCircle, ArrowLeft, CheckCircle2 } from "lucide-react";
 
 import PageHeader from "@/shared/components/layouts/PageHeader";
-import AdminAccessDenied from "@/features/admin/dashboard/AdminAccessDenied";
+import AdminAccessDenied from "@/features/admin/shared/components/AdminAccessDenied";
 import { useDemoSession } from "@/features/auth/AuthProvider";
 import { ApiError } from "@/shared/api/api-client";
 import {

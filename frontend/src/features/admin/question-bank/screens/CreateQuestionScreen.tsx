@@ -12,14 +12,14 @@ import {
 } from "lucide-react";
 
 import PageHeader from "@/shared/components/layouts/PageHeader";
-import AdminAccessDenied from "@/features/admin/dashboard/AdminAccessDenied";
+import AdminAccessDenied from "@/features/admin/shared/components/AdminAccessDenied";
 import { useDemoSession } from "@/features/auth/AuthProvider";
 import AdminQuestionForm from "@/features/admin/question-bank/components/AdminQuestionForm";
-import { getAdminQuestionCategories } from "@/lib/admin-catalog-api";
+import { getAdminQuestionCategories } from "@/features/admin/catalog/api/admin-catalog-api";
 import { createManagedQuestion } from "@/features/admin/question-bank/api/admin-question-api";
 import { ApiError } from "@/shared/api/api-client";
 import type { AdminQuestionDraftCreateRequest } from "@/features/admin/question-bank/types/admin-question-api.types";
-import type { PracticeCategory } from "@/types/category-api.types";
+import type { PracticeCategory } from "@/features/admin/catalog/types/category-api.types";
 
 type LoadStatus = "loading" | "ready" | "error";
 

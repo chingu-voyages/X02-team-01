@@ -4,7 +4,7 @@ import type {
   CategoryExamRequest,
   CategoryListResponse,
   PracticeCategory,
-} from "@/types/category-api.types";
+} from "@/features/admin/catalog/types/category-api.types";
 
 import type { ExamCreatedResponse } from "@/types/exam-api.types";
 

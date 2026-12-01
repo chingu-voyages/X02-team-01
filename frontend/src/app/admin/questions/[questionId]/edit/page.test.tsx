@@ -5,7 +5,7 @@ import type {
   AdminQuestionDetail,
   AdminQuestionDraftEditRequest,
 } from "@/features/admin/question-bank/types/admin-question-api.types";
-import { getAdminQuestionCategories } from "@/lib/admin-catalog-api";
+import { getAdminQuestionCategories } from "@/features/admin/catalog/api/admin-catalog-api";
 import { editManagedQuestion, getManagedQuestion } from "@/features/admin/question-bank/api/admin-question-api";
 import EditAdminQuestionPage from "./page";
 
@@ -19,7 +19,7 @@ vi.mock("next/navigation", () => ({ useParams: () => route }));
 vi.mock("@/features/auth/AuthProvider", () => ({
   useDemoSession: () => ({ token: session.token, ready: true, handleError }),
 }));
-vi.mock("@/lib/admin-catalog-api", () => ({ getAdminQuestionCategories: vi.fn() }));
+vi.mock("@/features/admin/catalog/api/admin-catalog-api", () => ({ getAdminQuestionCategories: vi.fn() }));
 vi.mock("@/features/admin/question-bank/api/admin-question-api", () => ({
   getManagedQuestion: vi.fn(),
   editManagedQuestion: vi.fn(),

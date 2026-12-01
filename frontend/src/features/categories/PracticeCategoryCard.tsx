@@ -1,6 +1,6 @@
 "use client";
 
-import type { PracticeCategory } from "@/types/category-api.types";
+import type { PracticeCategory } from "@/features/admin/catalog/types/category-api.types";
 
 type PracticeCategoryCardProps = {
   category: PracticeCategory;

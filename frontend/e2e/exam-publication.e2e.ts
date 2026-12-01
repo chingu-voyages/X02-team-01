@@ -5,7 +5,7 @@ import { expect, test, type Page } from "@playwright/test";
 import type {
   AdminPracticeExam,
   AdminPracticeExamListResponse,
-} from "../src/types/admin-practice-exam-api.types";
+} from "../src/features/admin/exam-management/types/admin-practice-exam-api.types";
 import type { ExamAttempt, ExamResultsResponse } from "../src/types/exam-api.types";
 import type { PublishedPracticeExamListResponse } from "../src/types/practice-exam-api.types";
 

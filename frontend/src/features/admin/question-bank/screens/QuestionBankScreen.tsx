@@ -6,18 +6,18 @@ import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { AlertCircle, Loader2, Plus, RotateCcw, Upload } from "lucide-react";
 
 import PageHeader from "@/shared/components/layouts/PageHeader";
-import AdminAccessDenied from "@/features/admin/dashboard/AdminAccessDenied";
+import AdminAccessDenied from "@/features/admin/shared/components/AdminAccessDenied";
 import { useDemoSession } from "@/features/auth/AuthProvider";
 import {
   getAdminCategories,
   getAdminCertifications,
-} from "@/lib/admin-catalog-api";
+} from "@/features/admin/catalog/api/admin-catalog-api";
 import { getManagedQuestions } from "@/features/admin/question-bank/api/admin-question-api";
 import { ApiError } from "@/shared/api/api-client";
 import type {
   AdminCategory,
   AdminCertification,
-} from "@/types/admin-catalog-api.types";
+} from "@/features/admin/catalog/types/admin-catalog-api.types";
 import type {
   AdminQuestionBankListResponse,
   AdminQuestionBankQuery,

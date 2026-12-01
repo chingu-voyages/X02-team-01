@@ -10,7 +10,7 @@ import type {
   AdminCategoryListResponse,
   AdminCertification,
   AdminCertificationListResponse,
-} from "../src/types/admin-catalog-api.types";
+} from "../src/features/admin/catalog/types/admin-catalog-api.types";
 import type {
   AdminQuestionBankListResponse,
   AdminQuestionDetail,

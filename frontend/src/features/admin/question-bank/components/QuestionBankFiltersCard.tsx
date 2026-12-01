@@ -13,7 +13,7 @@ import {
 import type {
   AdminCategory,
   AdminCertification,
-} from "@/types/admin-catalog-api.types";
+} from "@/features/admin/catalog/types/admin-catalog-api.types";
 import type {
   AdminDifficulty,
   AdminQuestionType,

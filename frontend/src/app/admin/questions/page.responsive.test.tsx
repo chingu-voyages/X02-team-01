@@ -5,7 +5,7 @@ import AdminQuestionsPage from "./page";
 import {
   getAdminCategories,
   getAdminCertifications,
-} from "@/lib/admin-catalog-api";
+} from "@/features/admin/catalog/api/admin-catalog-api";
 import { getManagedQuestions } from "@/features/admin/question-bank/api/admin-question-api";
 import { ApiError } from "@/shared/api/api-client";
 import type {
@@ -28,7 +28,7 @@ vi.mock("@/features/auth/AuthProvider", () => ({
   }),
 }));
 
-vi.mock("@/lib/admin-catalog-api", () => ({
+vi.mock("@/features/admin/catalog/api/admin-catalog-api", () => ({
   getAdminCategories: vi.fn(),
   getAdminCertifications: vi.fn(),
 }));

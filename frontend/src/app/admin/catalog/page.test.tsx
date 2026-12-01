@@ -7,11 +7,11 @@ import { ApiError } from "@/shared/api/api-client";
 import {
   getAdminCategories,
   getAdminCertifications,
-} from "@/lib/admin-catalog-api";
+} from "@/features/admin/catalog/api/admin-catalog-api";
 import type {
   AdminCategory,
   AdminCertification,
-} from "@/types/admin-catalog-api.types";
+} from "@/features/admin/catalog/types/admin-catalog-api.types";
 
 const auth = vi.hoisted(() => ({
   role: "administrator" as "administrator" | "contributor" | "learner",
@@ -43,7 +43,7 @@ vi.mock("next/link", () => ({
   ),
 }));
 
-vi.mock("@/lib/admin-catalog-api", () => ({
+vi.mock("@/features/admin/catalog/api/admin-catalog-api", () => ({
   getAdminCategories: vi.fn(),
   getAdminCertifications: vi.fn(),
   createAdminCategory: vi.fn(),

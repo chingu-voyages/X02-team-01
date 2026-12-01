@@ -2,22 +2,22 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import AdminPracticeExamsPage from "./page";
-import type { AdminPracticeExam } from "@/types/admin-practice-exam-api.types";
+import type { AdminPracticeExam } from "@/features/admin/exam-management/types/admin-practice-exam-api.types";
 
 const mocks = vi.hoisted(() => ({ list: vi.fn(), create: vi.fn(), update: vi.fn(), handleError: vi.fn() }));
 vi.mock("@/features/auth/AuthProvider", () => ({ useDemoSession: () => ({
   ready: true, token: "token", role: "administrator", handleError: mocks.handleError,
 }) }));
-vi.mock("@/lib/admin-catalog-api", () => ({
+vi.mock("@/features/admin/catalog/api/admin-catalog-api", () => ({
   getAdminCertifications: async () => [{ id: "cert", name: "Science", code: "CS", passing_threshold_pct: 70, feedback_mode: "immediate", is_published: true }],
   getAdminCategories: async () => [{ id: "cat", certification_id: "cert", certification_name: "Science", name: "Core", is_published: true }],
 }));
-vi.mock("@/lib/exam-question-mix-api", () => ({ getQuestionTypeAvailability: async () => ({
+vi.mock("@/features/admin/exam-management/api/exam-question-mix-api", () => ({ getQuestionTypeAvailability: async () => ({
   certification_id: "cert", category_id: "cat", multiple_choice: 10, short_answer: 5, essay: 5,
   certification_published: true, category_published: true,
 }) }));
-vi.mock("@/lib/admin-practice-exam-api", async (importOriginal) => ({
-  ...await importOriginal<typeof import("@/lib/admin-practice-exam-api")>(),
+vi.mock("@/features/admin/exam-management/api/admin-practice-exam-api", async (importOriginal) => ({
+  ...await importOriginal<typeof import("@/features/admin/exam-management/api/admin-practice-exam-api")>(),
   getAdminPracticeExams: mocks.list, createAdminPracticeExam: mocks.create, updateAdminPracticeExam: mocks.update,
 }));
 const draft: AdminPracticeExam = {

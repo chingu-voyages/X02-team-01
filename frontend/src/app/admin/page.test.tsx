@@ -3,7 +3,7 @@ import { cleanup, render, screen } from "@testing-library/react";
 
 import AdminOverviewPage from "./page";
 
-vi.mock("@/features/admin/dashboard/AdminDashboardScreen", () => ({
+vi.mock("@/features/admin/dashboard/screens/AdminDashboardScreen", () => ({
   default: () => <div data-testid="admin-dashboard-screen" />,
 }));
 
