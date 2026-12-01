@@ -1,9 +1,10 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 import ForgotPasswordForm from "./ForgotPasswordForm";
 import ResetPasswordForm from "./ResetPasswordForm";
+import { authTimeoutMs } from "../login/auth-request";
 
 const fetchMock = vi.fn();
 
@@ -13,6 +14,31 @@ afterEach(() => {
 });
 
 describe("ForgotPasswordForm (JHEP-124 AC1)", () => {
+  it("blocks duplicate reset emails and releases a stalled request", async () => {
+    vi.useFakeTimers();
+    fetchMock.mockImplementation(() => new Promise(() => {}));
+    vi.stubGlobal("fetch", fetchMock);
+    try {
+      render(<ForgotPasswordForm />);
+      const email = screen.getByLabelText("Email");
+      fireEvent.change(email, { target: { value: "learner@example.com" } });
+      const form = email.closest("form")!;
+      act(() => {
+        fireEvent.submit(form);
+        fireEvent.submit(form);
+      });
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      expect(email).toBeDisabled();
+      await act(async () => { await vi.advanceTimersByTimeAsync(authTimeoutMs); });
+      expect(screen.getByRole("alert")).toHaveTextContent(/too long/i);
+      expect(screen.getByRole("button", { name: "Send reset link" })).toBeEnabled();
+      expect(fetchMock.mock.calls[0][1].signal.aborted).toBe(true);
+    } finally {
+      vi.useRealTimers();
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("shows the generic confirmation for any email", async () => {
     fetchMock.mockResolvedValue({
       ok: true,
@@ -64,6 +90,27 @@ describe("ForgotPasswordForm (JHEP-124 AC1)", () => {
 });
 
 describe("ResetPasswordForm (JHEP-124 AC2/AC3)", () => {
+  it("discards the previous reset token's pending request and credentials", async () => {
+    let resolveRequest!: (value: unknown) => void;
+    fetchMock.mockImplementation(() => new Promise((resolve) => { resolveRequest = resolve; }));
+    vi.stubGlobal("fetch", fetchMock);
+    const { rerender } = render(<ResetPasswordForm token="first-token" />);
+    fireEvent.change(screen.getByLabelText("New password"), { target: { value: "BrandNew123" } });
+    fireEvent.change(screen.getByLabelText("Confirm new password"), { target: { value: "BrandNew123" } });
+    const form = screen.getByLabelText("New password").closest("form")!;
+    act(() => {
+      fireEvent.submit(form);
+      fireEvent.submit(form);
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    rerender(<ResetPasswordForm token="second-token" />);
+    expect(fetchMock.mock.calls[0][1].signal.aborted).toBe(true);
+    await act(async () => resolveRequest({ ok: true, status: 200, json: async () => ({}) }));
+    expect(screen.queryByText("Password updated")).toBeNull();
+    expect(screen.getByLabelText("New password")).toHaveValue("");
+    expect(screen.getByRole("button", { name: "Update password" })).toBeEnabled();
+  });
+
   it("explains a missing token instead of rendering a form", () => {
     render(<ResetPasswordForm token="" />);
 

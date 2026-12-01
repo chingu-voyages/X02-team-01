@@ -1,12 +1,16 @@
 "use client";
 
 import { useState } from "react";
+import { useAuthOperation } from "../useAuthOperation";
+import { authErrorMessage, requestAuth } from "../login/auth-request";
+import { readAuthMessage } from "../auth-response";
 import Link from "next/link";
 import Card from "@/components/ui/Card";
 
 // JHEP-124 AC1: the confirmation is generic — identical whether or not
 // an account exists, so the form never reveals account existence.
 export default function ForgotPasswordForm() {
+  const operation = useAuthOperation(null, true);
   const [email, setEmail] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -14,6 +18,7 @@ export default function ForgotPasswordForm() {
 
   const handleSubmit = async (event: React.FormEvent) => {
     event.preventDefault();
+    if (operation.isLocked()) return;
     setError(null);
 
     if (!email.trim()) {
@@ -21,13 +26,17 @@ export default function ForgotPasswordForm() {
       return;
     }
 
+    const request = operation.begin();
+    if (!request) return;
     setIsSubmitting(true);
     try {
-      const response = await fetch("/api/v1/auth/forgot-password", {
+      const { response, data } = await requestAuth("/api/v1/auth/forgot-password", {
         method: "POST",
+        signal: request.signal,
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ email: email.trim() }),
-      });
+      }, () => undefined);
+      if (!operation.isCurrent(request)) return;
 
       if (!response.ok && response.status !== 429) {
         setError("Something went wrong. Please try again.");
@@ -35,16 +44,15 @@ export default function ForgotPasswordForm() {
       }
 
       if (response.status === 429) {
-        const data = await response.json();
-        setError(data.message ?? "Too many requests. Please wait a minute.");
+        setError(readAuthMessage(data) ?? "Too many requests. Please wait a minute.");
         return;
       }
 
       setRequestSent(true);
-    } catch {
-      setError("Network error. Please try again.");
+    } catch (caught: unknown) {
+      if (operation.isCurrent(request)) setError(authErrorMessage(caught));
     } finally {
-      setIsSubmitting(false);
+      if (operation.finish(request)) setIsSubmitting(false);
     }
   };
 
@@ -111,6 +119,7 @@ export default function ForgotPasswordForm() {
               }
               autoComplete="email"
               required
+              disabled={isSubmitting}
               className="w-full rounded-md border border-gray-300 px-3 py-2 text-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-gray-400"
             />
           </div>

@@ -5,8 +5,12 @@ import { Button } from "@/components/ui/button";
 import FormInput from "@/components/ui/FormInput";
 import Link from "next/link";
 import { useState } from "react";
+import { useAuthOperation } from "../useAuthOperation";
+import { AuthRequestError, authErrorMessage, requestAuth } from "../login/auth-request";
+import { readAuthMessage } from "../auth-response";
 
 export default function RegisterForm() {
+  const operation = useAuthOperation(null, true);
   const [formData, setFormData] = useState({
     fullName: "",
     email: "",
@@ -143,6 +147,7 @@ export default function RegisterForm() {
     event: React.FormEvent<HTMLFormElement>,
   ) => {
     event.preventDefault();
+    if (operation.isLocked()) return;
 
     setTouched({
       fullName: true,
@@ -215,17 +220,16 @@ export default function RegisterForm() {
       return;
     }
 
-    if (isSubmitting) {
-      return;
-    }
-
+    const request = operation.begin();
+    if (!request) return;
     setIsSubmitting(true);
 
     try {
-      const response = await fetch(
+      const { response, data } = await requestAuth(
         "/api/v1/auth/register",
         {
           method: "POST",
+          signal: request.signal,
           headers: {
             "Content-Type":
               "application/json",
@@ -238,52 +242,39 @@ export default function RegisterForm() {
               formData.password,
           }),
         },
+        () => undefined,
       );
-
-      const data = await response.json();
+      if (!operation.isCurrent(request)) return;
 
       if (!response.ok) {
-        throw new Error(
-          typeof data.message === "string"
-            ? data.message
-            : "Registration failed",
-        );
+        throw new AuthRequestError(readAuthMessage(data) ?? "Registration failed");
       }
 
       setPendingEmail(
         formData.email,
       );
     } catch (error) {
-      const message =
-        error instanceof Error &&
-        error.message
-          ? error.message
-          : "Registration failed";
-
-      setErrors({
-        email: message,
-      });
+      if (operation.isCurrent(request)) {
+        setErrors({ email: authErrorMessage(error) });
+      }
     } finally {
-      setIsSubmitting(false);
+      if (operation.finish(request)) setIsSubmitting(false);
     }
   };
 
   async function handleResend() {
-    if (
-      isSubmitting ||
-      !pendingEmail
-    ) {
-      return;
-    }
-
+    if (!pendingEmail) return;
+    const request = operation.begin();
+    if (!request) return;
     setIsSubmitting(true);
     setResendMessage("");
 
     try {
-      const response = await fetch(
+      const { response, data } = await requestAuth(
         "/api/v1/auth/resend-verification",
         {
           method: "POST",
+          signal: request.signal,
           headers: {
             "Content-Type":
               "application/json",
@@ -292,23 +283,18 @@ export default function RegisterForm() {
             email: pendingEmail,
           }),
         },
+        () => undefined,
       );
-
-      const data =
-        await response.json();
-
+      if (!operation.isCurrent(request)) return;
       setResendMessage(
-        data.message ||
-          "If the account exists and is unverified, a verification email has been sent.",
+        readAuthMessage(data) || (response.ok
+          ? "If the account exists and is unverified, a verification email has been sent."
+          : "Unable to resend the email. Please try again."),
       );
     } catch (error) {
-      setResendMessage(
-        error instanceof Error
-          ? error.message
-          : "Unable to resend the email.",
-      );
+      if (operation.isCurrent(request)) setResendMessage(authErrorMessage(error));
     } finally {
-      setIsSubmitting(false);
+      if (operation.finish(request)) setIsSubmitting(false);
     }
   }
 
@@ -378,6 +364,7 @@ export default function RegisterForm() {
         type="text"
         placeholder="What is your name?"
         value={formData.fullName}
+        disabled={isSubmitting}
         onChange={handleChange}
         onBlur={() =>
           handleBlur("fullName")
@@ -396,6 +383,7 @@ export default function RegisterForm() {
         type="email"
         placeholder="you@example.com"
         value={formData.email}
+        disabled={isSubmitting}
         onChange={handleChange}
         onBlur={() =>
           handleBlur("email")
@@ -414,6 +402,7 @@ export default function RegisterForm() {
         type="email"
         placeholder="Please confirm your email address."
         value={formData.confirmEmail}
+        disabled={isSubmitting}
         onChange={handleChange}
         onBlur={() =>
           handleBlur("confirmEmail")
@@ -434,6 +423,7 @@ export default function RegisterForm() {
           passwordToggle
           placeholder="At least 8 characters"
           value={formData.password}
+          disabled={isSubmitting}
           onChange={handleChange}
           onBlur={() =>
             handleBlur("password")
@@ -471,6 +461,7 @@ export default function RegisterForm() {
         value={
           formData.confirmPassword
         }
+        disabled={isSubmitting}
         onChange={handleChange}
         onBlur={() =>
           handleBlur("confirmPassword")
