@@ -2121,3 +2121,73 @@ GET /api/v1/admin/dashboard/question-rates
 - The summary carries no learner names or answers — question text
   preview, version and aggregate counts only (AC6). Same
   `422 INVALID_PERIOD` contract as JHEP-115.
+
+---
+
+# 21. Exam performance report (JHEP-116, Reports → Exam Performance)
+
+Administrator-only report (`401` anonymous / `403` other roles):
+
+```
+GET /api/v1/admin/dashboard/exam-performance
+    ?period=7|30|90|all|custom
+    &from=YYYY-MM-DD&to=YYYY-MM-DD   # required when period=custom
+    &exam_id=<uuid>                  # optional exam scope
+    &q=<exam-name search>
+```
+
+```json
+{
+  "graded_attempts": 12,
+  "average_score_pct": 72.4,
+  "pass_count": 8,
+  "fail_count": 4,
+  "pass_rate": 66.7,
+  "fail_rate": 33.3,
+  "pending_grading": 2,
+  "by_exam": [
+    {
+      "exam_id": "<uuid>",
+      "title": "Scrum Master Practice",
+      "graded_attempts": 9,
+      "pass_count": 7,
+      "fail_count": 2,
+      "pass_rate": 77.8,
+      "fail_rate": 22.2,
+      "average_score_pct": 78.1,
+      "limited_sample": false
+    },
+    { "exam_id": null, "title": "Legacy (earlier exams)", "graded_attempts": 3,
+      "pass_count": 1, "fail_count": 2, "pass_rate": 33.3, "fail_rate": 66.7,
+      "average_score_pct": 55.0, "limited_sample": true }
+  ],
+  "filters": { "period": "30", "from": null, "to": null, "exam_id": null },
+  "generated_at": "2026-01-01T00:00:00Z"
+}
+```
+
+**Semantics (AC1–AC6)**
+
+- **Eligible graded attempt (AC2):** a completed attempt (same filters as
+  JHEP-115 — `status='submitted'`, inclusive UTC window on `submitted_at`)
+  with a persisted `ExamResult` row and **zero** ungraded written answers.
+  Attempts holding ungraded written responses are **Pending Grading** and
+  never enter score/pass/fail. AI-provisional scores do not exist yet
+  (JHEP-182/194) and can never enter these aggregates. The finality rule is
+  identical to JHEP-122's `results_payload` `grading_complete` — a
+  consistency test in the suite proves both agree on the same attempt.
+- **Calculations (AC3):** `pass_count + fail_count == graded_attempts`;
+  `pass_rate = pass_count ÷ graded_attempts × 100`,
+  `fail_rate = fail_count ÷ graded_attempts × 100` (1 decimal);
+  `average_score_pct = mean(score_pct of each graded attempt)`. Each retake
+  is a separate attempt row.
+- **Historical rules (AC4):** `ExamResult` rows carry each attempt's own
+  snapshot score and threshold — later threshold changes never rewrite
+  older outcomes; display rounding never changes the stored outcome.
+- **Filters (AC5):** identical to JHEP-115 (7/30/90/all/custom inclusive
+  UTC), applied on completion time (`submitted_at`), not grading time.
+  Invalid ranges → `422 {detail:{code:"INVALID_PERIOD"}}`.
+- **States (AC6):** zero graded attempts → real zero counts and `N/A`
+  rates (never 0%); missing exam titles show `Unavailable`; `limited_sample`
+  marks 0 < attempts < 10; the report aggregates only — no learner names or
+  answers appear in the payload.

@@ -35,6 +35,7 @@ from app.models import (
     PracticeExam,
     Question,
     QuestionVersion,
+    TextAnswerKey,
     User,
 )
 from tests.admin_auth_fixtures import domain_access_token
@@ -121,6 +122,7 @@ class DashboardHarness:
                 Question.__table__,
                 QuestionVersion.__table__,
                 AnswerOption.__table__,
+                TextAnswerKey.__table__,
             ],
         )
         self.session = Session(self.engine)
@@ -775,3 +777,340 @@ def test_question_rates_admin_only_and_aggregate(
         "correct_rate",
         "limited_sample",
     }
+
+
+class ExamPerformanceHarness(DashboardHarness):
+    """Adds MCQ + written questions to drive JHEP-116 finality cases."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.written_version = self._add_written_question(
+            "Explain the two concepts in one sentence."
+        )
+        self.mcq_version = self._add_mcq_question("What is a thread?")
+
+    def _add_written_question(self, text: str):
+        from app.models import TextAnswerKey
+
+        version = QuestionVersion(
+            question_id=self._add_question(text).id,
+            version_number=1,
+            question_text=text,
+            question_type="short_answer",
+            allows_multiple_answers=False,
+            review_status="approved",
+            publication_status="active",
+            is_flagged=False,
+            submitted_by_id=self.admin.id,
+            reviewed_by_id=self.admin.id,
+            reviewed_at=datetime.now(UTC),
+        )
+        self.session.add(version)
+        self.session.commit()
+        self.session.refresh(version)
+        self.session.add(
+            TextAnswerKey(
+                question_version_id=version.id,
+                expected_answer="A complete explanation.",
+                max_points=1,
+            )
+        )
+        self.session.commit()
+        return version
+
+    def _add_mcq_question(self, text: str):
+        from app.models import AnswerOption
+
+        question = self._add_question(text)
+        version = QuestionVersion(
+            question_id=question.id,
+            version_number=1,
+            question_text=text,
+            question_type="multiple_choice",
+            allows_multiple_answers=False,
+            review_status="approved",
+            publication_status="active",
+            is_flagged=False,
+            submitted_by_id=self.admin.id,
+            reviewed_by_id=self.admin.id,
+            reviewed_at=datetime.now(UTC),
+        )
+        self.session.add(version)
+        self.session.commit()
+        self.session.refresh(version)
+        for position, option_text in enumerate(("A", "B", "C"), start=1):
+            self.session.add(
+                AnswerOption(
+                    question_version_id=version.id,
+                    position=position,
+                    option_text=option_text,
+                    is_correct=position == 1,
+                )
+            )
+        self.session.commit()
+        return version
+
+    def _add_question(self, text: str):
+        question = Question(
+            certification_id=self.certification.id,
+            category_id=self.category.id,
+            difficulty="easy",
+            created_by_id=self.admin.id,
+        )
+        self.session.add(question)
+        self.session.commit()
+        self.session.refresh(question)
+        return question
+
+    def completed_attempt_with(
+        self,
+        *,
+        user_id,
+        submitted_at,
+        items: list[tuple],  # (question_version, outcome | None, text | None)
+        passed: bool,
+        score_pct: float,
+    ) -> ExamAttempt:
+        """A submitted attempt with a persisted result + grade rows."""
+        attempt = ExamAttempt(
+            user_id=user_id,
+            certification_id=self.certification.id,
+            practice_exam_id=self.practice_exam.id,
+            status="submitted",
+            question_count=len(items),
+            passing_threshold_pct=70,
+            submitted_at=submitted_at,
+        )
+        self.session.add(attempt)
+        self.session.commit()
+        self.session.refresh(attempt)
+
+        from app.models import ExamAttemptQuestion, ExamResult
+
+        for position, (version, outcome, text) in enumerate(items, start=1):
+            self.session.add(
+                ExamAttemptQuestion(
+                    attempt_id=attempt.id,
+                    question_id=version.question_id,
+                    question_version_id=version.id,
+                    position=position,
+                )
+            )
+            grade = ExamQuestionGrade(
+                attempt_id=attempt.id,
+                question_id=version.question_id,
+                question_version_id=version.id,
+                outcome=outcome,
+                points_earned=0,
+                max_points=1,
+            )
+            self.session.add(grade)
+            if text is not None:
+                self.session.add(
+                    ExamResponse(
+                        attempt_id=attempt.id,
+                        question_id=version.question_id,
+                        question_version_id=version.id,
+                        position=position,
+                        text_response=text,
+                        is_submitted=True,
+                        question_submitted_at=submitted_at,
+                    )
+                )
+        self.session.add(
+            ExamResult(
+                attempt_id=attempt.id,
+                points_earned=2 if passed else 0,
+                points_possible=2,
+                score_pct=score_pct,
+                threshold_pct=70,
+                passed=passed,
+            )
+        )
+        self.session.commit()
+        self.session.refresh(attempt)
+        return attempt
+
+    def report(self, params: str = "") -> dict:
+        response = self.client.get(
+            f"/api/v1/admin/dashboard/exam-performance{params}",
+            headers=self.admin_headers,
+        )
+        assert response.status_code == 200, response.text
+        return response.json()
+
+
+@pytest.fixture
+def perf_harness():
+    dashboard = ExamPerformanceHarness()
+    try:
+        yield dashboard
+    finally:
+        dashboard.close()
+
+
+def test_exam_performance_counts_only_valid_final_results(
+    perf_harness: ExamPerformanceHarness,
+) -> None:
+    now = datetime.now(UTC)
+
+    # A fully graded MCQ attempt (pass) and a failed one: eligible.
+    perf_harness.completed_attempt_with(
+        user_id=perf_harness.learner.id,
+        submitted_at=now - timedelta(days=1),
+        items=[(perf_harness.mcq_version, "correct", None)],
+        passed=True,
+        score_pct=100.0,
+    )
+    perf_harness.completed_attempt_with(
+        user_id=perf_harness.learner.id,
+        submitted_at=now - timedelta(days=2),
+        items=[(perf_harness.mcq_version, "incorrect", None)],
+        passed=False,
+        score_pct=0.0,
+    )
+    # An attempt holding an ungraded written answer: Pending Grading only
+    # (AC2) — it must not enter score/pass/fail.
+    perf_harness.completed_attempt_with(
+        user_id=perf_harness.contributor.id,
+        submitted_at=now - timedelta(days=1),
+        items=[(perf_harness.written_version, "ungraded", "A written answer")],
+        passed=False,
+        score_pct=0.0,
+    )
+
+    data = perf_harness.report("?period=30")
+
+    assert data["graded_attempts"] == 2
+    assert data["pass_count"] == 1
+    assert data["fail_count"] == 1
+    assert data["pass_count"] + data["fail_count"] == data["graded_attempts"]
+    assert data["pass_rate"] == 50.0
+    assert data["fail_rate"] == 50.0
+    assert data["average_score_pct"] == 50.0
+    assert data["pending_grading"] == 1
+
+    # AC3: rates divide by Graded Attempts.
+    assert data["pass_rate"] == round(
+        data["pass_count"] * 100.0 / data["graded_attempts"], 1
+    )
+
+    # The by-exam table sums to the overall graded attempts (legacy absent).
+    assert sum(row["graded_attempts"] for row in data["by_exam"]) == 2
+    row = data["by_exam"][0]
+    assert row["title"] == "Dashboard Practice Exam"
+    assert row["pass_rate"] == 50.0
+    assert row["fail_rate"] == 50.0
+    assert row["average_score_pct"] == 50.0
+
+
+def test_exam_performance_na_when_nothing_graded(
+    perf_harness: ExamPerformanceHarness,
+) -> None:
+    # AC6: no finalized grades → zero counts, N/A rates.
+    data = perf_harness.report("?period=30")
+
+    assert data["graded_attempts"] == 0
+    assert data["pass_count"] == 0
+    assert data["fail_count"] == 0
+    assert data["pass_rate"] is None
+    assert data["fail_rate"] is None
+    assert data["average_score_pct"] is None
+    assert data["pending_grading"] == 0
+    assert data["by_exam"] == []
+
+
+def test_exam_performance_filters_follow_completion_time(
+    perf_harness: ExamPerformanceHarness,
+) -> None:
+    now = datetime.now(UTC)
+
+    perf_harness.completed_attempt_with(
+        user_id=perf_harness.learner.id,
+        submitted_at=now - timedelta(days=2),
+        items=[(perf_harness.mcq_version, "correct", None)],
+        passed=True,
+        score_pct=100.0,
+    )
+    perf_harness.completed_attempt_with(
+        user_id=perf_harness.learner.id,
+        submitted_at=now - timedelta(days=45),
+        items=[(perf_harness.mcq_version, "correct", None)],
+        passed=True,
+        score_pct=100.0,
+    )
+
+    assert perf_harness.report("?period=30")["graded_attempts"] == 1
+    assert perf_harness.report("?period=all")["graded_attempts"] == 2
+
+    start = (now - timedelta(days=45)).strftime("%Y-%m-%d")
+    end = now.strftime("%Y-%m-%d")
+    assert (
+        perf_harness.report(f"?period=custom&from={start}&to={end}")["graded_attempts"]
+        == 2
+    )
+
+
+def test_exam_performance_admin_only_and_invalid_period(
+    perf_harness: ExamPerformanceHarness,
+) -> None:
+    assert (
+        perf_harness.client.get("/api/v1/admin/dashboard/exam-performance").status_code
+        == 401
+    )
+    assert (
+        perf_harness.client.get(
+            "/api/v1/admin/dashboard/exam-performance",
+            headers=perf_harness.learner_headers,
+        ).status_code
+        == 403
+    )
+    response = perf_harness.client.get(
+        "/api/v1/admin/dashboard/exam-performance?period=42",
+        headers=perf_harness.admin_headers,
+    )
+    assert response.status_code == 422
+    assert response.json()["detail"]["code"] == "INVALID_PERIOD"
+
+
+def test_exam_performance_agrees_with_learner_results_payload(
+    perf_harness: ExamPerformanceHarness,
+) -> None:
+    """The critical consistency check: the admin report's finality rule
+    and the learner-visible results payload must agree — an attempt the
+    report counts as Pending Grading must expose grading_complete=false
+    (and a null pass) to the learner, and vice versa."""
+    now = datetime.now(UTC)
+
+    graded_attempt = perf_harness.completed_attempt_with(
+        user_id=perf_harness.learner.id,
+        submitted_at=now - timedelta(days=1),
+        items=[(perf_harness.mcq_version, "correct", None)],
+        passed=True,
+        score_pct=100.0,
+    )
+    pending_attempt = perf_harness.completed_attempt_with(
+        user_id=perf_harness.learner.id,
+        submitted_at=now - timedelta(days=1),
+        items=[(perf_harness.written_version, "ungraded", "Awaiting a human")],
+        passed=False,
+        score_pct=0.0,
+    )
+
+    learner_headers = perf_harness.learner_headers
+    graded_payload = perf_harness.client.get(
+        f"/api/v1/exams/{graded_attempt.id}/results", headers=learner_headers
+    ).json()
+    pending_payload = perf_harness.client.get(
+        f"/api/v1/exams/{pending_attempt.id}/results", headers=learner_headers
+    ).json()
+
+    assert graded_payload["grading_complete"] is True
+    assert graded_payload["passed"] is True
+    assert pending_payload["grading_complete"] is False
+    assert pending_payload["passed"] is None
+    assert pending_payload["pending_manual_grading_count"] == 1
+
+    data = perf_harness.report("?period=30")
+    assert data["graded_attempts"] == 1
+    assert data["pending_grading"] == 1

@@ -126,9 +126,9 @@ const navSections: NavSection[] = [
     items: [
       {
         label: "Exam Performance",
+        href: "/admin/reports/exam-performance",
         icon: TrendingUp,
         roles: ["contributor", "administrator"],
-        disabled: true,
       },
       {
         label: "Question Performance",

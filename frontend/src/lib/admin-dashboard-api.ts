@@ -86,3 +86,49 @@ export async function getQuestionAnswerRates(
     token,
   );
 }
+
+export interface ExamPerformanceRow {
+  exam_id: string | null;
+  title: string;
+  graded_attempts: number;
+  pass_count: number;
+  fail_count: number;
+  pass_rate: number | null;
+  fail_rate: number | null;
+  average_score_pct: number | null;
+  limited_sample: boolean;
+}
+
+export interface ExamPerformanceReport {
+  graded_attempts: number;
+  average_score_pct: number | null;
+  pass_count: number;
+  fail_count: number;
+  pass_rate: number | null;
+  fail_rate: number | null;
+  pending_grading: number;
+  by_exam: ExamPerformanceRow[];
+  filters: Record<string, unknown>;
+  generated_at: string;
+}
+
+export async function getExamPerformance(
+  token: string,
+  filters: DashboardFilters & { q?: string },
+): Promise<ExamPerformanceReport> {
+  const params = new URLSearchParams();
+  params.set("period", filters.period);
+
+  if (filters.period === "custom") {
+    if (filters.from) params.set("from", filters.from);
+    if (filters.to) params.set("to", filters.to);
+  }
+
+  if (filters.exam_id) params.set("exam_id", filters.exam_id);
+  if (filters.q) params.set("q", filters.q);
+
+  return apiRequest<ExamPerformanceReport>(
+    `/admin/dashboard/exam-performance?${params.toString()}`,
+    token,
+  );
+}
