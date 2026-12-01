@@ -11,6 +11,7 @@ from fastapi import (
 )
 from sqlmodel import Session
 
+from app.api.audit_route import AuditedAdminRoute
 from app.api.deps import (
     get_current_user,
     require_administrator,
@@ -45,6 +46,7 @@ from app.services.r2_storage import (
 )
 
 router = APIRouter(
+    route_class=AuditedAdminRoute,
     dependencies=[
         Depends(require_contributor_or_administrator),
     ],
