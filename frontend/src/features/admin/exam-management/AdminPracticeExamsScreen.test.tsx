@@ -37,7 +37,7 @@ vi.mock("@/features/auth/AuthProvider", () => ({
   useDemoSession: () => mockSession,
 }));
 
-vi.mock("@/features/admin/ExamQuestionMixFields", () => ({
+vi.mock("@/features/admin/exam-management/ExamQuestionMixFields", () => ({
   default: () => <div data-testid="question-mix-fields" />,
 }));
 
