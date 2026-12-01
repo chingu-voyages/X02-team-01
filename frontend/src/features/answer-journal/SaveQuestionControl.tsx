@@ -31,7 +31,7 @@ type State =
   | { kind: "error"; message: string; retryable: boolean };
 
 const baseButtonStyle =
-  "inline-flex min-h-10 w-full items-center justify-center gap-2 rounded-xl px-4 py-2 text-sm font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-primary disabled:cursor-wait disabled:opacity-60 sm:w-auto";
+  "inline-flex min-h-11 min-w-11 w-full items-center justify-center gap-2 rounded-xl px-4 py-2 text-sm font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-primary disabled:cursor-wait disabled:opacity-60 sm:w-auto";
 
 const unsavedButtonStyle = `${baseButtonStyle} bg-brand-primary text-white shadow-2xs hover:bg-brand-primary/90`;
 
@@ -250,7 +250,7 @@ function ScopedSaveQuestionControl({
         <Link
           href="/journal"
           prefetch={false}
-          className="inline-flex min-h-9 items-center gap-1 rounded-lg px-2 text-xs font-semibold text-brand-primary hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-primary sm:text-sm"
+          className="inline-flex min-h-11 min-w-11 items-center gap-1 rounded-lg px-2 text-xs font-semibold text-brand-primary hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-primary sm:text-sm"
         >
           Open journal
           <ArrowUpRight aria-hidden="true" className="size-3.5" />
