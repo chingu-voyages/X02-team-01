@@ -147,18 +147,22 @@ export function useAuth(): AuthContextValue {
     getServerToken,
   );
 
+  const token = tokenSnapshot ?? null;
+  const logout = useCallback(() => {
+    // A delayed 401 from a previous account must not clear the current session.
+    if (getStoredToken() === token) actions?.logout();
+  }, [actions, token]);
+
   if (!actions) {
     throw new Error("useAuth must be used within an AuthProvider");
   }
-
-  const token = tokenSnapshot ?? null;
 
   return {
     token,
     role: roleFromToken(token),
     ready: tokenSnapshot !== undefined,
     setToken: actions.setToken,
-    logout: actions.logout,
+    logout,
   };
 }
 

@@ -20,6 +20,16 @@ export async function requestAuth(
   onSlow: () => void,
 ): Promise<{ response: Response; data: unknown }> {
   const controller = new AbortController();
+  const callerSignal = init.signal;
+  if (callerSignal?.aborted) throw new AuthRequestError(authUnavailableMessage);
+  let cancelRequest: () => void = () => {};
+  const cancellation = new Promise<never>((_, reject) => {
+    cancelRequest = () => {
+      reject(new AuthRequestError(authUnavailableMessage));
+      controller.abort();
+    };
+  });
+  callerSignal?.addEventListener("abort", cancelRequest, { once: true });
   const slowTimer = setTimeout(onSlow, authSlowMs);
   let timeoutTimer: ReturnType<typeof setTimeout> | undefined;
   const deadline = new Promise<never>((_, reject) => {
@@ -47,8 +57,9 @@ export async function requestAuth(
 
   try {
     // Bound both response headers and body consumption. No automatic POST retry.
-    return await Promise.race([request(), deadline]);
+    return await Promise.race([request(), deadline, cancellation]);
   } finally {
+    callerSignal?.removeEventListener("abort", cancelRequest);
     clearTimeout(slowTimer);
     clearTimeout(timeoutTimer);
   }

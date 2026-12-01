@@ -1,6 +1,9 @@
 "use client";
 
 import { useState } from "react";
+import { useAuthOperation } from "../useAuthOperation";
+import { authErrorMessage, requestAuth } from "../login/auth-request";
+import { readAuthMessage } from "../auth-response";
 import Link from "next/link";
 
 import Card from "@/components/ui/Card";
@@ -29,6 +32,11 @@ function validateNewPassword(value: string): string | null {
 }
 
 export default function ResetPasswordForm({ token }: { token: string }) {
+  return <ResetPasswordWorkspace key={token} token={token} />;
+}
+
+function ResetPasswordWorkspace({ token }: { token: string }) {
+  const operation = useAuthOperation(token, Boolean(token));
   const [password, setPassword] = useState("");
   const [confirm, setConfirm] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -59,6 +67,7 @@ export default function ResetPasswordForm({ token }: { token: string }) {
 
   const handleSubmit = async (event: React.FormEvent) => {
     event.preventDefault();
+    if (operation.isLocked()) return;
     setError(null);
 
     const policyError = validateNewPassword(password);
@@ -71,25 +80,27 @@ export default function ResetPasswordForm({ token }: { token: string }) {
       return;
     }
 
+    const request = operation.begin();
+    if (!request) return;
     setIsSubmitting(true);
     try {
-      const response = await fetch("/api/v1/auth/reset-password", {
+      const { response, data } = await requestAuth("/api/v1/auth/reset-password", {
         method: "POST",
+        signal: request.signal,
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ token, new_password: password }),
-      });
-
-      const data = await response.json().catch(() => ({}));
+      }, () => undefined);
+      if (!operation.isCurrent(request)) return;
 
       if (response.status === 400) {
         setError(
-          data.message ??
+          readAuthMessage(data) ??
             "This reset link is invalid, expired, or already used. Request a fresh one.",
         );
         return;
       }
       if (response.status === 422) {
-        setError(data.message ?? "That password doesn't meet the policy.");
+        setError(readAuthMessage(data) ?? "That password doesn't meet the policy.");
         return;
       }
       if (!response.ok) {
@@ -98,10 +109,10 @@ export default function ResetPasswordForm({ token }: { token: string }) {
       }
 
       setResetDone(true);
-    } catch {
-      setError("Network error. Please try again.");
+    } catch (caught: unknown) {
+      if (operation.isCurrent(request)) setError(authErrorMessage(caught));
     } finally {
-      setIsSubmitting(false);
+      if (operation.finish(request)) setIsSubmitting(false);
     }
   };
 
@@ -153,6 +164,7 @@ export default function ResetPasswordForm({ token }: { token: string }) {
               }
               autoComplete="new-password"
               required
+              disabled={isSubmitting}
             />
             <p className="text-xs text-gray-500">
               At least 8 characters, with an uppercase letter, a lowercase
@@ -173,6 +185,7 @@ export default function ResetPasswordForm({ token }: { token: string }) {
               }
               autoComplete="new-password"
               required
+              disabled={isSubmitting}
             />
           </div>
 

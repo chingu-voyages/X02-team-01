@@ -15,14 +15,19 @@ function essay(overrides: Partial<QuestionResult> = {}): QuestionResult {
 
 afterEach(cleanup);
 
+// Labels are styled separately from the response and feedback text.
+const paragraphStartingWith = (prefix: string) =>
+  (_: string, element: Element | null) =>
+    element?.tagName === "P" && element.textContent?.startsWith(prefix) === true;
+
 describe("JHEP-120 readable essay results", () => {
   it("retains exact paragraphs and wrapping styles without inventing a score", () => {
     const item = essay();
     render(<QuestionResultsList questions={[item]} />);
     const region = within(screen.getByRole("region", { name: "Question breakdown" }));
-    const response = region.getByText(/^Your response:/);
+    const response = region.getByText(paragraphStartingWith("Your response:"));
     expect(response.textContent).toBe(`Your response: ${item.learner_response}`);
-    expect(response).toHaveClass("whitespace-pre-wrap", "[overflow-wrap:anywhere]");
+    expect(response).toHaveClass("whitespace-pre-wrap", "wrap-anywhere");
     expect(region.getByText("Awaiting manual review")).toBeInTheDocument();
     expect(region.queryByText(/^Score:/)).not.toBeInTheDocument();
   });
@@ -34,8 +39,10 @@ describe("JHEP-120 readable essay results", () => {
       feedback: "<strong>Feedback</strong>\nSecond paragraph.",
     })]} />);
     expect(container.querySelector("script, img, strong")).toBeNull();
-    expect(screen.getByText(/^Your response:/).textContent).toContain('<script>alert("x")</script>');
-    expect(screen.getByText(/^Feedback:/)).toHaveClass("whitespace-pre-wrap", "[overflow-wrap:anywhere]");
+    expect(screen.getByText(paragraphStartingWith("Your response:")).textContent).toContain('<script>alert("x")</script>');
+    const feedback = screen.getByText(paragraphStartingWith("Feedback:"));
+    expect(feedback.textContent).toBe("Feedback: <strong>Feedback</strong>\nSecond paragraph.");
+    expect(feedback).toHaveClass("whitespace-pre-wrap", "wrap-anywhere");
     expect(screen.getByText("Score: 1/2")).toBeInTheDocument();
   });
 
@@ -49,7 +56,7 @@ describe("JHEP-120 readable essay results", () => {
   it("preserves an unbroken long response in a shrinkable results card", () => {
     const value = "word".repeat(1000);
     render(<QuestionResultsList questions={[essay({ learner_response: value })]} />);
-    expect(screen.getByText(/^Your response:/).textContent).toBe(`Your response: ${value}`);
+    expect(screen.getByText(paragraphStartingWith("Your response:")).textContent).toBe(`Your response: ${value}`);
     expect(screen.getByRole("region", { name: "Question breakdown" })).toHaveClass("min-w-0");
     expect(screen.getByRole("listitem")).toHaveClass("min-w-0");
   });

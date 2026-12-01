@@ -4,6 +4,7 @@ import FormInput from "@/components/ui/FormInput";
 import { Button } from "@/components/ui/button";
 import Link from "next/link";
 import { useState } from "react";
+import { useAuthOperation } from "../useAuthOperation";
 import { useAuth } from "../AuthProvider";
 import { AuthRequestError, authErrorMessage, requestAuth } from "./auth-request";
 
@@ -51,7 +52,14 @@ function parseLoginResponse(data: unknown, allowChallenge: boolean): LoginRespon
 }
 
 export default function LoginForm() {
-  const { setToken, ready } = useAuth();
+  const session = useAuth();
+  return <LoginFormSession key={session.token ?? "guest"} {...session} />;
+}
+
+function LoginFormSession({
+  setToken, ready, token,
+}: ReturnType<typeof useAuth>) {
+  const operation = useAuthOperation(token, ready);
 
   const [formData, setFormData] = useState({
     email: "",
@@ -129,7 +137,7 @@ export default function LoginForm() {
     event: React.FormEvent<HTMLFormElement>,
   ) => {
     event.preventDefault();
-    if (!ready) return;
+    if (!ready || operation.isLocked()) return;
 
     setTouched({
       email: true,
@@ -151,9 +159,8 @@ export default function LoginForm() {
       return;
     }
 
-    if (isSubmitting) {
-      return;
-    }
+    const request = operation.begin();
+    if (!request) return;
 
     setIsSubmitting(true);
     setIsSlow(false);
@@ -164,6 +171,7 @@ export default function LoginForm() {
         "/api/v1/auth/login",
         {
           method: "POST",
+          signal: request.signal,
           headers: {
             "Content-Type": "application/json",
           },
@@ -172,8 +180,11 @@ export default function LoginForm() {
             password: formData.password,
           }),
         },
-        () => setIsSlow(true),
+        () => {
+          if (operation.isCurrent(request)) setIsSlow(true);
+        },
       );
+      if (!operation.isCurrent(request)) return;
 
       if (!response.ok) {
         let message =
@@ -235,23 +246,28 @@ export default function LoginForm() {
         destination,
       );
     } catch (error) {
-      setAuthError(authErrorMessage(error));
+      if (operation.isCurrent(request)) setAuthError(authErrorMessage(error));
     } finally {
-      setIsSlow(false);
-      setIsSubmitting(false);
+      if (operation.finish(request)) {
+        setIsSlow(false);
+        setIsSubmitting(false);
+      }
     }
   };
 
   // JHEP-109: the second-factor challenge screen — the password stage
   // passed; the account requires TOTP (or a recovery code).
   const handleMfaVerify = async () => {
-    if (!mfaChallenge || mfaSubmitting) return;
+    if (!ready || !mfaChallenge || mfaSubmitting || !mfaCode.trim()) return;
+    const request = operation.begin();
+    if (!request) return;
     setMfaSubmitting(true);
     setIsSlow(false);
     setAuthError(null);
     try {
       const { response, data } = await requestAuth("/api/v1/auth/mfa/verify", {
         method: "POST",
+        signal: request.signal,
         headers: {
           "Content-Type": "application/json",
           Authorization: `Bearer ${mfaChallenge.token}`,
@@ -260,7 +276,10 @@ export default function LoginForm() {
           code: mfaCode.trim(),
           recovery_code: useRecovery,
         }),
-      }, () => setIsSlow(true));
+      }, () => {
+        if (operation.isCurrent(request)) setIsSlow(true);
+      });
+      if (!operation.isCurrent(request)) return;
       if (!response.ok) {
         let message = "That code didn't work.";
         if (data !== null && typeof data === "object") {
@@ -296,10 +315,12 @@ export default function LoginForm() {
         isStaff ? "/admin/questions" : "/categories",
       );
     } catch (error) {
-      setAuthError(authErrorMessage(error));
+      if (operation.isCurrent(request)) setAuthError(authErrorMessage(error));
     } finally {
-      setIsSlow(false);
-      setMfaSubmitting(false);
+      if (operation.finish(request)) {
+        setIsSlow(false);
+        setMfaSubmitting(false);
+      }
     }
   };
 
@@ -354,6 +375,7 @@ export default function LoginForm() {
                 setMfaCode(event.target.value)
               }
               required
+              disabled={mfaSubmitting}
               className="w-full bg-white rounded-lg border border-brand-border px-3.5 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-brand-accent/30 focus:border-brand-accent"
             />
           </div>
@@ -369,7 +391,9 @@ export default function LoginForm() {
 
         <button
           type="button"
+          disabled={mfaSubmitting}
           onClick={() => {
+            if (operation.isLocked()) return;
             setUseRecovery((previous) => !previous);
             setMfaCode("");
             setAuthError(null);
@@ -427,7 +451,7 @@ export default function LoginForm() {
           spellCheck={false}
           placeholder="you@example.com"
           value={formData.email}
-          disabled={!ready}
+          disabled={!ready || isSubmitting}
           onChange={handleChange}
           onBlur={() => handleBlur("email")}
           error={touched.email ? errors.email : undefined}
@@ -442,7 +466,7 @@ export default function LoginForm() {
           passwordToggle
           placeholder="Enter your password"
           value={formData.password}
-          disabled={!ready}
+          disabled={!ready || isSubmitting}
           onChange={handleChange}
           onBlur={() => handleBlur("password")}
           error={touched.password ? errors.password : undefined}

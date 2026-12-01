@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
 import { fireEvent } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
@@ -161,6 +161,45 @@ describe("QuestionPerformancePage (JHEP-117)", () => {
 
     expect(await screen.findByText("What is a process?")).toBeTruthy();
     expect(getQuestionAnswerRates).toHaveBeenCalledTimes(2);
+  });
+
+  it("keeps the search mounted and ignores older search results", async () => {
+    type Report = Awaited<ReturnType<typeof getQuestionAnswerRates>>;
+    let resolveOlder!: (value: Report) => void;
+    const older = new Promise<Report>((resolve) => { resolveOlder = resolve; });
+    vi.mocked(getQuestionAnswerRates)
+      .mockResolvedValueOnce({ items: sampleRows, count: 2 })
+      .mockReturnValueOnce(older)
+      .mockResolvedValueOnce({ items: [sampleRows[1]], count: 1 });
+    render(<QuestionPerformancePage />);
+    await screen.findByText("What is a process?");
+    const searchInput = screen.getByLabelText("Search questions by text");
+    fireEvent.change(searchInput, { target: { value: "p" } });
+    expect(screen.getByLabelText("Search questions by text")).toBe(searchInput);
+    expect(screen.queryByText("What is a process?")).toBeNull();
+    fireEvent.change(searchInput, { target: { value: "memory" } });
+    expect(await screen.findByText("Pick both memory kinds.")).toBeTruthy();
+    await act(async () => { resolveOlder({ items: [sampleRows[0]], count: 1 }); });
+    expect(screen.queryByText("What is a process?")).toBeNull();
+    expect(screen.getByText("Pick both memory kinds.")).toBeTruthy();
+  });
+
+  it("invalidates pending results when an incomplete custom period is selected", async () => {
+    type Report = Awaited<ReturnType<typeof getQuestionAnswerRates>>;
+    let resolveOlder!: (value: Report) => void;
+    vi.mocked(getQuestionAnswerRates)
+      .mockResolvedValueOnce({ items: sampleRows, count: 2 })
+      .mockReturnValueOnce(new Promise<Report>((resolve) => { resolveOlder = resolve; }));
+    const user = userEvent.setup();
+    render(<QuestionPerformancePage />);
+    await screen.findByText("What is a process?");
+    await user.selectOptions(screen.getByLabelText("Reporting period"), "7");
+    await user.selectOptions(screen.getByLabelText("Reporting period"), "custom");
+    expect(screen.getByText(/Showing the previous report/)).toBeTruthy();
+    expect(getQuestionAnswerRates).toHaveBeenCalledTimes(2);
+    await act(async () => { resolveOlder({ items: [], count: 0 }); });
+    expect(screen.getByText("What is a process?")).toBeTruthy();
+    expect(screen.queryByText(/No multiple-choice responses/)).toBeNull();
   });
 
   it("sends period, custom dates and search filters", async () => {

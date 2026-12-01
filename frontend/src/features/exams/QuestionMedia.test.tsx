@@ -130,6 +130,28 @@ describe("QuestionMedia", () => {
     ).toBeNull();
   });
 
+  it("recovers from a failed image when its URL changes", () => {
+    const { rerender } = render(<QuestionMedia images={[image]} />);
+    fireEvent.error(screen.getByRole("img"));
+    expect(screen.getByText("Image unavailable")).toBeTruthy();
+
+    const updated = { ...image, url: "https://example.test/recovered.png" };
+    rerender(<QuestionMedia images={[updated]} />);
+    expect(screen.queryByText("Image unavailable")).toBeNull();
+    expect(screen.getByRole("img")).toHaveAttribute("src", updated.url);
+    expect(screen.getByText("Loading image...")).toBeTruthy();
+    fireEvent.load(screen.getByRole("img"));
+    expect(screen.queryByText("Loading image...")).toBeNull();
+  });
+
+  it("starts loading when a missing URL becomes available", () => {
+    const { rerender } = render(<QuestionMedia images={[{ ...image, url: null }]} />);
+    expect(screen.getByText("Image unavailable")).toBeTruthy();
+    rerender(<QuestionMedia images={[image]} />);
+    expect(screen.getByText("Loading image...")).toBeTruthy();
+    expect(screen.getByRole("img")).toHaveAttribute("src", image.url);
+  });
+
   it("renders images in their declared position order", () => {
     const secondImage: ExamImage = {
       id: "22222222-2222-4222-8222-222222222222",

@@ -1,6 +1,6 @@
 import { Activity } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 import PracticeExamsScreen from "./PracticeExamsScreen";
@@ -267,6 +267,35 @@ describe("JHEP-107 learner exam configuration and error recovery", () => {
     await user.click(startButton());
     await waitFor(() => expect(mockPush).toHaveBeenCalledWith(`/exams/${retakeId}`));
     expect(mockStart).toHaveBeenLastCalledWith("learner-token", updated);
+  });
+
+  it("unlocks a successful start on cached route return only after both lists refresh", async () => {
+    mockCatalog.mockResolvedValueOnce([exam, otherExam]).mockResolvedValueOnce([otherExam]);
+    let releaseRecovery!: (value: Awaited<ReturnType<typeof getUnfinishedExamAttempts>>) => void;
+    vi.mocked(getUnfinishedExamAttempts)
+      .mockResolvedValueOnce([])
+      .mockImplementationOnce(() => new Promise((resolve) => { releaseRecovery = resolve; }));
+
+    const user = userEvent.setup();
+    const { rerender } = render(
+      <Activity mode="visible"><PracticeExamsScreen /></Activity>,
+    );
+    await user.click(await screen.findByRole("button", { name: `Start exam — ${exam.name}` }));
+    await waitFor(() => expect(mockPush).toHaveBeenCalledWith(`/exams/${attemptId}`));
+    expect(startButton(otherExam)).toBeDisabled();
+
+    rerender(<Activity mode="hidden"><PracticeExamsScreen /></Activity>);
+    rerender(<Activity mode="visible"><PracticeExamsScreen /></Activity>);
+    await waitFor(() => {
+      expect(mockCatalog).toHaveBeenCalledTimes(2);
+      expect(getUnfinishedExamAttempts).toHaveBeenCalledTimes(2);
+      expect(screen.queryByRole("article", { name: exam.name })).toBeNull();
+    });
+    expect(startButton(otherExam)).toBeDisabled();
+
+    await act(async () => releaseRecovery([]));
+    await waitFor(() => expect(startButton(otherExam)).toBeEnabled());
+    expect(mockStart).toHaveBeenCalledTimes(1);
   });
 
   it("can rediscover a still-unfinished attempt after consuming its resume hint", async () => {
