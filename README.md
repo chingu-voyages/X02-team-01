@@ -1,19 +1,121 @@
-# voyagexp-tasks
+# The Job Hackers — Practice Exam Engine
 
-Your project's `readme` is as important to success as your code. For 
-this reason you should put as much care into its creation and maintenance
-as you would any other component of the application.
+[![Backend CI](https://github.com/chingu-voyages/X02-team-01/actions/workflows/ci-backend.yml/badge.svg)](https://github.com/chingu-voyages/X02-team-01/actions/workflows/ci-backend.yml)
+[![Frontend CI](https://github.com/chingu-voyages/X02-team-01/actions/workflows/ci-frontend.yml/badge.svg)](https://github.com/chingu-voyages/X02-team-01/actions/workflows/ci-frontend.yml)
+[![Docker CI](https://github.com/chingu-voyages/X02-team-01/actions/workflows/ci-docker.yml/badge.svg)](https://github.com/chingu-voyages/X02-team-01/actions/workflows/ci-docker.yml)
 
-If you are unsure of what should go into the `readme` let this article,
-written by an experienced Chingu, be your starting point - 
-[Keys to a well written README](https://tinyurl.com/yk3wubft).
+A certification **practice-exam platform** where learners prepare with randomized
+question sets, receive automatically and human-graded feedback, and track their
+past performance — while administrators manage the full question lifecycle:
+authoring → review → publication → reporting.
 
-And before we go there's "one more thing"! Once you decide what to include
-in your `readme` feel free to replace the text we've provided here.
+Built by a **Chingu Voyage XP** team for The Job Hackers.
 
-> Own it & Make it your Own!
+🌐 **Live (dev deployment):** [https://jhep-frontend-dev.onrender.com](https://jhep-frontend-dev.onrender.com)
 
-## Getting Started: Configuration
+---
+
+## Features
+
+### Learner journey
+- **Account security** — registration with email verification, password
+  policy, secure login, mandatory administrator MFA (TOTP + single-use
+  recovery codes), throttled authentication
+- **Exam selection & sitting** — randomized practice exams per
+  certification, autosaved progress with durable recovery, per-question
+  submission, question flagging, configurable question mixes
+- **Feedback** — automatic multiple-choice grading; short-answer and essay
+  responses graded by authorized reviewers against markdown-defined
+  model answers and versioned rubrics; immediate / deferred feedback modes
+- **Results** — pass/fail against a per-attempt pass threshold, per-question
+  review with the pinned historical version, attempt history
+
+### Grading & content operations
+- **Automatic MCQ grading** with strict multi-select matching and answer keys
+- **Manual grading console** — authorized reviewers grade written responses
+  with rubric criteria, revision history preserved, results recalculated
+  the moment grading completes
+- **Question bank** — draft → submit → review → publish lifecycle,
+  versioned revisions (historical attempts are never rewritten), markdown
+  model answers + scoring rubrics, image support via Cloudflare R2,
+  bulk import
+
+### Administration & reporting
+- **Admin dashboard** — activity KPIs, pending-review attention panel,
+  completed-attempts-by-exam table, period/exam filters
+- **Reports** — Exam Performance (scores & pass rates per exam) and
+  Question Performance (correct-answer rates per question version)
+- **Operations** — users & roles, contributor grading permissions with
+  audit trail, administrator audit log, practice-exam management
+
+### Security
+- Mandatory MFA for administrators, database-backed session validation
+- Rate-limited authentication (login / MFA / registration / resend)
+- Security response headers, environment-gated API docs
+- OWASP Top 10 review performed; see
+  [docs/security-review-2026-11-28.md](./docs/security-review-2026-11-28.md)
+- LLM-based AI grading assistance is in active review (labelled
+  *provisional, never a final grade* by design)
+
+---
+
+## Architecture
+
+```text
+                        ┌──────────────────────────────┐
+        Browser  ──────►│  Next.js 16 (App Router)     │
+                        │  React 19 · TypeScript       │
+                        │  Tailwind v4 + Innovator DS  │
+                        └──────────┬───────────────────┘
+                                   │ same-origin /api/v1 proxy
+                                   ▼
+                        ┌──────────────────────────────┐
+                        │  FastAPI (Python)            │
+                        │  JWT sessions · TOTP MFA     │
+                        │  throttled auth · RBAC       │
+                        └───────┬──────────┬───────────┘
+                                │          │
+                    ┌───────────▼──┐   ┌───▼──────────────┐
+                    │  PostgreSQL  │   │  Cloudflare R2   │
+                    │  SQLModel +  │   │  question images │
+                    │  Alembic     │   └──────────────────┘
+                    └──────────────┘
+                                │
+                    ┌───────────▼──────────────┐
+                    │  Email delivery (SMTP /  │
+                    │  console / mailpit)      │
+                    └──────────────────────────┘
+```
+
+Key flows:
+
+- **Authentication:** password login → MFA challenge (mandatory for
+  admins) → database-validated session; throttled per account and IP
+- **Exam lifecycle:** category/practice-exam selection → attempt pinned to
+  immutable question versions → per-question submit → final submission →
+  automatic grading → results
+- **Grading lifecycle:** written responses stay `ungraded` until an
+  authorized reviewer records a final grade against the pinned version's
+  rubric; results and pass/fail recalculate atomically
+- **Reporting:** read-only aggregates over completed attempts with shared
+  UTC period/exam filters
+
+---
+
+## Tech stack
+
+| Layer | Technologies |
+|---|---|
+| Backend | Python, FastAPI, SQLModel / SQLAlchemy, Alembic, PyJWT, `pwdlib` (argon2), `boto3` (R2), `httpx` |
+| Database | PostgreSQL (with migrations and transactional tests) |
+| Frontend | Next.js 16 (App Router), React 19, TypeScript, Tailwind CSS v4, Innovator Design System (shadcn), `react-markdown` (sanitized preview) |
+| Testing | pytest (backend — 1,500+ tests incl. transactional DB integration), Vitest + Testing Library (frontend), Playwright (E2E, desktop + mobile) |
+| Quality | ruff (lint + format), eslint, tsc strict |
+| Infrastructure | Render (Docker: dev + production services), GitHub Actions CI/CD, Cloudflare R2 |
+
+---
+
+## Getting started
 
 Copy the env templates and fill in local values — `.env` is gitignored, never
 commit it:
@@ -29,6 +131,69 @@ reference, container notes, and secrets rules.
 See [Administrator security and onboarding](./docs/administrator-security.md)
 for mandatory MFA, secure promotion, local administrator setup and release
 prerequisites.
+
+Run the backend and frontend locally:
+
+```bash
+# backend (from backend/)
+pip install -r requirements.txt
+uvicorn app.main:app --reload --host 127.0.0.1 --port 8010
+
+# frontend (from frontend/)
+npm install
+npm run dev -- --port 3030
+```
+
+---
+
+## Project structure
+
+```text
+backend/    FastAPI application, services, models, migrations, tests
+frontend/   Next.js app, features, components, e2e suites
+docs/       Product, API-contract, configuration and feature documents
+render.yaml  Render deployment blueprint (dev + production services)
+```
+
+---
+
+## Documentation
+
+Curated starting points — the full index lives in [docs/](./docs):
+
+- [API contract](./docs/CONTRACT_API_JSON.md) — every route, schema and rule
+- [Configuration reference](./docs/configuration.md) — all env variables
+- [Grading](./docs/grading.md) — scoring, feedback modes, rubrics
+- [Frontend architecture](./docs/frontend-architecture.md)
+- [Administrator security](./docs/administrator-security.md)
+- [Security review](./docs/security-review-2026-11-28.md) — OWASP Top 10 test record
+- [Exam generation](./docs/exam-generation.md) ·
+  [Recovery](./docs/exam-recovery.md) ·
+  [Audit log](./docs/JHEP-111-audit-log.md)
+
+---
+
+## Testing
+
+```bash
+# backend — fast suite (from backend/)
+pytest -q
+
+# backend — transactional PostgreSQL integration suite (disposable DB only)
+RUN_DB_INTEGRATION=1 pytest -q
+
+# frontend — unit + integration (from frontend/)
+npx vitest run
+
+# frontend — end-to-end
+npx playwright test
+```
+
+CI runs the full matrix on every pull request: backend lint/format/tests
+plus the PostgreSQL integration job, frontend lint/typecheck/tests/build,
+and Docker image builds.
+
+---
 
 ## Branching and releases
 
@@ -49,48 +214,45 @@ feature/*  --PR-->  dev  --release PR-->  main  --CD--> production
 - Do not push directly to `dev` or `main`; both are protected and require a PR.
 - `cd-publish.yml` builds production images only from `main`.
 
-CI runs on every pull request. The new-branch PR checks intentionally have no
-path filters so required status checks always report. Run the backend suite
-from `backend/`:
+---
 
-```bash
-cd backend
-pip install -r requirements.txt
-pytest -q
-```
+## Deployment
 
-PostgreSQL-backed tests are opt-in locally with `RUN_DB_INTEGRATION=1`.
-The backend CI workflow already runs this integration suite against a local
-PostgreSQL service in addition to its fast test job. Use only a disposable
-local database for integration tests. Migration-command checks remain separate
-from these test jobs.
+Render hosts the dev and production environments as Docker services:
+web (Next.js), API (FastAPI), PostgreSQL, and the email/worker support
+services. Blueprint config lives in [render.yaml](./render.yaml);
+`cd-publish.yml` builds production images only from `main`, and
+`cd-deployment-status.yml` reports deployment events to the team board.
 
-## Team Documents
+---
 
-You may find these helpful as you work together to organize your project.
+## Security
 
-- [Team Project Ideas](./docs/team_project_ideas.md)
-- [Team Decision Log](./docs/team_decision_log.md)
+- **Administrator MFA is mandatory** — enrollment prompt at first sign-in,
+  TOTP second factor, single-use recovery codes, database-backed session
+  revocation ([docs/administrator-security.md](./docs/administrator-security.md))
+- **Throttled authentication** across login, MFA, registration and
+  email flows with escalating cooldowns
+- **Standard security headers** on API responses; interactive API docs
+  enabled only in local development
+- **OWASP Top 10 security review** performed with findings and remediation
+  tracked in [docs/security-review-2026-11-28.md](./docs/security-review-2026-11-28.md)
+- Prompt-injection-hardened, spend-limited LLM assistance is in review —
+  AI output is always labelled provisional and never counts as a final grade
 
-Meeting Agenda templates (located in the `/docs` directory in this repo):
+---
 
-- Meeting - Kickoff Agenda --> ./docs/meeting-voyage_kickoff.docx
-- Meeting - App Vision & Feature Planning --> ./docs/meeting-vision_and_feature_planning.docx
-- Meeting - Sprint Retrospective, Review, and Planning --> ./docs/meeting-sprint_retrospective_review_and_planning.docx
-- Meeting - Sprint Open Topic Session --> ./docs/meeting-sprint_open_topic_session.docx
+## Team
 
-## Our Team
+| Name | Role | GitHub | LinkedIn |
+|---|---|---|---|
+| Yangchen Dema | Scrum Master | [@dema66](https://github.com/dema66) | [Yangchen Dema](https://www.linkedin.com/in/yangchendema/?isSelfProfile=true) |
+| Lilla Tóth | Developer | [@Lilla-ctrl](https://github.com/Lilla-ctrl) | [Lilla Tóth](https://www.linkedin.com/in/lillatoth216/) |
+| John Ezekiel | Developer | [@Sirius1616](https://github.com/Sirius1616) | [John Ezekiel](https://www.linkedin.com/in/john-ezekiel-dev/) |
+| Juan Guzman | Developer | [@Pi-face](https://github.com/Pi-face) | [Juan Guzman](https://www.linkedin.com/in/juan-guzman-24536643b/) |
+| Elizabeth Aferi | Product Owner & Product Designer | [@eaferi](https://github.com/eaferi) | [Elizabeth Aferi](https://linkedin.com/in/elizabeth-aferi) |
 
-Everyone on your team should add their name along with a link to their GitHub
-& optionally their LinkedIn profiles below. Do this in Sprint #1 to validate
-your repo access and to practice PR'ing with your team *before* you start
-coding!
+---
 
-- Yangchen Dema (Scrum Master): [GitHub](https://github.com/dema66) / [LinkedIn](https://www.linkedin.com/in/yangchendema/?isSelfProfile=true)
-- Lilla Tóth: [GitHub](https://github.com/Lilla-ctrl) / [LinkedIn](https://www.linkedin.com/in/lillatoth216/)
-- John Ezekiel: [GitHub](https://github.com/Sirius1616) / [LinkedIn](https://www.linkedin.com/in/john-ezekiel-dev/)
-- Juan Guzman: [GitHub](https://github.com/Pi-face) / [LinkedIn](https://www.linkedin.com/in/juan-guzman-24536643b/)
-- Elizabeth Aferi (Product Owner & Product Designer): [GitHub](https://github.com/eaferi) / [LinkedIn](https://linkedin.com/in/elizabeth-aferi)
-
-   ...
-- Teammate name #n: [GitHub](https://github.com/ghaccountname) / [LinkedIn](https://linkedin.com/in/liaccountname)
+Built with ❤️ as part of [Chingu](https://chingu.io) Voyage XP for
+The Job Hackers.
