@@ -23,6 +23,36 @@ describe("AiFeedbackPanel", () => {
     expect(screen.getByText(/Only an authorized reviewer/)).toBeTruthy();
     expect(screen.queryByRole("textbox")).toBeNull();
   });
+  it.each([0, 1, 2])("shows a neutral provisional score of %s without learner rubric details", async (score) => {
+    load.mockResolvedValue({ ...ready, provisional_score: score, criteria: [{ position: 1, awarded_points: score, max_points: 2 }] });
+    render(<AiFeedbackPanel {...props} rubric={[{ position: 1, name: "Private criterion", points: 2 }]} />);
+    const scoreText = await screen.findByText(`Suggested score: ${score} / 2`);
+    expect(scoreText.classList.contains("text-brand-primary")).toBe(true);
+    expect(screen.getByText("Provisional")).toBeTruthy();
+    expect(screen.getByText("Not an official grade")).toBeTruthy();
+    expect(screen.getByText("Personalized learning guidance")).toBeTruthy();
+    expect(screen.queryByText("Suggested rubric breakdown")).toBeNull();
+    expect(screen.queryByText("Private criterion")).toBeNull();
+    expect(screen.queryByRole("spinbutton")).toBeNull();
+    expect(screen.queryByRole("textbox")).toBeNull();
+  });
+  it("renders no AI panel after a not-submitted response", async () => {
+    load.mockResolvedValue({ state: "not_submitted" });
+    const view = render(<AiFeedbackPanel {...props} />);
+    await waitFor(() => expect(view.container.textContent).toBe(""));
+    expect(load).toHaveBeenCalledTimes(1);
+  });
+  it.each([
+    ["deferred", "Feedback deferred"],
+    ["unavailable", "Manual review"],
+  ] as const)("displays clear %s guidance without a score", async (state, heading) => {
+    load.mockResolvedValue({ state });
+    render(<AiFeedbackPanel {...props} />);
+    expect(await screen.findByRole("heading", { name: heading })).toBeTruthy();
+    expect(screen.queryByText(/Suggested score:/)).toBeNull();
+    expect(screen.getByText(/Only an authorized reviewer/)).toBeTruthy();
+    expect(screen.queryByRole("button")).toBeNull();
+  });
   it("renders feedback as text rather than HTML", async () => {
     load.mockResolvedValue({ ...ready, strengths: "<img src=x onerror=alert(1)>" });
     const view = render(<AiFeedbackPanel {...props} />);
@@ -75,6 +105,9 @@ describe("AiFeedbackPanel", () => {
     load.mockResolvedValue({ ...ready, criteria: [{ position: 1, awarded_points: 1, max_points: 2 }] });
     render(<AiFeedbackPanel {...props} audience="reviewer" rubric={[{ position: 1, name: "Accuracy", points: 2 }]} />);
     expect(await screen.findByText("Accuracy")).toBeTruthy();
+    expect(screen.getByText("Review assistance")).toBeTruthy();
+    expect(screen.getByText("Not an official grade")).toBeTruthy();
+    expect(screen.queryByRole("spinbutton")).toBeNull();
     expect(screen.getByText("1 / 2")).toBeTruthy();
     expect(screen.queryByRole("textbox")).toBeNull();
   });

@@ -56,6 +56,41 @@ describe("GradeSubmissionForm", () => {
     expect(screen.getByText("Final grade recorded: 3/3.")).toBeInTheDocument();
   });
 
+  it.each(["short_answer", "essay"] as const)(
+    "treats an ungraded %s row as awaiting its first human grade",
+    (responseType) => {
+      render(
+        <GradeSubmissionForm
+          detail={{
+            ...baseDetail,
+            response_type: responseType,
+            current_grade: {
+              outcome: "ungraded",
+              points_earned: 0,
+              feedback: null,
+              graded_by_id: null,
+              grader_role: null,
+              max_points: 1,
+              graded_at: null,
+            },
+          }}
+          submitting={false}
+          submitError={null}
+          success={null}
+          onSubmitGrade={vi.fn()}
+        />,
+      );
+
+      expect(
+        screen.getByRole("heading", { name: "Record final grade" }),
+      ).toBeInTheDocument();
+      expect(screen.queryByText(/Current:/)).not.toBeInTheDocument();
+      expect(screen.queryByText(/unknown reviewer/)).not.toBeInTheDocument();
+      expect(screen.getByLabelText("Score (0–3)")).toHaveValue(null);
+      expect(screen.getByLabelText("Feedback (optional)")).toHaveValue("");
+    },
+  );
+
   it("shows revise heading, current grade summary, and disabled state while saving", () => {
     render(
       <GradeSubmissionForm
