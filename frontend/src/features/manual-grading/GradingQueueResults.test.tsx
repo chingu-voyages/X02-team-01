@@ -18,8 +18,8 @@ describe("grading queue results", () => {
     await user.selectOptions(screen.getByLabelText("Sort by"), "oldest");
     expect(screen.getAllByRole("link", { name: "Review response" })[0].getAttribute("href")).toContain("/a/a");
     await user.type(screen.getByRole("searchbox", { name: "Search responses" }), "sorted input");
-    expect(screen.getByText("Binary search")).toBeTruthy();
-    expect(screen.queryByText("Queue operations")).toBeNull();
+    expect(screen.getByText("Binary search needs sorted input")).toBeTruthy();
+    expect(screen.queryByText("FIFO operations")).toBeNull();
     await user.selectOptions(screen.getByLabelText("AI feedback status"), "waiting");
     expect(screen.getByText("No responses match your filters.")).toBeTruthy();
     await user.click(screen.getByRole("button", { name: "Reset filters" }));

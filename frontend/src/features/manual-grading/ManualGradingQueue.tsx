@@ -19,6 +19,7 @@ export default function ManualGradingQueue() {
   const {
     ready,
     canReview,
+    canSeeAiScore,
     status,
     permissions,
     queue,
@@ -102,6 +103,7 @@ export default function ManualGradingQueue() {
       {status === "ready" && (
         <GradingQueueResults
           items={queue.items}
+          canSeeAiScore={canSeeAiScore}
           typeFiltered={filter !== "all"}
           resetType={() => setFilter("all")}
           refresh={retry}

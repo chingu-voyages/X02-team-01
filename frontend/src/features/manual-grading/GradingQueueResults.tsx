@@ -6,6 +6,7 @@ import { RefreshCw, Search } from "lucide-react";
 import { secondaryControlStyle } from "@/lib/manual-grading-ui";
 import type { PendingManualResponse } from "@/types/exam-api.types";
 import GradingQueueCard from "./GradingQueueCard";
+import GradingQueueSummary from "./GradingQueueSummary";
 import {
   defaultQueueViewFilters,
   filterQueue,
@@ -19,12 +20,13 @@ const labelStyle = "block min-w-0 space-y-1 text-sm font-medium text-brand-text"
 
 interface Props {
   items: PendingManualResponse[];
+  canSeeAiScore?: boolean;
   typeFiltered: boolean;
   resetType: () => void;
   refresh: () => void;
 }
 
-export default function GradingQueueResults({ items, typeFiltered, resetType, refresh }: Props) {
+export default function GradingQueueResults({ items, canSeeAiScore = false, typeFiltered, resetType, refresh }: Props) {
   const [filters, setFilters] = useState(defaultQueueViewFilters);
   const exams = useMemo(() => queueExamOptions(items), [items]);
   const visible = useMemo(() => filterQueue(items, filters), [items, filters]);
@@ -38,6 +40,7 @@ export default function GradingQueueResults({ items, typeFiltered, resetType, re
 
   return (
     <div className="min-w-0 space-y-4">
+      <GradingQueueSummary items={items} />
       <div className="space-y-3 rounded-2xl border border-brand-border bg-white p-4 shadow-2xs sm:p-5">
         <label className={labelStyle}>
           Search responses
@@ -102,7 +105,11 @@ export default function GradingQueueResults({ items, typeFiltered, resetType, re
       ) : (
         <ul className="space-y-3">
           {visible.map((item) => (
-            <GradingQueueCard key={`${item.attempt_id}:${item.question_version_id}`} item={item} />
+            <GradingQueueCard
+              key={`${item.attempt_id}:${item.question_version_id}`}
+              item={item}
+              canSeeAiScore={canSeeAiScore}
+            />
           ))}
         </ul>
       )}

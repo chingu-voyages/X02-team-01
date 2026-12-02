@@ -137,6 +137,7 @@ export function useManualGradingQueue() {
   return {
     ready,
     canReview,
+    canSeeAiScore: role === "administrator",
     status,
     permissions,
     queue,
