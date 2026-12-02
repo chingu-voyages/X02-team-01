@@ -39,6 +39,8 @@ from app.models import (
     Question,
     QuestionVersion,
     RubricCriterion,
+    ShortAnswerAiDispatch,
+    ShortAnswerAiEvaluation,
     TextAnswerKey,
     User,
 )
@@ -112,6 +114,8 @@ class GradingHarness:
                 ExamQuestionGrade.__table__,
                 ExamResult.__table__,
                 ManualGradeHistory.__table__,
+                ShortAnswerAiDispatch.__table__,
+                ShortAnswerAiEvaluation.__table__,
             ],
         )
         self.session = Session(self.engine)
@@ -318,6 +322,11 @@ def test_pending_queue_and_explicit_type_gate() -> None:
         item = allowed.json()["items"][0]
         assert item["response_type"] == "short_answer"
         assert item["max_points"] == 2
+        assert item["ai_feedback_state"] == "unavailable"
+        assert item["ai_suggested_score"] is None
+        assert "criteria" not in item
+        assert "strengths" not in item
+        assert "improvements" not in item
 
         denied = harness.client.get(
             "/api/v1/admin/grading/pending?response_type=essay",

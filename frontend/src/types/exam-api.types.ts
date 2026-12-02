@@ -103,6 +103,15 @@ export type PendingManualResponse = {
   exam_name?: string | null;
   certification_name?: string | null;
   question_text?: string | null;
+  ai_feedback_state?:
+    | "deferred"
+    | "not_submitted"
+    | "pending"
+    | "processing"
+    | "ready"
+    | "unavailable"
+    | null;
+  ai_suggested_score?: number | null;
 };
 
 export type ManualGradeQueueResponse = {

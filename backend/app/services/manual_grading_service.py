@@ -38,6 +38,11 @@ from app.models import (
     User,
 )
 from app.services.admin_user_service import can_grade_response_type
+from app.services.ai_grading.feedback import (
+    FeedbackNotFoundError,
+    read_feedback,
+    reviewer_pin,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -142,9 +147,36 @@ def pending_responses(
                 else None
             ),
             "max_points": _max_points(session, version),
+            **_queue_ai_summary(session, actor, attempt, version),
         }
         for response, version, attempt, learner in rows
     ]
+
+
+def _queue_ai_summary(
+    session: Session, actor: User, attempt: ExamAttempt, version: QuestionVersion
+) -> dict:
+    """Only a state and a validated, administrator-only provisional score.
+
+    Reuse the feedback reader (including its release gate and atomic snapshot)
+    rather than treating raw worker records as displayable scores. The queue
+    has already enforced the actor's per-response-type grading permission.
+    """
+    if version.question_type != "short_answer":
+        return {"ai_feedback_state": None, "ai_suggested_score": None}
+    try:
+        pinned = reviewer_pin(session, attempt.id, version.id)
+        feedback = read_feedback(session, attempt=attempt, pinned=pinned)
+    except FeedbackNotFoundError:
+        return {"ai_feedback_state": "unavailable", "ai_suggested_score": None}
+    return {
+        "ai_feedback_state": feedback.state,
+        "ai_suggested_score": (
+            feedback.provisional_score
+            if actor.role == "administrator" and feedback.state == "ready"
+            else None
+        ),
+    }
 
 
 def _max_points(session: Session, version: QuestionVersion) -> int:

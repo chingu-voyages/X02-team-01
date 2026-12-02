@@ -12,6 +12,8 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from app.schemas.ai_feedback import FeedbackState
+
 ResponseType = Literal["short_answer", "essay"]
 
 
@@ -36,6 +38,8 @@ class PendingResponseOut(BaseModel):
     exam_name: str | None = None
     certification_name: str | None = None
     question_text: str | None = None
+    ai_feedback_state: FeedbackState | None = None
+    ai_suggested_score: int | None = Field(default=None, ge=0)
 
 
 class ManualGradeQueueOut(BaseModel):
