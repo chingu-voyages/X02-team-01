@@ -2,7 +2,7 @@
 
 import PageHeader from "@/components/layouts/PageHeader";
 
-import GradingQueueCard from "./GradingQueueCard";
+import GradingQueueResults from "./GradingQueueResults";
 import { secondaryControlStyle } from "@/lib/manual-grading-ui";
 import {
   useManualGradingQueue,
@@ -99,21 +99,13 @@ export default function ManualGradingQueue() {
         </div>
       )}
 
-      {status === "ready" && queue.items.length === 0 && (
-        <p className="rounded-2xl border border-brand-border bg-white p-6 text-sm text-brand-text/75 shadow-2xs">
-          No written responses are waiting for review.
-        </p>
-      )}
-
-      {status === "ready" && queue.items.length > 0 && (
-        <ul className="space-y-3">
-          {queue.items.map((item) => (
-            <GradingQueueCard
-              key={`${item.attempt_id}:${item.question_version_id}`}
-              item={item}
-            />
-          ))}
-        </ul>
+      {status === "ready" && (
+        <GradingQueueResults
+          items={queue.items}
+          typeFiltered={filter !== "all"}
+          resetType={() => setFilter("all")}
+          refresh={retry}
+        />
       )}
     </section>
   );
