@@ -602,3 +602,51 @@ Jira associates deployments with issues by `JHEP-XXX` identifiers in commit/merg
 5. Configure deployment-provider values separately.
 6. Never expose server credentials through `NEXT_PUBLIC_*`.
 7. Update tests when the variable changes application behavior.
+
+# Authentication throttling — Story 1 (security review 2026-11-28)
+
+## What it does
+
+Repeated failed authentication attempts are throttled with an escalating
+cooldown. The mechanism (`backend/app/services/auth_throttle_service.py`)
+is shared by the login, registration, MFA-verify, resend-verification and
+forgot-password endpoints (the password-reset flow also keeps its own
+60-second per-account rule on top).
+
+## Behaviour
+
+| Rule | Value |
+|---|---|
+| Failures before cooldown | 5 within a 5-minute sliding window, per key |
+| Keys | `login:{email}` + `login:ip:{client}` (both enforced — IP rotation cannot bypass the account cooldown, and account farming from one IP is blocked) |
+| Cooldown | 60 s, doubling per additional failure, capped at 15 min |
+| Reset | A successful login/MFA verify clears the key's counters |
+| Response | Generic `429 {"code": "RATE_LIMITED"}` — never reveals account existence |
+
+Client IP comes from `X-Forwarded-For` (Render terminates TLS at its edge)
+with a fallback to the direct connection.
+
+## Environment setting — ENVIRONMENT
+
+```dotenv
+ENVIRONMENT=local        # development only — do not set this on Render
+```
+
+- `ENVIRONMENT` accepts `local` or `production` (**default: `production`** —
+  a deployment that forgets the variable fails safe).
+- **`local`** enables the interactive API docs (`/docs`, `/redoc`,
+  `/openapi.json`) and omits the `Strict-Transport-Security` header.
+- **Any non-local value** returns 404 for the docs paths and adds
+  `Strict-Transport-Security: max-age=31536000; includeSubDomains` to every
+  API response.
+- Standard security headers (`Content-Security-Policy: default-src 'self'`,
+  `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`,
+  `Referrer-Policy: strict-origin-when-cross-origin`) are emitted on every
+  API response in all environments.
+
+## Deployment checklist
+
+1. Ensure the backend Render environment does **not** set
+   `ENVIRONMENT=local` (the default `production` is already safe).
+2. No new required variables — the throttle is in-process and needs no
+   external store while the API runs as a single worker.

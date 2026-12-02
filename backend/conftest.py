@@ -15,3 +15,20 @@ os.environ.setdefault(
     "JWT_SECRET_KEY",
     "test-secret-key-that-is-at-least-32-bytes",
 )
+
+
+# Story 1 (security hardening): the authentication throttle is in-process;
+# clear its counters between test cases so one test's failed logins never
+# 429 the next test's legitimate ones.
+import pytest  # noqa: E402
+
+from app.services.auth_throttle_service import (  # noqa: E402
+    authentication_throttle,
+)
+
+
+@pytest.fixture(autouse=True)
+def _reset_authentication_throttle():
+    authentication_throttle.reset_all()
+    yield
+    authentication_throttle.reset_all()
