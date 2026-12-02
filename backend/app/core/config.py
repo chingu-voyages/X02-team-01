@@ -10,6 +10,12 @@ ROOT_DIR = Path(__file__).resolve().parents[3]
 
 
 class Settings(BaseSettings):
+    # Story 1 (security hardening): gates the interactive API docs
+    # (/docs, /redoc, /openapi.json) and the HSTS header. Only "local"
+    # exposes the docs; every deployment must run with a non-local value.
+    # The .env sets ENVIRONMENT=local for development.
+    environment: Literal["local", "production"] = "production"
+
     postgres_db: str
     postgres_user: str
     postgres_password: str

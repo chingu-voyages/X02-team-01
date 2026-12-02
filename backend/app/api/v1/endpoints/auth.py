@@ -29,7 +29,7 @@ from typing import Annotated
 from uuid import UUID
 
 import jwt
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Request, status
 from fastapi.responses import RedirectResponse
 from fastapi.security import HTTPAuthorizationCredentials
 from sqlalchemy import func
@@ -39,7 +39,7 @@ from app.api.deps import (
     bearer_scheme,
     get_current_mfa_user,
     get_current_subject,
-    require_contributor_or_administrator,
+    get_current_user,
 )
 from app.core.config import settings
 from app.core.security import (
@@ -62,6 +62,9 @@ from app.schemas.auth import (
 from app.schemas.manual_grading import GradingPermissionsOut
 from app.services import mfa_service
 from app.services.admin_user_service import can_grade_response_type
+from app.services.auth_throttle_service import (
+    authentication_throttle,
+)
 from app.services.mfa_service import (
     ChallengeLockedError,
     EnrollmentNotAllowedError,
@@ -140,6 +143,19 @@ def _learner_out(user: User) -> LearnerOut:
     )
 
 
+def _client_ip(request: Request | None) -> str:
+    """Story 1: the connecting client, preferring the platform proxy's
+    X-Forwarded-For value (Render terminates TLS at its edge)."""
+    if request is None:
+        return "unknown"
+    forwarded = request.headers.get("X-Forwarded-For")
+    if forwarded:
+        return forwarded.split(",")[0].strip()
+    if request.client is not None:
+        return request.client.host
+    return "unknown"
+
+
 @router.post(
     "/register",
     response_model=LearnerOut,
@@ -148,8 +164,10 @@ def _learner_out(user: User) -> LearnerOut:
 def register(
     payload: UserRegistrationIn,
     service: Annotated[RegistrationService, Depends(get_registration_service)],
+    request: Request,
 ) -> LearnerOut:
     """Create one learner account and start email verification (AC1/AC2)."""
+    authentication_throttle.check(f"register:{_client_ip(request)}")
     try:
         user = service.register(
             email=str(payload.email),
@@ -201,9 +219,13 @@ def verify(
 @router.post("/resend-verification", status_code=status.HTTP_200_OK)
 def resend_verification(
     payload: ResendVerificationIn,
+    request: Request,
     service: Annotated[RegistrationService, Depends(get_registration_service)],
 ) -> dict:
     """Rate-limited resend; generic response (no account enumeration)."""
+    authentication_throttle.check(f"resend:{payload.email.lower().strip()}")
+    authentication_throttle.check(f"resend:ip:{_client_ip(request)}")
+    authentication_throttle.record_failure(f"resend:{payload.email.lower().strip()}")
     try:
         service.resend(email=str(payload.email))
     except RateLimitError as exc:
@@ -222,6 +244,7 @@ def resend_verification(
 @router.post("/login", response_model=AuthTokenOut)
 def login(
     payload: LearnerLoginIn,
+    request: Request,
     session: Annotated[Session, Depends(get_session)],
 ) -> AuthTokenOut:
     """AC1: establish an authenticated learner session.
@@ -229,7 +252,22 @@ def login(
     Unknown email, wrong password, and hash-less accounts all produce the
     SAME generic 401 (no account enumeration). Unverified accounts get a
     distinct coded 403 guiding them to their pending verification email.
+
+    Story 1 (AC1–AC3): failed attempts are throttled per account AND per
+    client IP with an escalating cooldown; a generic 429 never reveals
+    whether the account exists.
     """
+    account_key = f"login:{payload.email.lower().strip()}"
+    ip_key = f"login:ip:{_client_ip(request)}"
+    for key in (account_key, ip_key):
+        remaining = authentication_throttle.check(key)
+        if remaining:
+            raise CodedAuthError(
+                status.HTTP_429_TOO_MANY_REQUESTS,
+                "RATE_LIMITED",
+                f"Too many failed attempts. Try again in {remaining} seconds.",
+            )
+
     user = session.exec(
         select(User)
         .where(func.lower(User.email) == payload.email.lower().strip())
@@ -238,6 +276,8 @@ def login(
     ).first()
 
     if user is None or user.hashed_password is None:
+        for key in (account_key, ip_key):
+            authentication_throttle.record_failure(key)
         raise CodedAuthError(
             status.HTTP_401_UNAUTHORIZED,
             "INVALID_CREDENTIALS",
@@ -245,11 +285,16 @@ def login(
         )
 
     if not verify_password(payload.password, user.hashed_password):
+        for key in (account_key, ip_key):
+            authentication_throttle.record_failure(key)
         raise CodedAuthError(
             status.HTTP_401_UNAUTHORIZED,
             "INVALID_CREDENTIALS",
             "Invalid email or password",
         )
+
+    authentication_throttle.reset(account_key)
+    authentication_throttle.reset(ip_key)
 
     if not user.is_verified:
         raise HTTPException(
@@ -325,10 +370,13 @@ def logout(
 
 @router.post("/forgot-password", status_code=status.HTTP_200_OK)
 def forgot_password(
+    request: Request,
     payload: PasswordResetRequestIn,
     session: Annotated[Session, Depends(get_session)],
 ) -> dict:
     """JHEP-124 AC1/AC4: generic, rate-limited, enumeration-safe."""
+    authentication_throttle.check(f"forgot:ip:{_client_ip(request)}")
+    authentication_throttle.record_failure(f"forgot:ip:{_client_ip(request)}")
     try:
         request_reset(session, email=str(payload.email))
     except ResetRateLimitError as exc:
@@ -465,6 +513,7 @@ def mfa_enroll_verify(
 
 @router.post("/mfa/verify", status_code=status.HTTP_200_OK)
 def mfa_verify(
+    request: Request,
     payload: dict,
     session: Annotated[Session, Depends(get_session)],
     credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(bearer_scheme)],
@@ -498,6 +547,15 @@ def mfa_verify(
             "Start again with your email and password",
         ) from exc
 
+    mfa_key = f"mfa-verify:{subject}"
+    remaining = authentication_throttle.check(mfa_key)
+    if remaining:
+        raise CodedAuthError(
+            status.HTTP_429_TOO_MANY_REQUESTS,
+            "RATE_LIMITED",
+            f"Too many failed attempts. Try again in {remaining} seconds.",
+        )
+
     try:
         user_id = UUID(subject)
     except (TypeError, ValueError) as exc:
@@ -524,10 +582,12 @@ def mfa_verify(
                 session, user=user, challenge_id=challenge_id, code=code
             )
     except InvalidMfaCodeError as exc:
+        authentication_throttle.record_failure(mfa_key)
         raise CodedAuthError(
             status.HTTP_400_BAD_REQUEST, "INVALID_MFA_CODE", str(exc)
         ) from exc
     except ChallengeLockedError as exc:
+        authentication_throttle.record_failure(mfa_key)
         raise CodedAuthError(
             status.HTTP_403_FORBIDDEN, "MFA_CHALLENGE_LOCKED", str(exc)
         ) from exc
@@ -535,6 +595,8 @@ def mfa_verify(
         raise CodedAuthError(
             status.HTTP_409_CONFLICT, "MFA_NOT_AVAILABLE", str(exc)
         ) from exc
+
+    authentication_throttle.reset(mfa_key)
 
     token = create_access_token_for_learner(
         user,
@@ -566,9 +628,15 @@ def mfa_status(
 
 @router.get("/grading-permissions", response_model=GradingPermissionsOut)
 def grading_permissions(
-    actor: Annotated[User, Depends(require_contributor_or_administrator)],
+    actor: Annotated[User, Depends(get_current_user)],
 ) -> GradingPermissionsOut:
-    """JHEP-192/JHEP-122: the signed-in reviewer's own permitted types.
+    """JHEP-192/JHEP-122: the signed-in account's own permitted types.
+
+    Contract §18 documents this route as a learner-safe mirror available
+    to ALL roles — Story 1 (security review) restored the guard to match
+    after it had drifted to contributor/administrator-only. Learners hold
+    no grading permissions by policy, so the mirror simply reports both
+    flags false.
 
     Flags are read from the database row on every request, so a revocation
     takes effect immediately without a token refresh (AC8).
