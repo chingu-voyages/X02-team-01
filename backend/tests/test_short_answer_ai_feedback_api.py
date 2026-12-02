@@ -8,6 +8,7 @@ from uuid import uuid4
 import httpx
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy import event
 from sqlmodel import Session, select
 from test_short_answer_ai_worker import envelope, run, seed, start_at
 from test_short_answer_ai_worker import isolated_engine as isolated_engine
@@ -262,6 +263,54 @@ def test_disabled_and_skipped_states(api, monkeypatch):
         client.get(learner_url(attempt, version), headers=auth(learner)).json()["state"]
         == "unavailable"
     )
+
+
+def test_worker_commit_during_feedback_read_is_not_a_terminal_skip(api):
+    client, db = api
+    attempt, version, learner = seed(db)
+    url = learner_url(attempt, version)
+    interleaved = False
+    provider_calls = []
+
+    def provider(request):
+        provider_calls.append(request)
+        return httpx.Response(200, json=envelope())
+
+    def commit_after_evaluation_read(
+        _connection, _cursor, statement, _parameters, _context, _executemany
+    ):
+        nonlocal interleaved
+        if (
+            not interleaved
+            and statement.lstrip().upper().startswith("SELECT")
+            and "short_answer_ai_evaluations" in statement
+        ):
+            # The SELECT has already taken its snapshot. Commit on a separate
+            # worker connection before the API consumes that snapshot.
+            interleaved = True
+            assert run(db, provider) == "ready"
+
+    event.listen(db, "after_cursor_execute", commit_after_evaluation_read)
+    try:
+        result = client.get(url, headers=auth(learner))
+    finally:
+        event.remove(db, "after_cursor_execute", commit_after_evaluation_read)
+
+    assert interleaved
+    assert result.status_code == 200
+    assert result.json() == {
+        "state": "pending",
+        "label": "AI-Assisted · Provisional",
+    }
+    assert client.get(url, headers=auth(learner)).json() == {
+        "state": "ready",
+        "label": "AI-Assisted · Provisional",
+        "improvements": "Mention confidentiality.",
+    }
+    assert len(provider_calls) == 1
+    with Session(db) as session:
+        assert len(session.exec(select(ShortAnswerAiDispatch)).all()) == 1
+        assert session.exec(select(ExamQuestionGrade)).all() == []
 
 
 def test_processing_and_failure_states(api):

@@ -5,6 +5,7 @@ import os
 from datetime import UTC, datetime, timedelta
 from uuid import UUID
 
+from sqlalchemy import and_
 from sqlmodel import Session, select
 
 from app.models import (
@@ -47,7 +48,9 @@ def _utc(value: datetime) -> datetime:
     return value.replace(tzinfo=UTC) if value.tzinfo is None else value.astimezone(UTC)
 
 
-def _pending_state(session: Session, response: ExamResponse) -> str:
+def _pending_state(
+    session: Session, response: ExamResponse, *, has_dispatch: bool
+) -> str:
     start_at = _activation()
     if (
         start_at is None
@@ -55,8 +58,7 @@ def _pending_state(session: Session, response: ExamResponse) -> str:
         or _utc(response.question_submitted_at) < start_at
     ):
         return "unavailable"
-    key = (response.attempt_id, response.question_version_id)
-    if session.get(ShortAnswerAiDispatch, key) is not None:
+    if has_dispatch:
         # Includes terminal skips and interrupted/missing evaluation records.
         return "unavailable"
     final_grade = session.exec(
@@ -164,9 +166,40 @@ def read_feedback(
         return _state("not_submitted")
     if version.review_status != "approved":
         return _state("unavailable")
-    row = session.get(ShortAnswerAiEvaluation, (attempt.id, version.id))
+    # The worker commits its evaluation and dispatch together. Read both in
+    # one statement so READ COMMITTED cannot observe different snapshots
+    # and mistake a concurrent claim for a terminal skip.
+    snapshot = session.exec(
+        select(ShortAnswerAiEvaluation, ShortAnswerAiDispatch.attempt_id)
+        .select_from(ExamResponse)
+        .outerjoin(
+            ShortAnswerAiEvaluation,
+            and_(
+                ShortAnswerAiEvaluation.attempt_id == ExamResponse.attempt_id,
+                ShortAnswerAiEvaluation.question_version_id
+                == ExamResponse.question_version_id,
+            ),
+        )
+        .outerjoin(
+            ShortAnswerAiDispatch,
+            and_(
+                ShortAnswerAiDispatch.attempt_id == ExamResponse.attempt_id,
+                ShortAnswerAiDispatch.question_version_id
+                == ExamResponse.question_version_id,
+            ),
+        )
+        .where(ExamResponse.id == response.id, ExamResponse.is_submitted.is_(True))
+        .execution_options(populate_existing=True)
+    ).first()
+    if snapshot is None:
+        return _state("not_submitted")
+    row, dispatch_attempt_id = snapshot
     if row is None:
-        return _state(_pending_state(session, response))
+        return _state(
+            _pending_state(
+                session, response, has_dispatch=dispatch_attempt_id is not None
+            )
+        )
     if row.status == "ready":
         return _ready_feedback(
             session, response, pinned, version, row, reviewer=reviewer
