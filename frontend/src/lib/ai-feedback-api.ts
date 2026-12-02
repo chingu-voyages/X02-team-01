@@ -10,7 +10,7 @@ export async function getAiFeedback(
 ): Promise<AiFeedback> {
   const attempt = encodeURIComponent(attemptId);
   const question = encodeURIComponent(questionId);
-  const path = audience === "reviewer"
+  const path = audience !== "learner"
     ? `/admin/grading/responses/${attempt}/${question}/ai-feedback`
     : `/exams/${attempt}/responses/${question}/ai-feedback`;
   const value = await apiRequest<unknown>(path, token, { method: "GET", signal });

@@ -212,5 +212,5 @@ export function useManualReview(attemptId: string, questionVersionId: string) {
     }
   }
 
-  return { ready, canReview, state, token, ...gradeFeedback, retry, recordGrade };
+  return { ready, canReview, state, token, role, ...gradeFeedback, retry, recordGrade };
 }

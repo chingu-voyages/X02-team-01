@@ -3,6 +3,7 @@ import { cleanup, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import CompletedQuestionReviewScreen from "@/features/exam-review/CompletedQuestionReviewScreen";
 import { ApiError } from "@/lib/api-client";
+import { getAiFeedback } from "@/lib/ai-feedback-api";
 import { getCompletedQuestionReview } from "@/lib/exam-question-review";
 import { getCompletedExamReview } from "@/lib/exam-review";
 import { getSavedQuestionState, saveJournalQuestion } from "@/lib/journal";
@@ -11,6 +12,7 @@ import { savedState, unsavedState } from "@/lib/journal.fixture";
 
 const { logout } = vi.hoisted(() => ({ logout: vi.fn() }));
 vi.mock("@/features/auth/AuthProvider", () => ({ useAuth: () => ({ logout }) }));
+vi.mock("@/lib/ai-feedback-api", () => ({ getAiFeedback: vi.fn() }));
 vi.mock("@/lib/exam-question-review", async (importOriginal) => ({ ...await importOriginal<typeof import("@/lib/exam-question-review")>(), getCompletedQuestionReview: vi.fn() }));
 vi.mock("@/lib/exam-review", async (importOriginal) => ({ ...await importOriginal<typeof import("@/lib/exam-review")>(), getCompletedExamReview: vi.fn() }));
 vi.mock("@/lib/journal", async (importOriginal) => ({ ...await importOriginal<typeof import("@/lib/journal")>(), getSavedQuestionState: vi.fn(), saveJournalQuestion: vi.fn(), removeJournalQuestion: vi.fn() }));
@@ -28,6 +30,26 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe("completed review and journal integration", () => {
+  it("keeps saved short-answer review guidance-only before and after saving", async () => {
+    load.mockResolvedValue({ ...detail, question_type: "short_answer", question_status: "pending_manual_grading", options: [], correct_option_ids: null,
+      submitted_response: { ...detail.submitted_response!, selected_option_ids: [], text_response: "A written answer" }, grading: null });
+    vi.mocked(getAiFeedback).mockResolvedValue({ state: "ready", provisional_score: 1, max_points: 2,
+      strengths: "Private strength", improvements: "Add a concrete example", criteria: [{ position: 1, awarded_points: 1, max_points: 2 }] });
+    const view = render(<CompletedQuestionReviewScreen attemptId={attemptId} questionVersionId={versionId} accessToken="token" />);
+    await screen.findByText("Add a concrete example");
+    expect(screen.queryByText(/Suggested score:/)).toBeNull();
+    await userEvent.setup().click(await screen.findByRole("button", { name: "Save question" }));
+    await screen.findByRole("button", { name: "Remove saved question" });
+    expect(save).toHaveBeenCalledWith(attemptId, versionId, "token", expect.any(AbortSignal));
+    view.unmount();
+    saved.mockResolvedValue(savedState);
+    render(<CompletedQuestionReviewScreen attemptId={attemptId} questionVersionId={versionId} accessToken="token" returnToJournal journalOffset={20} />);
+    expect(await screen.findByText("Add a concrete example")).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Back to journal" })).toBeTruthy();
+    expect(screen.queryByText(/Suggested score:/)).toBeNull();
+    expect(screen.queryByText("Private strength")).toBeNull();
+    expect(screen.queryByText("Suggested rubric breakdown")).toBeNull();
+  });
   it("offers saving only after completed review loads and preserves recorded content", async () => {
     render(<CompletedQuestionReviewScreen attemptId={attemptId} questionVersionId={versionId} accessToken="token" />);
     expect(screen.queryByRole("button", { name: "Save question" })).toBeNull();

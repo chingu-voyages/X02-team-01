@@ -37,7 +37,9 @@ describe("CompletedQuestionReviewScreen", () => {
       grading: { outcome: "manually_graded", points_earned: 2, max_points: 3, feedback: "Human feedback" } });
     vi.mocked(getAiFeedback).mockResolvedValue({ state: "ready", provisional_score: 1, max_points: 3, strengths: "Good start", improvements: "Explain more" });
     show(); await ready();
-    expect(await screen.findByText("Suggested score: 1 / 3")).toBeTruthy();
+    expect(await screen.findByText("Explain more")).toBeTruthy();
+    expect(screen.queryByText(/Suggested score:/)).toBeNull();
+    expect(screen.queryByText("Good start")).toBeNull();
     expect(screen.getByText("Score: 2 / 3")).toBeTruthy();
     expect(screen.getByText("Human feedback")).toBeTruthy();
   });

@@ -100,9 +100,30 @@ describe("ManualReviewScreen", () => {
 
     expect(await screen.findByText("They differ in scope.")).toBeTruthy();
     expect(screen.getByText("One is narrower.")).toBeTruthy();
-    expect(await screen.findByText("Suggested score: 1 / 2")).toBeTruthy();
+    expect(await screen.findByText("Consider adding an example.")).toBeTruthy();
     expect(screen.getByText("Provisional")).toBeTruthy();
-    expect(screen.getByText("Consider adding an example.")).toBeTruthy();
+    expect(screen.queryByText(/Suggested score:/)).toBeNull();
+    expect(screen.queryByText("Suggested rubric breakdown")).toBeNull();
+    expect(screen.queryByText("Good start.")).toBeNull();
+    expect((screen.getByLabelText("Score (0–2)") as HTMLInputElement).value).toBe("");
+  });
+
+  it("shows AI scores and rubric breakdown only in administrator review", async () => {
+    vi.mocked(useDemoSession).mockReturnValue({
+      token: "admin-token",
+      role: "administrator",
+      ready: true,
+      handleError: vi.fn(),
+    } as ReturnType<typeof useDemoSession>);
+    render(
+      <ManualReviewScreen
+        attemptId={attemptId}
+        questionVersionId={questionVersionId}
+      />,
+    );
+    expect(await screen.findByText("Suggested score: 1 / 2")).toBeTruthy();
+    expect(screen.getByText("Suggested rubric breakdown")).toBeTruthy();
+    expect(screen.getByText("Good start.")).toBeTruthy();
     expect((screen.getByLabelText("Score (0–2)") as HTMLInputElement).value).toBe("");
   });
 

@@ -139,9 +139,6 @@ def test_learner_read_only_allowlist_and_both_address_keys(api, monkeypatch):
             assert result.json() == {
                 "state": "ready",
                 "label": "AI-Assisted · Provisional",
-                "provisional_score": 1,
-                "max_points": 2,
-                "strengths": "Identifies transit protection.",
                 "improvements": "Mention confidentiality.",
             }
     with Session(db) as session:
@@ -207,10 +204,11 @@ def test_reviewer_permissions_and_immediate_revocation(api):
     headers = auth(reviewer)
     result = client.get(url, headers=headers)
     assert result.status_code == 200
-    assert result.json()["criteria"] == [
-        {"position": 1, "awarded_points": 1, "max_points": 2}
-    ]
-    assert "expected_answer" not in result.json()
+    assert result.json() == {
+        "state": "ready",
+        "label": "AI-Assisted · Provisional",
+        "improvements": "Mention confidentiality.",
+    }
     with Session(db) as session:
         row = session.get(User, reviewer)
         row.grade_short_answers = False
@@ -360,7 +358,29 @@ def test_administrator_mfa_gate_remains_required(api):
     )
     result = client.get(url, headers={"Authorization": f"Bearer {token}"})
     assert result.status_code == 200
-    assert result.json()["state"] == "ready"
+    assert result.json() == {
+        "state": "ready",
+        "label": "AI-Assisted · Provisional",
+        "provisional_score": 1,
+        "max_points": 2,
+        "strengths": "Identifies transit protection.",
+        "improvements": "Mention confidentiality.",
+        "criteria": [{"position": 1, "awarded_points": 1, "max_points": 2}],
+    }
+    # Demotion must take effect even with an existing administrator token.
+    with Session(db) as session:
+        user = session.get(User, admin)
+        user.role = "contributor"
+        user.grade_short_answers = True
+        session.add(user)
+        session.commit()
+    result = client.get(url, headers={"Authorization": f"Bearer {token}"})
+    assert result.status_code == 200
+    assert result.json() == {
+        "state": "ready",
+        "label": "AI-Assisted · Provisional",
+        "improvements": "Mention confidentiality.",
+    }
 
 
 def test_disabling_new_work_preserves_existing_permitted_feedback(api, monkeypatch):

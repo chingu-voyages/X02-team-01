@@ -14,27 +14,50 @@ beforeEach(() => { load.mockReset(); });
 afterEach(() => { cleanup(); vi.useRealTimers(); });
 
 describe("AiFeedbackPanel", () => {
-  it("shows provisional score as context, not a grade or form", async () => {
-    load.mockResolvedValue(ready);
-    render(<AiFeedbackPanel {...props} />);
-    expect(await screen.findByText("Suggested score: 1 / 2")).toBeTruthy();
-    expect(screen.getByText("Good start")).toBeTruthy();
-    expect(screen.getByText("Add detail")).toBeTruthy();
+  it.each(["learner", "reviewer"] as const)("shows only improvements to %s even with private fields present", async (audience) => {
+    load.mockResolvedValue({ ...ready, criteria: [{ position: 1, awarded_points: 1, max_points: 2 }] });
+    render(<AiFeedbackPanel {...props} audience={audience} />);
+    expect(await screen.findByText("Add detail")).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "How to improve" })).toBeTruthy();
+    expect(screen.queryByRole("heading", { name: "What they did well" })).toBeNull();
+    expect(screen.queryByRole("heading", { name: "Suggested improvements" })).toBeNull();
+    expect(screen.queryByText(/Suggested score:/)).toBeNull();
+    expect(screen.queryByText("Good start")).toBeNull();
+    expect(screen.queryByText("Suggested rubric breakdown")).toBeNull();
     expect(screen.getByText(/Only an authorized reviewer/)).toBeTruthy();
     expect(screen.queryByRole("textbox")).toBeNull();
   });
-  it.each([0, 1, 2])("shows a neutral provisional score of %s without learner rubric details", async (score) => {
+  it.each([0, 1, 2])("shows a neutral administrator-only provisional score of %s", async (score) => {
     load.mockResolvedValue({ ...ready, provisional_score: score, criteria: [{ position: 1, awarded_points: score, max_points: 2 }] });
-    render(<AiFeedbackPanel {...props} rubric={[{ position: 1, name: "Private criterion", points: 2 }]} />);
+    render(<AiFeedbackPanel {...props} audience="administrator" rubric={[{ position: 1, name: "Private criterion", points: 2 }]} />);
     const scoreText = await screen.findByText(`Suggested score: ${score} / 2`);
     expect(scoreText.classList.contains("text-brand-primary")).toBe(true);
     expect(screen.getByText("Provisional")).toBeTruthy();
     expect(screen.getByText("Not an official grade")).toBeTruthy();
-    expect(screen.getByText("Personalized learning guidance")).toBeTruthy();
-    expect(screen.queryByText("Suggested rubric breakdown")).toBeNull();
-    expect(screen.queryByText("Private criterion")).toBeNull();
+    expect(screen.getByText("Review assistance")).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "What they did well" })).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "Suggested improvements" })).toBeTruthy();
+    expect(screen.queryByRole("heading", { name: "How to improve" })).toBeNull();
+    expect(screen.getByText("Good start")).toBeTruthy();
+    expect(screen.getByText("Add detail")).toBeTruthy();
+    expect(screen.getByText("Suggested rubric breakdown")).toBeTruthy();
+    expect(screen.getByText("Private criterion")).toBeTruthy();
     expect(screen.queryByRole("spinbutton")).toBeNull();
     expect(screen.queryByRole("textbox")).toBeNull();
+  });
+  it("provides neutral guidance when no improvements were returned", async () => {
+    load.mockResolvedValue({ state: "ready", improvements: "" });
+    render(<AiFeedbackPanel {...props} />);
+    expect(await screen.findByText("No specific improvements suggested.")).toBeTruthy();
+    expect(screen.queryByText(/Suggested score:/)).toBeNull();
+  });
+  it("immediately clears administrator feedback when the audience changes", async () => {
+    load.mockResolvedValueOnce(ready).mockResolvedValueOnce({ state: "ready", improvements: "Add detail" });
+    const view = render(<AiFeedbackPanel {...props} audience="administrator" />);
+    await screen.findByText("Suggested score: 1 / 2");
+    view.rerender(<AiFeedbackPanel {...props} audience="reviewer" />);
+    expect(screen.queryByText(/Suggested score:/)).toBeNull();
+    expect(await screen.findByText("Add detail")).toBeTruthy();
   });
   it("renders no AI panel after a not-submitted response", async () => {
     load.mockResolvedValue({ state: "not_submitted" });
@@ -54,7 +77,7 @@ describe("AiFeedbackPanel", () => {
     expect(screen.queryByRole("button")).toBeNull();
   });
   it("renders feedback as text rather than HTML", async () => {
-    load.mockResolvedValue({ ...ready, strengths: "<img src=x onerror=alert(1)>" });
+    load.mockResolvedValue({ ...ready, improvements: "<img src=x onerror=alert(1)>" });
     const view = render(<AiFeedbackPanel {...props} />);
     expect(await screen.findByText("<img src=x onerror=alert(1)>")).toBeTruthy();
     expect(view.container.querySelector("img")).toBeNull();
@@ -81,7 +104,7 @@ describe("AiFeedbackPanel", () => {
     render(<AiFeedbackPanel {...props} />);
     await act(async () => { await vi.advanceTimersByTimeAsync(30000); });
     expect(load).toHaveBeenCalledTimes(2);
-    expect(screen.getByText("Suggested score: 1 / 2")).toBeTruthy();
+    expect(screen.getByText("Add detail")).toBeTruthy();
   });
   it("does not expose server errors or retry denied access", async () => {
     load.mockRejectedValue(new ApiError(403, "private detail"));
@@ -99,11 +122,11 @@ describe("AiFeedbackPanel", () => {
     await screen.findByText(/Feedback becomes available/);
     await act(async () => resolveOld(ready));
     expect(load.mock.calls[0][4].aborted).toBe(true);
-    expect(screen.queryByText("Good start")).toBeNull();
+    expect(screen.queryByText("Add detail")).toBeNull();
   });
-  it("shows a reviewer-only breakdown without filling any grade field", async () => {
+  it("shows an administrator-only breakdown without filling any grade field", async () => {
     load.mockResolvedValue({ ...ready, criteria: [{ position: 1, awarded_points: 1, max_points: 2 }] });
-    render(<AiFeedbackPanel {...props} audience="reviewer" rubric={[{ position: 1, name: "Accuracy", points: 2 }]} />);
+    render(<AiFeedbackPanel {...props} audience="administrator" rubric={[{ position: 1, name: "Accuracy", points: 2 }]} />);
     expect(await screen.findByText("Accuracy")).toBeTruthy();
     expect(screen.getByText("Review assistance")).toBeTruthy();
     expect(screen.getByText("Not an official grade")).toBeTruthy();

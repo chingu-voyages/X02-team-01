@@ -11,6 +11,7 @@ describe("read-only AI feedback API", () => {
   it.each([
     ["learner", "/exams/a%2Fb/responses/c%20d/ai-feedback"],
     ["reviewer", "/admin/grading/responses/a%2Fb/c%20d/ai-feedback"],
+    ["administrator", "/admin/grading/responses/a%2Fb/c%20d/ai-feedback"],
   ] as const)("uses the authenticated %s GET route", async (audience, path) => {
     request.mockResolvedValue({ state: "deferred" });
     expect(await getAiFeedback(audience, "a/b", "c d", "session", signal)).toEqual({ state: "deferred" });

@@ -3,7 +3,11 @@
 import pytest
 from pydantic import ValidationError
 
-from app.schemas.ai_feedback import AiFeedbackOut, ReviewerAiFeedbackOut
+from app.schemas.ai_feedback import (
+    AiFeedbackOut,
+    GuidanceAiFeedbackOut,
+    ReviewerAiFeedbackOut,
+)
 
 
 @pytest.mark.parametrize(
@@ -45,7 +49,7 @@ def valid_result():
         {"strengths": None},
     ],
 )
-def test_learner_contract_rejects_unsafe_or_unexpected_fields(extra):
+def test_internal_contract_rejects_unsafe_or_unexpected_fields(extra):
     with pytest.raises(ValidationError):
         AiFeedbackOut(**(valid_result() | extra))
 
@@ -55,9 +59,15 @@ def test_valid_reviewer_breakdown_and_learner_projection():
         **valid_result(),
         criteria=[{"position": 1, "awarded_points": 1, "max_points": 2}],
     )
-    learner = AiFeedbackOut.model_validate(review.model_dump(exclude={"criteria"}))
-    assert "criteria" not in learner.model_dump()
-    assert review.criteria[0].awarded_points == learner.provisional_score == 1
+    learner = GuidanceAiFeedbackOut(
+        state=review.state, improvements=review.improvements
+    )
+    assert learner.model_dump(exclude_none=True) == {
+        "state": "ready",
+        "label": "AI-Assisted · Provisional",
+        "improvements": "Mention integrity.",
+    }
+    assert review.criteria[0].awarded_points == review.provisional_score == 1
 
 
 @pytest.mark.parametrize(
@@ -76,3 +86,26 @@ def test_valid_reviewer_breakdown_and_learner_projection():
 def test_reviewer_breakdown_rejects_inconsistent_points(criteria):
     with pytest.raises(ValidationError):
         ReviewerAiFeedbackOut(**valid_result(), criteria=criteria)
+
+
+@pytest.mark.parametrize(
+    "extra",
+    [
+        {"provisional_score": 1},
+        {"max_points": 2},
+        {"strengths": "Good start"},
+        {"criteria": []},
+        {"expected_answer": "private"},
+    ],
+)
+def test_guidance_contract_rejects_private_fields(extra):
+    with pytest.raises(ValidationError):
+        GuidanceAiFeedbackOut(state="ready", improvements="Add detail", **extra)
+
+
+def test_guidance_contract_state_and_empty_improvement():
+    assert GuidanceAiFeedbackOut(state="ready", improvements="").improvements == ""
+    with pytest.raises(ValidationError):
+        GuidanceAiFeedbackOut(state="ready")
+    with pytest.raises(ValidationError):
+        GuidanceAiFeedbackOut(state="pending", improvements="Private")

@@ -1,5 +1,5 @@
 /** The only fields the UI accepts from the read-only AI feedback endpoints. */
-export type FeedbackAudience = "learner" | "reviewer";
+export type FeedbackAudience = "learner" | "reviewer" | "administrator";
 export type WaitingState =
   | "deferred"
   | "not_submitted"
@@ -17,9 +17,9 @@ export type AiFeedback =
   | { state: WaitingState }
   | {
       state: "ready";
-      provisional_score: number;
-      max_points: number;
-      strengths: string;
+      provisional_score?: number;
+      max_points?: number;
+      strengths?: string;
       improvements: string;
       criteria?: CriterionFeedback[];
     };
@@ -44,14 +44,19 @@ export function parseAiFeedback(value: unknown, audience: FeedbackAudience): AiF
       state === "processing" || state === "unavailable") {
     return { state };
   }
-  if (state !== "ready" || !integer(provisionalScore) || !integer(maxPoints) ||
+  if (state !== "ready" || !feedbackText(improvements)) {
+    throw new Error("Invalid AI feedback");
+  }
+  // Non-admin views accept only the improvement field, even if a stale or
+  // malformed server response also contains private scoring information.
+  if (audience !== "administrator") return { state, improvements };
+  if (!integer(provisionalScore) || !integer(maxPoints) ||
       maxPoints <= 0 || provisionalScore < 0 || provisionalScore > maxPoints ||
-      !feedbackText(strengths) || !feedbackText(improvements) ||
+      !feedbackText(strengths) ||
       !(strengths.trim() || improvements.trim())) {
     throw new Error("Invalid AI feedback");
   }
   const result: AiFeedback = { state, provisional_score: provisionalScore, max_points: maxPoints, strengths, improvements };
-  if (audience === "learner") return result;
   if (!Array.isArray(criteria) || criteria.length === 0 || criteria.length > 12) {
     throw new Error("Invalid AI rubric feedback");
   }

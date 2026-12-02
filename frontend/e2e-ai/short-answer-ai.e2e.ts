@@ -108,9 +108,10 @@ for (const mode of ["immediate", "deferred"] as const) {
     }
     expect(worker("ready")).toMatchObject({ outcome: "ready", calls: 1, dispatch_count: 1, reserved: 1175, score: 1, answer });
     expect(worker("idle")).toMatchObject({ outcome: "idle", calls: 0, dispatch_count: 1, score: 1 });
-    expect(await readFeedback()).toEqual({ state: "ready", label: "AI-Assisted · Provisional", provisional_score: 1, max_points: 2, strengths: "Identifies retaining work.", improvements: "Explain the next action." });
+    expect(await readFeedback()).toEqual({ state: "ready", label: "AI-Assisted · Provisional", improvements: "Explain the next action." });
     if (mode === "immediate") {
-      await expect(panel.getByText("Suggested score: 1 / 2", { exact: true })).toBeVisible();
+      await expect(panel.getByText("Explain the next action.", { exact: true })).toBeVisible();
+      await expect(panel.getByText(/Suggested score:/)).toHaveCount(0);
       await expectNoHorizontalOverflow(page);
       await testInfo.attach("active-feedback", { body: await page.screenshot({ fullPage: true }), contentType: "image/png" });
       await finish();
@@ -119,8 +120,9 @@ for (const mode of ["immediate", "deferred"] as const) {
     expect(pending).toMatchObject({ grading_complete: false, passed: null, pending_manual_grading_count: 3 });
     expect(pending.questions?.find((item) => item.question_version_id === short.id)?.status).toBe("pending_manual_grading");
     await page.goto(`/exams/${attempt.attempt_id}/review/questions/${short.id}`);
-    await expect(panel.getByText("Suggested score: 1 / 2", { exact: true })).toBeVisible();
-    await expect(panel.getByText("Identifies retaining work.")).toBeVisible();
+    await expect(panel.getByText("Explain the next action.", { exact: true })).toBeVisible();
+    await expect(panel.getByText(/Suggested score:/)).toHaveCount(0);
+    await expect(panel.getByText("Identifies retaining work.")).toHaveCount(0);
     await expect(panel.getByText("Suggested rubric breakdown")).toHaveCount(0);
     await expectNoHorizontalOverflow(page);
     await testInfo.attach("learner-review", { body: await page.screenshot({ fullPage: true }), contentType: "image/png" });
@@ -131,12 +133,15 @@ for (const mode of ["immediate", "deferred"] as const) {
       const reviewerHeaders = { Authorization: `Bearer ${token}` };
       const permitted = await page.request.get(reviewUrl, { headers: reviewerHeaders });
       expect(permitted.status()).toBe(200);
-      expect(await permitted.json()).toMatchObject({ state: "ready", criteria: [{ position: 1, awarded_points: 1, max_points: 2 }] });
+      expect(await permitted.json()).toEqual({ state: "ready", label: "AI-Assisted · Provisional", improvements: "Explain the next action." });
       await reviewer.goto(new URL("/login", page.url()).href);
       await reviewer.evaluate((value) => sessionStorage.setItem("jhep_auth_token", value), token);
       await reviewer.goto(new URL(`/admin/manual-grading/${attempt.attempt_id}/${short.id}`, page.url()).href);
       const reviewerPanel = reviewer.getByRole("region", { name: panelName });
-      await expect(reviewerPanel.getByText("Suggested rubric breakdown")).toBeVisible();
+      await expect(reviewerPanel.getByText("Explain the next action.")).toBeVisible();
+      await expect(reviewerPanel.getByText("Suggested rubric breakdown")).toHaveCount(0);
+      await expect(reviewerPanel.getByText(/Suggested score:/)).toHaveCount(0);
+      await expect(reviewerPanel.getByText("Identifies retaining work.")).toHaveCount(0);
       const score = reviewer.getByRole("spinbutton", { name: /Score/ });
       const feedback = reviewer.getByRole("textbox", { name: "Feedback (optional)" });
       await expect(score).toHaveValue("");
@@ -158,9 +163,10 @@ for (const mode of ["immediate", "deferred"] as const) {
       const final = await readResults();
       expect(final).toMatchObject({ grading_complete: true, passed: true });
       expect(final.questions?.find((item) => item.question_version_id === short.id)).toMatchObject({ points_earned: 2, max_points: 2, learner_response: answer, feedback: "Human assessment: full credit." });
-      expect(await readFeedback()).toMatchObject({ provisional_score: 1 });
+      expect(await readFeedback()).toEqual({ state: "ready", label: "AI-Assisted · Provisional", improvements: "Explain the next action." });
       await page.reload();
-      await expect(panel.getByText("Suggested score: 1 / 2", { exact: true })).toBeVisible();
+      await expect(panel.getByText("Explain the next action.", { exact: true })).toBeVisible();
+      await expect(panel.getByText(/Suggested score:/)).toHaveCount(0);
       await expect(page.getByText("Human assessment: full credit.", { exact: true })).toBeVisible();
     } finally {
       await reviewerContext.close();

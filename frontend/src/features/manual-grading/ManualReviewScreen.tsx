@@ -29,6 +29,7 @@ export default function ManualReviewScreen({
     canReview,
     state,
     token,
+    role,
     submitting,
     submitError,
     success,
@@ -90,7 +91,7 @@ export default function ManualReviewScreen({
         <div className="min-w-0 space-y-4">
           {detail.response_type === "short_answer" && token && (
             <AiFeedbackPanel
-              audience="reviewer"
+              audience={role === "administrator" ? "administrator" : "reviewer"}
               attemptId={attemptId}
               questionId={questionVersionId}
               token={token}

@@ -38,6 +38,22 @@ class AiFeedbackOut(BaseModel):
         return self
 
 
+class GuidanceAiFeedbackOut(BaseModel):
+    """Learner and contributor projection: improvement guidance only."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    state: FeedbackState
+    label: Literal["AI-Assisted · Provisional"] = LABEL
+    improvements: str | None = Field(default=None, max_length=600)
+
+    @model_validator(mode="after")
+    def check_state(self):
+        if (self.state == "ready") != (self.improvements is not None):
+            raise ValueError("Only ready feedback may contain improvements")
+        return self
+
+
 class AiCriterionOut(BaseModel):
     model_config = ConfigDict(extra="forbid")
 

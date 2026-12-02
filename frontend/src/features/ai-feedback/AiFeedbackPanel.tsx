@@ -128,6 +128,7 @@ export default function AiFeedbackPanel({ audience, attemptId, questionId, token
     error: "Unable to load AI feedback. The submitted answer is unaffected.",
   };
 
+  const showScore = audience === "administrator";
   const status = view.state === "ready" ? null : statusPresentation[view.state];
   const StatusIcon = status?.icon;
 
@@ -143,7 +144,7 @@ export default function AiFeedbackPanel({ audience, attemptId, questionId, token
         <div className="min-w-0 flex-1 basis-36 space-y-0.5">
           <h2 className="text-base font-bold">AI-assisted feedback</h2>
           <p className="text-xs leading-relaxed text-white/90">
-            {audience === "reviewer" ? "Review assistance" : "Personalized learning guidance"}
+            {audience !== "learner" ? "Review assistance" : "Personalized learning guidance"}
           </p>
         </div>
         <span className="rounded-full bg-brand-secondary px-2.5 py-1 text-xs font-bold text-brand-primary-dark">
@@ -155,15 +156,19 @@ export default function AiFeedbackPanel({ audience, attemptId, questionId, token
         <div aria-live="polite" aria-atomic="true" className="min-w-0 space-y-4 text-sm leading-relaxed">
           {view.state === "ready" ? (
             <>
-              <div className="min-w-0 space-y-1 rounded-xl border border-brand-border bg-white p-3 sm:p-4">
-                <p className="text-base font-bold tabular-nums text-brand-primary sm:text-lg">
-                  Suggested score: {view.provisional_score} / {view.max_points}
-                </p>
-                <p className="text-xs text-brand-text/75">Not an official grade</p>
-              </div>
-              <FeedbackSection icon={MessageSquare} heading="What you did well" content={view.strengths} />
-              <FeedbackSection icon={Lightbulb} heading="How to improve" content={view.improvements} />
-              {audience === "reviewer" && view.criteria && (
+              {showScore && view.provisional_score !== undefined && view.max_points !== undefined && (
+                <div className="min-w-0 space-y-1 rounded-xl border border-brand-border bg-white p-3 sm:p-4">
+                  <p className="text-base font-bold tabular-nums text-brand-primary sm:text-lg">
+                    Suggested score: {view.provisional_score} / {view.max_points}
+                  </p>
+                  <p className="text-xs text-brand-text/75">Not an official grade</p>
+                </div>
+              )}
+              {showScore && view.strengths && (
+                <FeedbackSection icon={MessageSquare} heading="What they did well" content={view.strengths} />
+              )}
+              <FeedbackSection icon={Lightbulb} heading={showScore ? "Suggested improvements" : "How to improve"} content={view.improvements.trim() || "No specific improvements suggested."} />
+              {showScore && view.criteria && (
                 <div className="space-y-2 border-t border-brand-secondary pt-3">
                   <h3 className="font-semibold text-brand-primary">Suggested rubric breakdown</h3>
                   <ul className="space-y-2">
