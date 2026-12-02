@@ -98,13 +98,26 @@ describe("AiFeedbackPanel", () => {
     expect(load).toHaveBeenCalledTimes(6);
     expect(screen.getByRole("button", { name: "Check feedback again" })).toBeTruthy();
   });
-  it("polls sequentially until feedback is ready", async () => {
+  it("moves from pending to processing to ready without a manual-review flash", async () => {
     vi.useFakeTimers();
-    load.mockResolvedValueOnce({ state: "processing" }).mockResolvedValueOnce(ready);
+    load.mockResolvedValueOnce({ state: "pending" })
+      .mockResolvedValueOnce({ state: "processing" })
+      .mockResolvedValueOnce(ready);
     render(<AiFeedbackPanel {...props} />);
-    await act(async () => { await vi.advanceTimersByTimeAsync(30000); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+    expect(screen.getByRole("heading", { name: "Awaiting evaluation" })).toBeTruthy();
+    expect(screen.queryByRole("heading", { name: "Manual review" })).toBeNull();
+    expect(load).toHaveBeenCalledTimes(1);
+    await act(async () => { await vi.advanceTimersByTimeAsync(5000); });
+    expect(screen.getByRole("heading", { name: "Generating feedback" })).toBeTruthy();
+    expect(screen.queryByRole("heading", { name: "Manual review" })).toBeNull();
     expect(load).toHaveBeenCalledTimes(2);
+    await act(async () => { await vi.advanceTimersByTimeAsync(5000); });
     expect(screen.getByText("Add detail")).toBeTruthy();
+    expect(screen.queryByRole("heading", { name: "Manual review" })).toBeNull();
+    expect(screen.queryByText(/Suggested score:/)).toBeNull();
+    await act(async () => { await vi.advanceTimersByTimeAsync(30000); });
+    expect(load).toHaveBeenCalledTimes(3);
   });
   it("does not expose server errors or retry denied access", async () => {
     load.mockRejectedValue(new ApiError(403, "private detail"));

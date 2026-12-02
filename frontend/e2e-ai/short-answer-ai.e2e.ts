@@ -91,6 +91,16 @@ for (const mode of ["immediate", "deferred"] as const) {
     await expect(panel).toHaveCount(0);
     await page.getByRole("textbox", { name: "Your answer", exact: true }).fill(answer);
     expect(worker("idle")).toMatchObject({ outcome: "idle", calls: 0, dispatch_count: 0 });
+    // Record transient UI states, not just the final visible result.
+    const feedbackTrace = mode === "immediate" ? await page.evaluateHandle(() => {
+      const headings: string[] = [];
+      const observer = new MutationObserver(() => {
+        const heading = document.querySelector('[aria-label="AI-assisted short-answer feedback"] h3')?.textContent;
+        if (heading && headings.at(-1) !== heading) headings.push(heading);
+      });
+      observer.observe(document.body, { subtree: true, childList: true, characterData: true });
+      return { headings, observer };
+    }) : null;
     await submitCurrent(page, attempt, short);
     expect(await readAnswer()).toMatchObject({ text_response: answer, is_submitted: true });
     const foreign = await loginViaApi(page, fixture.other_email, fixture.other_password);
@@ -112,6 +122,15 @@ for (const mode of ["immediate", "deferred"] as const) {
     if (mode === "immediate") {
       await expect(panel.getByText("Explain the next action.", { exact: true })).toBeVisible();
       await expect(panel.getByText(/Suggested score:/)).toHaveCount(0);
+      if (feedbackTrace) {
+        const headings = await feedbackTrace.evaluate((trace) => {
+          trace.observer.disconnect();
+          return trace.headings;
+        });
+        await feedbackTrace.dispose();
+        expect(headings).not.toContain("Manual review");
+        expect(headings).not.toContain("Feedback unavailable");
+      }
       await expectNoHorizontalOverflow(page);
       await testInfo.attach("active-feedback", { body: await page.screenshot({ fullPage: true }), contentType: "image/png" });
       await finish();
