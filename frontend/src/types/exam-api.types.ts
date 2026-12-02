@@ -100,6 +100,9 @@ export type PendingManualResponse = {
   question_preview: string;
   submitted_at: string | null;
   max_points: number;
+  exam_name?: string | null;
+  certification_name?: string | null;
+  question_text?: string | null;
 };
 
 export type ManualGradeQueueResponse = {

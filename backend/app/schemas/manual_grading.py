@@ -33,6 +33,9 @@ class PendingResponseOut(BaseModel):
     question_preview: str
     submitted_at: datetime | None
     max_points: int
+    exam_name: str | None = None
+    certification_name: str | None = None
+    question_text: str | None = None
 
 
 class ManualGradeQueueOut(BaseModel):

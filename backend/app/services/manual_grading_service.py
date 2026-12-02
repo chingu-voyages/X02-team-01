@@ -25,9 +25,10 @@ import logging
 from datetime import UTC, datetime
 from decimal import ROUND_HALF_UP, Decimal
 
-from sqlmodel import Session, select
+from sqlmodel import Session, col, select
 
 from app.models import (
+    ExamAttempt,
     ExamQuestionGrade,
     ExamResponse,
     ManualGradeHistory,
@@ -90,57 +91,60 @@ def pending_responses(
     else:
         requested = permitted
 
-    pending: list[dict] = []
-    for rtype in requested:
-        rows = session.exec(
-            select(ExamResponse, QuestionVersion, ExamQuestionGrade)
-            .join(
-                QuestionVersion,
-                QuestionVersion.id == ExamResponse.question_version_id,
-            )
-            .join(
-                ExamQuestionGrade,
-                (ExamQuestionGrade.attempt_id == ExamResponse.attempt_id)
-                & (
-                    ExamQuestionGrade.question_version_id
-                    == ExamResponse.question_version_id
-                ),
-            )
-            .where(
-                ExamResponse.is_submitted.is_(True),  # type: ignore[attr-defined]
-                ExamResponse.text_response.is_not(None),  # type: ignore[attr-defined]
-                ExamQuestionGrade.outcome == "ungraded",
-                QuestionVersion.question_type == rtype,
-            )
-        ).all()
-        for response, version, _grade in rows:
-            learner = session.get(User, _attempt_learner(session, response))
-            pending.append(
-                {
-                    "attempt_id": str(response.attempt_id),
-                    "question_version_id": str(response.question_version_id),
-                    "response_type": rtype,
-                    "learner_email": learner.email if learner else None,
-                    "learner_name": learner.full_name if learner else None,
-                    "question_preview": (
-                        version.question_text[:120] if version else ""
-                    ),
-                    "submitted_at": (
-                        response.question_submitted_at.isoformat()
-                        if response.question_submitted_at
-                        else None
-                    ),
-                    "max_points": _max_points(session, version),
-                }
-            )
-    return pending
+    if not requested:
+        return []
 
-
-def _attempt_learner(session: Session, response: ExamResponse):
-    from app.models import ExamAttempt
-
-    attempt = session.get(ExamAttempt, response.attempt_id)
-    return attempt.user_id if attempt else None
+    # A single ordered queue across both permitted response types. Use the
+    # attempt's historical exam identity, not the current exam configuration.
+    rows = session.exec(
+        select(ExamResponse, QuestionVersion, ExamAttempt, User)
+        .select_from(ExamResponse)
+        .join(
+            QuestionVersion,
+            QuestionVersion.id == ExamResponse.question_version_id,
+        )
+        .join(
+            ExamQuestionGrade,
+            (ExamQuestionGrade.attempt_id == ExamResponse.attempt_id)
+            & (
+                ExamQuestionGrade.question_version_id
+                == ExamResponse.question_version_id
+            ),
+        )
+        .join(ExamAttempt, ExamAttempt.id == ExamResponse.attempt_id)
+        .outerjoin(User, User.id == ExamAttempt.user_id)
+        .where(
+            ExamResponse.is_submitted.is_(True),  # type: ignore[attr-defined]
+            ExamResponse.text_response.is_not(None),  # type: ignore[attr-defined]
+            ExamQuestionGrade.outcome == "ungraded",
+            col(QuestionVersion.question_type).in_(requested),
+        )
+        .order_by(
+            col(ExamResponse.question_submitted_at).desc().nulls_last(),
+            ExamResponse.attempt_id,
+            ExamResponse.question_version_id,
+        )
+    ).all()
+    return [
+        {
+            "attempt_id": str(response.attempt_id),
+            "question_version_id": str(response.question_version_id),
+            "response_type": version.question_type,
+            "learner_email": learner.email if learner else None,
+            "learner_name": learner.full_name if learner else None,
+            "exam_name": attempt.exam_name_snapshot,
+            "certification_name": attempt.certification_name_snapshot,
+            "question_preview": version.question_text[:120],
+            "question_text": version.question_text,
+            "submitted_at": (
+                response.question_submitted_at.isoformat()
+                if response.question_submitted_at
+                else None
+            ),
+            "max_points": _max_points(session, version),
+        }
+        for response, version, attempt, learner in rows
+    ]
 
 
 def _max_points(session: Session, version: QuestionVersion) -> int:

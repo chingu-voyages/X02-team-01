@@ -335,6 +335,80 @@ def test_pending_queue_and_explicit_type_gate() -> None:
         harness.close()
 
 
+def test_pending_queue_shows_snapshot_and_newest_first() -> None:
+    harness = GradingHarness()
+    try:
+        original = harness.session.get(ExamAttempt, harness.attempt_id)
+        assert original is not None
+        original.exam_name_snapshot = "Original exam title"
+        original.certification_name_snapshot = "Computer Science"
+        original_response = harness.session.get(ExamResponse, harness.response_id)
+        assert original_response is not None
+        original_response.question_submitted_at = datetime(2025, 1, 1, tzinfo=UTC)
+        harness.session.add(original)
+        harness.session.add(original_response)
+        newer = ExamAttempt(
+            user_id=original.user_id,
+            certification_id=original.certification_id,
+            status="submitted",
+            question_count=1,
+            submitted_at=datetime(2025, 1, 2, tzinfo=UTC),
+        )
+        harness.session.add(newer)
+        harness.session.flush()
+        newer_id = newer.id
+        harness.session.add(
+            ExamAttemptQuestion(
+                attempt_id=newer_id,
+                question_id=harness.question_id,
+                question_version_id=harness.version_id,
+                position=1,
+            )
+        )
+        harness.session.add(
+            ExamResponse(
+                attempt_id=newer_id,
+                question_id=harness.question_id,
+                question_version_id=harness.version_id,
+                position=1,
+                text_response="Another response.",
+                is_submitted=True,
+                question_submitted_at=datetime(2025, 1, 2, tzinfo=UTC),
+            )
+        )
+        harness.session.add(
+            ExamQuestionGrade(
+                attempt_id=newer_id,
+                question_id=harness.question_id,
+                question_version_id=harness.version_id,
+                outcome="ungraded",
+                points_earned=0,
+            )
+        )
+        harness.session.commit()
+
+        for headers in (harness.admin_headers, harness.contributor_headers):
+            result = harness.client.get(
+                "/api/v1/admin/grading/pending", headers=headers
+            )
+            assert result.status_code == 200, result.text
+            items = result.json()["items"]
+            assert [item["attempt_id"] for item in items] == [
+                str(newer_id),
+                str(harness.attempt_id),
+            ]
+            assert items[0]["exam_name"] is None
+            assert items[1]["exam_name"] == "Original exam title"
+            assert items[1]["certification_name"] == "Computer Science"
+            assert items[1]["question_text"] == (
+                "Explain the difference between the two concepts."
+            )
+            assert all("expected_answer" not in item for item in items)
+            assert all("provisional_score" not in item for item in items)
+    finally:
+        harness.close()
+
+
 def test_detail_and_history_are_permission_gated() -> None:
     harness = GradingHarness()
     try:
