@@ -244,11 +244,13 @@ services. Blueprint config lives in [render.yaml](./render.yaml);
 
 ## Team
 
-- Yangchen Dema (Scrum Master): [GitHub](https://github.com/dema66) / [LinkedIn](https://www.linkedin.com/in/yangchendema/?isSelfProfile=true)
-- Lilla Tóth: [GitHub](https://github.com/Lilla-ctrl) / [LinkedIn](https://www.linkedin.com/in/lillatoth216/)
-- John Ezekiel: [GitHub](https://github.com/Sirius1616) / [LinkedIn](https://www.linkedin.com/in/john-ezekiel-dev/)
-- Juan Guzman: [GitHub](https://github.com/Pi-face) / [LinkedIn](https://www.linkedin.com/in/juan-guzman-24536643b/)
-- Elizabeth Aferi (Product Owner & Product Designer): [GitHub](https://github.com/eaferi) / [LinkedIn](https://linkedin.com/in/elizabeth-aferi)
+| Name | Role | GitHub | LinkedIn |
+|---|---|---|---|
+| Yangchen Dema | Scrum Master | [@dema66](https://github.com/dema66) | [Yangchen Dema](https://www.linkedin.com/in/yangchendema/?isSelfProfile=true) |
+| Lilla Tóth | Developer | [@Lilla-ctrl](https://github.com/Lilla-ctrl) | [Lilla Tóth](https://www.linkedin.com/in/lillatoth216/) |
+| John Ezekiel | Developer | [@Sirius1616](https://github.com/Sirius1616) | [John Ezekiel](https://www.linkedin.com/in/john-ezekiel-dev/) |
+| Juan Guzman | Developer | [@Pi-face](https://github.com/Pi-face) | [Juan Guzman](https://www.linkedin.com/in/juan-guzman-24536643b/) |
+| Elizabeth Aferi | Product Owner & Product Designer | [@eaferi](https://github.com/eaferi) | [Elizabeth Aferi](https://linkedin.com/in/elizabeth-aferi) |
 
 ---
 
