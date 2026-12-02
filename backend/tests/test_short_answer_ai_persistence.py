@@ -313,7 +313,7 @@ def test_postgres_duplicate_claim_completion_and_final_grade_isolation(
     assert row["provisional_score"] == 2
     assert row["criterion_points"] == [2, 0]
     assert row["provider"] == "openai"
-    assert row["prompt_version"] == "jhep-220-v1"
+    assert row["prompt_version"] == "jhep-220-v2"
     assert row["completed_at"] is not None
     assert session.execute(text("SELECT score FROM exam_results")).scalar_one() == 85
     assert (

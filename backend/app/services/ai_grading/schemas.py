@@ -8,6 +8,8 @@ import unicodedata
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
+from .screening import requires_manual_review
+
 if TYPE_CHECKING:
     from app.models.exam_attempt_question import ExamAttemptQuestion
     from app.models.exam_response import ExamResponse
@@ -151,6 +153,9 @@ def prepare_input(
         )
     ):
         raise EvaluationUnavailableError("unsafe_or_empty_input")
+
+    if requires_manual_review(response.text_response):
+        raise EvaluationUnavailableError("input_requires_manual_review")
 
     prepared = EvaluationInput(
         question=version.question_text,
