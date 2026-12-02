@@ -222,12 +222,19 @@ def test_security_headers_on_every_response(hardening: HardeningHarness) -> None
             headers={"X-Forwarded-For": "203.0.113.55"} if payload else {},
         )
         assert response.headers["Content-Security-Policy"] == "default-src 'self'"
-        assert response.headers["Content-Security-Policy"] == "default-src 'self'"
         assert response.headers["X-Frame-Options"] == "DENY"
         assert response.headers["X-Content-Type-Options"] == "nosniff"
         assert response.headers["Referrer-Policy"] == "strict-origin-when-cross-origin"
-        # Local development deliberately omits HSTS.
-        assert "Strict-Transport-Security" not in response.headers
+        # HSTS follows the environment: local omits it, deployed adds it.
+        from app.core.config import settings
+
+        if settings.environment == "local":
+            assert "Strict-Transport-Security" not in response.headers
+        else:
+            assert (
+                response.headers["Strict-Transport-Security"]
+                == "max-age=31536000; includeSubDomains"
+            )
 
 
 def test_hsts_only_outside_local(monkeypatch) -> None:
