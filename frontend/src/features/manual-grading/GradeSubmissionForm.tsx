@@ -23,6 +23,10 @@ export default function GradeSubmissionForm({
 }: GradeSubmissionFormProps) {
   const [score, setScore] = useState("");
   const [feedback, setFeedback] = useState("");
+  const finalGrade =
+    detail.current_grade?.outcome === "manually_graded"
+      ? detail.current_grade
+      : null;
 
   function handleSubmit(event: FormEvent) {
     event.preventDefault();
@@ -37,14 +41,14 @@ export default function GradeSubmissionForm({
     >
       <div>
         <h2 className="text-base font-bold text-brand-text">
-          {detail.current_grade ? "Revise final grade" : "Record final grade"}
+          {finalGrade ? "Revise final grade" : "Record final grade"}
         </h2>
 
-        {detail.current_grade && (
+        {finalGrade && (
           <p className="mt-1 text-sm text-brand-text/75">
-            Current: {detail.current_grade.points_earned}/
-            {detail.current_grade.max_points} by{" "}
-            {detail.current_grade.grader_role ?? "unknown reviewer"}
+            Current: {finalGrade.points_earned}/
+            {finalGrade.max_points} by{" "}
+            {finalGrade.grader_role ?? "unknown reviewer"}
           </p>
         )}
       </div>

@@ -4,6 +4,7 @@ from app.api.v1.endpoints import (
     admin,
     admin_practice_exams,
     admin_promotion,
+    ai_feedback,
     audit_log,
     auth,
     categories,
@@ -114,4 +115,9 @@ api_router.include_router(
     journal.router,
     prefix="/journal",
     tags=["journal"],
+)
+
+api_router.include_router(
+    ai_feedback.router,
+    tags=["ai-feedback"],
 )
