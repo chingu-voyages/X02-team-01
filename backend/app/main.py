@@ -2,7 +2,6 @@ import logging
 
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
-from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
 from app.api.v1.endpoints.auth import CodedAuthError
@@ -10,15 +9,39 @@ from app.api.v1.router import api_router
 from app.core.config import settings
 
 # Application instance served by uvicorn as `app.main:app`
+#
+# Story 1 (security hardening): the docs paths (/docs, /redoc,
+# /openapi.json) are gated per request by the environment setting (AC6)
+# — every deployment (ENVIRONMENT != local) returns 404 for them. The
+# gate lives in the middleware below so it is configuration-driven and
+# testable.
 app = FastAPI(title="JHEP API")
 
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=settings.cors_origins_list,
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
+_DOCS_PATHS = {"/docs", "/redoc", "/openapi.json"}
+
+
+@app.middleware("http")
+async def security_hardening(request: Request, call_next):
+    """Story 1 AC6/AC7: docs gating + standard security headers.
+
+    The API serves JSON only, so a conservative CSP costs nothing. HSTS
+    is emitted only outside local development, where TLS terminates at
+    the platform's proxy.
+    """
+    if request.url.path in _DOCS_PATHS and settings.environment != "local":
+        return JSONResponse(status_code=404, content={"detail": "Not Found"})
+
+    response = await call_next(request)
+    response.headers["Content-Security-Policy"] = "default-src 'self'"
+    response.headers["X-Frame-Options"] = "DENY"
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
+    if settings.environment != "local":
+        response.headers["Strict-Transport-Security"] = (
+            "max-age=31536000; includeSubDomains"
+        )
+    return response
+
 
 app.include_router(api_router, prefix="/api/v1")
 

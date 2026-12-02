@@ -287,10 +287,13 @@ def test_own_permissions_are_read_from_the_database() -> None:
         )
         assert contributor.json() == {"short_answer": True, "essay": False}
 
+        # Story 1 (security review): contract §18 documents this mirror
+        # for ALL roles — a learner sees both flags as false.
         learner = harness.client.get(
             "/api/v1/auth/grading-permissions", headers=harness.learner_headers
         )
-        assert learner.status_code == 403, learner.text
+        assert learner.status_code == 200, learner.text
+        assert learner.json() == {"short_answer": False, "essay": False}
 
         harness.unauthorized.grade_short_answers = True
         harness.session.add(harness.unauthorized)

@@ -253,13 +253,18 @@ def test_failed_attempts_lock_the_challenge(mfa_env) -> None:
         assert last.status_code == 403
         assert last.json()["code"] == "MFA_CHALLENGE_LOCKED"
 
-        # even a CORRECT code no longer works on the locked challenge
+        # even a CORRECT code no longer works on the locked challenge.
+        # Story 1 (AC3): five wrong codes also engage the authentication
+        # throttle, so the next attempt is the generic 429 rather than
+        # the challenge-lock 403 — correct credentials never sign in
+        # during a cooldown.
         correct = harness.client.post(
             "/api/v1/auth/mfa/verify",
             json={"code": pyotp.TOTP(secret).now()},
             headers={"Authorization": f"Bearer {challenge_token}"},
         )
-        assert correct.status_code == 403
+        assert correct.status_code == 429, correct.text
+        assert correct.json()["code"] == "RATE_LIMITED"
     finally:
         harness.close()
 
