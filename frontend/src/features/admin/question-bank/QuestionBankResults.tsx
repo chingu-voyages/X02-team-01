@@ -84,14 +84,14 @@ export default function QuestionBankResults({
               <th
                 role="columnheader"
                 scope="col"
-                className="w-[28%] px-4 py-3.5"
+                className="w-[25%] px-4 py-3.5"
               >
                 Question
               </th>
               <th
                 role="columnheader"
                 scope="col"
-                className="w-[23%] px-4 py-3.5"
+                className="w-[19%] px-4 py-3.5"
               >
                 Certification / Category
               </th>
@@ -105,7 +105,7 @@ export default function QuestionBankResults({
               <th
                 role="columnheader"
                 scope="col"
-                className="w-[13%] px-4 py-3.5"
+                className="w-[20%] px-4 py-3.5"
               >
                 Status
               </th>

@@ -42,10 +42,10 @@ export default function QuestionBankResults({ items, totalCount, page, pageSize,
         <table role="table" aria-label="Question Bank results" className="block w-full min-w-0 border-collapse text-left text-sm text-brand-text @min-[900px]/bank:table @min-[900px]/bank:table-fixed">
           <thead role="rowgroup" className="sr-only bg-brand-surface text-xs font-semibold uppercase tracking-wide text-brand-text/70 @min-[900px]/bank:not-sr-only @min-[900px]/bank:table-header-group">
             <tr role="row">
-              <th role="columnheader" scope="col" className="w-[28%] px-3 py-3">Question</th>
-              <th role="columnheader" scope="col" className="w-[23%] px-3 py-3">Certification / Category</th>
+              <th role="columnheader" scope="col" className="w-[25%] px-3 py-3">Question</th>
+              <th role="columnheader" scope="col" className="w-[19%] px-3 py-3">Certification / Category</th>
               <th role="columnheader" scope="col" className="w-[12%] px-3 py-3">Type / Difficulty</th>
-              <th role="columnheader" scope="col" className="w-[13%] px-3 py-3">Status</th>
+              <th role="columnheader" scope="col" className="w-[20%] px-3 py-3">Status</th>
               <th role="columnheader" scope="col" className="w-[12%] px-3 py-3">Media / Updated</th>
               <th role="columnheader" scope="col" className="w-[12%] px-3 py-3">Actions</th>
             </tr>
