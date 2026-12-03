@@ -1,5 +1,6 @@
 """JHEP-222: read-only access, visibility, and persisted-result integrity."""
 
+import json
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from unittest.mock import Mock
@@ -430,6 +431,138 @@ def test_administrator_mfa_gate_remains_required(api):
         "label": "AI-Assisted · Provisional",
         "improvements": "Mention confidentiality.",
     }
+
+
+def _add_pending_queue_grade(db, attempt_id, version_id):
+    with Session(db) as session:
+        version = session.get(QuestionVersion, version_id)
+        session.add(
+            ExamQuestionGrade(
+                attempt_id=attempt_id,
+                question_id=version.question_id,
+                question_version_id=version_id,
+                outcome="ungraded",
+                points_earned=0,
+                max_points=2,
+            )
+        )
+        session.commit()
+
+
+def _queue_admin_headers(db):
+    admin = add_user(db, "administrator")
+    now = datetime.now(UTC)
+    with Session(db) as session:
+        user = session.get(User, admin)
+        user.mfa_enrolled_at = now - timedelta(days=1)
+        session.add(user)
+        session.commit()
+    token = create_access_token(
+        str(admin), extra_claims={"mfa_verified_at": now.timestamp()}
+    )
+    return admin, {"Authorization": f"Bearer {token}"}
+
+
+@pytest.mark.parametrize("score", [0, 1])
+def test_queue_ai_summary_preserves_permissions_and_read_only_behavior(
+    api, monkeypatch, score
+):
+    client, db = api
+    attempt, version, learner = seed(db, attempt_status="submitted")
+    payload = envelope()
+    output = payload["output"][0]["content"][0]
+    feedback = json.loads(output["text"])
+    feedback["points"] = [score]
+    output["text"] = json.dumps(feedback)
+    assert run(db, lambda _: httpx.Response(200, json=payload)) == "ready"
+    _add_pending_queue_grade(db, attempt, version)
+    admin, admin_headers = _queue_admin_headers(db)
+    contributor = add_user(db, "contributor", True)
+    denied = add_user(db, "contributor", False)
+    monkeypatch.setattr(OpenAIProvider, "evaluate", forbid_provider)
+    url = "/api/v1/admin/grading/pending"
+
+    def item(headers):
+        result = client.get(url, headers=headers)
+        assert result.status_code == 200, result.text
+        assert result.headers["Cache-Control"] == "private, no-store"
+        assert result.json()["count"] == 1
+        row = result.json()["items"][0]
+        assert row["ai_feedback_state"] == "ready"
+        private_fields = {"criteria", "strengths", "improvements", "input_digest"}
+        assert private_fields.isdisjoint(row)
+        return row
+
+    assert item(admin_headers)["ai_suggested_score"] == score
+    assert item(auth(contributor))["ai_suggested_score"] is None
+    assert client.get(url, headers=auth(denied)).json()["items"] == []
+    assert client.get(url, headers=auth(learner)).status_code == 403
+    with Session(db) as session:
+        user = session.get(User, admin)
+        user.role = "contributor"
+        user.grade_short_answers = True
+        session.add(user)
+        session.commit()
+    assert item(admin_headers)["ai_suggested_score"] is None
+    with Session(db) as session:
+        assert len(session.exec(select(ShortAnswerAiDispatch)).all()) == 1
+        grade = session.exec(select(ExamQuestionGrade)).one()
+        assert grade.outcome == "ungraded"
+        assert grade.points_earned == 0
+
+
+def test_queue_respects_deferred_and_stale_feedback(api):
+    client, db = api
+    attempt, version, _ = ready(db)
+    _add_pending_queue_grade(db, attempt, version)
+    _, headers = _queue_admin_headers(db)
+    url = "/api/v1/admin/grading/pending"
+
+    def state(expected, score):
+        result = client.get(url, headers=headers)
+        assert result.status_code == 200, result.text
+        row = result.json()["items"][0]
+        assert row["ai_feedback_state"] == expected
+        assert row["ai_suggested_score"] == score
+
+    with Session(db) as session:
+        row = session.get(ExamAttempt, attempt)
+        row.feedback_mode = "deferred"
+        session.add(row)
+        session.commit()
+    state("deferred", None)
+    with Session(db) as session:
+        row = session.get(ExamAttempt, attempt)
+        row.status = "submitted"
+        row.submitted_at = datetime.now(UTC)
+        session.add(row)
+        session.commit()
+    state("ready", 1)
+    with Session(db) as session:
+        key = session.exec(
+            select(TextAnswerKey).where(TextAnswerKey.question_version_id == version)
+        ).one()
+        key.expected_answer = "Changed model answer."
+        session.add(key)
+        session.commit()
+    state("unavailable", None)
+
+
+def test_queue_pending_and_terminal_skip(api):
+    client, db = api
+    attempt, version, _ = seed(db, answer="Contact alice@example.test")
+    _add_pending_queue_grade(db, attempt, version)
+    _, headers = _queue_admin_headers(db)
+    url = "/api/v1/admin/grading/pending"
+    first = client.get(url, headers=headers)
+    assert first.status_code == 200, first.text
+    assert first.json()["items"][0]["ai_feedback_state"] == "pending"
+    assert first.json()["items"][0]["ai_suggested_score"] is None
+    assert run(db) == "skipped"
+    second = client.get(url, headers=headers)
+    assert second.status_code == 200, second.text
+    assert second.json()["items"][0]["ai_feedback_state"] == "unavailable"
+    assert second.json()["items"][0]["ai_suggested_score"] is None
 
 
 def test_disabling_new_work_preserves_existing_permitted_feedback(api, monkeypatch):

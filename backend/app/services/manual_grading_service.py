@@ -24,10 +24,12 @@ The flow (AC1–AC8):
 import logging
 from datetime import UTC, datetime
 from decimal import ROUND_HALF_UP, Decimal
+from uuid import UUID
 
-from sqlmodel import Session, select
+from sqlmodel import Session, col, select
 
 from app.models import (
+    ExamAttempt,
     ExamQuestionGrade,
     ExamResponse,
     ManualGradeHistory,
@@ -37,6 +39,11 @@ from app.models import (
     User,
 )
 from app.services.admin_user_service import can_grade_response_type
+from app.services.ai_grading.feedback import (
+    FeedbackNotFoundError,
+    read_feedback,
+    reviewer_pin,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -90,57 +97,116 @@ def pending_responses(
     else:
         requested = permitted
 
-    pending: list[dict] = []
-    for rtype in requested:
-        rows = session.exec(
-            select(ExamResponse, QuestionVersion, ExamQuestionGrade)
-            .join(
-                QuestionVersion,
-                QuestionVersion.id == ExamResponse.question_version_id,
-            )
-            .join(
-                ExamQuestionGrade,
-                (ExamQuestionGrade.attempt_id == ExamResponse.attempt_id)
-                & (
-                    ExamQuestionGrade.question_version_id
-                    == ExamResponse.question_version_id
-                ),
-            )
-            .where(
-                ExamResponse.is_submitted.is_(True),  # type: ignore[attr-defined]
-                ExamResponse.text_response.is_not(None),  # type: ignore[attr-defined]
-                ExamQuestionGrade.outcome == "ungraded",
-                QuestionVersion.question_type == rtype,
-            )
-        ).all()
-        for response, version, _grade in rows:
-            learner = session.get(User, _attempt_learner(session, response))
-            pending.append(
-                {
-                    "attempt_id": str(response.attempt_id),
-                    "question_version_id": str(response.question_version_id),
-                    "response_type": rtype,
-                    "learner_email": learner.email if learner else None,
-                    "learner_name": learner.full_name if learner else None,
-                    "question_preview": (
-                        version.question_text[:120] if version else ""
-                    ),
-                    "submitted_at": (
-                        response.question_submitted_at.isoformat()
-                        if response.question_submitted_at
-                        else None
-                    ),
-                    "max_points": _max_points(session, version),
-                }
-            )
-    return pending
+    if not requested:
+        return []
+
+    # A single ordered queue across both permitted response types. Use the
+    # attempt's historical exam identity, not the current exam configuration.
+    rows = session.exec(
+        select(ExamResponse, QuestionVersion, ExamAttempt, User)
+        .select_from(ExamResponse)
+        .join(
+            QuestionVersion,
+            QuestionVersion.id == ExamResponse.question_version_id,
+        )
+        .join(
+            ExamQuestionGrade,
+            (ExamQuestionGrade.attempt_id == ExamResponse.attempt_id)
+            & (
+                ExamQuestionGrade.question_version_id
+                == ExamResponse.question_version_id
+            ),
+        )
+        .join(ExamAttempt, ExamAttempt.id == ExamResponse.attempt_id)
+        .outerjoin(User, User.id == ExamAttempt.user_id)
+        .where(
+            ExamResponse.is_submitted.is_(True),  # type: ignore[attr-defined]
+            ExamResponse.text_response.is_not(None),  # type: ignore[attr-defined]
+            ExamQuestionGrade.outcome == "ungraded",
+            col(QuestionVersion.question_type).in_(requested),
+        )
+        .order_by(
+            col(ExamResponse.question_submitted_at).desc().nulls_last(),
+            ExamResponse.attempt_id,
+            ExamResponse.question_version_id,
+        )
+    ).all()
+    max_points = _queue_max_points(session, [version for _, version, _, _ in rows])
+    return [
+        {
+            "attempt_id": str(response.attempt_id),
+            "question_version_id": str(response.question_version_id),
+            "response_type": version.question_type,
+            "learner_email": learner.email if learner else None,
+            "learner_name": learner.full_name if learner else None,
+            "exam_name": attempt.exam_name_snapshot,
+            "certification_name": attempt.certification_name_snapshot,
+            "question_preview": version.question_text[:120],
+            "question_text": version.question_text,
+            "submitted_at": (
+                response.question_submitted_at.isoformat()
+                if response.question_submitted_at
+                else None
+            ),
+            "max_points": max_points[version.id],
+            **_queue_ai_summary(session, actor, attempt, version),
+        }
+        for response, version, attempt, learner in rows
+    ]
 
 
-def _attempt_learner(session: Session, response: ExamResponse):
-    from app.models import ExamAttempt
+def _queue_ai_summary(
+    session: Session, actor: User, attempt: ExamAttempt, version: QuestionVersion
+) -> dict:
+    """Only a state and a validated, administrator-only provisional score.
 
-    attempt = session.get(ExamAttempt, response.attempt_id)
-    return attempt.user_id if attempt else None
+    Reuse the feedback reader (including its release gate and atomic snapshot)
+    rather than treating raw worker records as displayable scores. The queue
+    has already enforced the actor's per-response-type grading permission.
+    """
+    if version.question_type != "short_answer":
+        return {"ai_feedback_state": None, "ai_suggested_score": None}
+    try:
+        pinned = reviewer_pin(session, attempt.id, version.id)
+        feedback = read_feedback(session, attempt=attempt, pinned=pinned)
+    except FeedbackNotFoundError:
+        return {"ai_feedback_state": "unavailable", "ai_suggested_score": None}
+    return {
+        "ai_feedback_state": feedback.state,
+        "ai_suggested_score": (
+            feedback.provisional_score
+            if actor.role == "administrator" and feedback.state == "ready"
+            else None
+        ),
+    }
+
+
+def _queue_max_points(
+    session: Session, versions: list[QuestionVersion]
+) -> dict[UUID, int]:
+    """Read point ceilings once per batch, preserving the legacy fallback."""
+    by_id = {version.id: version for version in versions}
+    version_ids = list(by_id)
+    points = dict.fromkeys(version_ids, 1)
+    # Bound bind-parameter counts even for unusually large queues.
+    for offset in range(0, len(version_ids), 1000):
+        batch = version_ids[offset : offset + 1000]
+        seen: set[UUID] = set()
+        duplicates: set[UUID] = set()
+        for version_id, maximum in session.exec(
+            select(TextAnswerKey.question_version_id, TextAnswerKey.max_points).where(
+                col(TextAnswerKey.question_version_id).in_(batch)
+            )
+        ).all():
+            if version_id in seen:
+                duplicates.add(version_id)
+            else:
+                points[version_id] = maximum
+                seen.add(version_id)
+        # Ambiguous legacy keys retain the existing detail/grade lookup behavior.
+        for version_id in duplicates:
+            points[version_id] = _max_points(session, by_id[version_id])
+    return points
 
 
 def _max_points(session: Session, version: QuestionVersion) -> int:

@@ -8,7 +8,7 @@ viewing, grading, and history access are all denied safely (AC2/AC3).
 from typing import Annotated, Literal
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from sqlmodel import Session
 
 from app.api.deps import require_contributor_or_administrator
@@ -66,11 +66,13 @@ def own_grading_permissions(
 
 @router.get("/grading/pending", response_model=ManualGradeQueueOut)
 def pending_manual_responses(
+    response: Response,
     actor: Annotated[User, Depends(require_contributor_or_administrator)],
     session: Annotated[Session, Depends(get_session)],
     response_type: Annotated[Literal["short_answer", "essay"] | None, Query()] = None,
 ) -> ManualGradeQueueOut:
     """Submitted written responses without a final grade (AC1)."""
+    response.headers["Cache-Control"] = "private, no-store"
     if response_type is not None and not can_grade_response_type(actor, response_type):
         raise _denied()
 

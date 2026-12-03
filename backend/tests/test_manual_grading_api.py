@@ -39,6 +39,8 @@ from app.models import (
     Question,
     QuestionVersion,
     RubricCriterion,
+    ShortAnswerAiDispatch,
+    ShortAnswerAiEvaluation,
     TextAnswerKey,
     User,
 )
@@ -112,6 +114,8 @@ class GradingHarness:
                 ExamQuestionGrade.__table__,
                 ExamResult.__table__,
                 ManualGradeHistory.__table__,
+                ShortAnswerAiDispatch.__table__,
+                ShortAnswerAiEvaluation.__table__,
             ],
         )
         self.session = Session(self.engine)
@@ -318,6 +322,11 @@ def test_pending_queue_and_explicit_type_gate() -> None:
         item = allowed.json()["items"][0]
         assert item["response_type"] == "short_answer"
         assert item["max_points"] == 2
+        assert item["ai_feedback_state"] == "unavailable"
+        assert item["ai_suggested_score"] is None
+        assert "criteria" not in item
+        assert "strengths" not in item
+        assert "improvements" not in item
 
         denied = harness.client.get(
             "/api/v1/admin/grading/pending?response_type=essay",
@@ -331,6 +340,116 @@ def test_pending_queue_and_explicit_type_gate() -> None:
             headers=harness.unauthorized_headers,
         )
         assert unauthorized.json()["count"] == 0
+    finally:
+        harness.close()
+
+
+@pytest.mark.parametrize("question_type", ["short_answer", "essay"])
+def test_pending_queue_shows_snapshot_and_newest_first(question_type: str) -> None:
+    harness = GradingHarness(question_type)
+    try:
+        if question_type == "essay":
+            harness.contributor.grade_essays = True
+            harness.session.add(harness.contributor)
+            harness.session.commit()
+        original = harness.session.get(ExamAttempt, harness.attempt_id)
+        assert original is not None
+        original.exam_name_snapshot = "Original exam title"
+        original.certification_name_snapshot = "Computer Science"
+        original_response = harness.session.get(ExamResponse, harness.response_id)
+        assert original_response is not None
+        original_response.question_submitted_at = datetime(2025, 1, 1, tzinfo=UTC)
+        harness.session.add(original)
+        harness.session.add(original_response)
+        newer = ExamAttempt(
+            user_id=original.user_id,
+            certification_id=original.certification_id,
+            status="submitted",
+            question_count=1,
+            submitted_at=datetime(2025, 1, 2, tzinfo=UTC),
+        )
+        harness.session.add(newer)
+        harness.session.flush()
+        newer_id = newer.id
+        harness.session.add(
+            ExamAttemptQuestion(
+                attempt_id=newer_id,
+                question_id=harness.question_id,
+                question_version_id=harness.version_id,
+                position=1,
+            )
+        )
+        harness.session.add(
+            ExamResponse(
+                attempt_id=newer_id,
+                question_id=harness.question_id,
+                question_version_id=harness.version_id,
+                position=1,
+                text_response="Another response.",
+                is_submitted=True,
+                question_submitted_at=datetime(2025, 1, 2, tzinfo=UTC),
+            )
+        )
+        harness.session.add(
+            ExamQuestionGrade(
+                attempt_id=newer_id,
+                question_id=harness.question_id,
+                question_version_id=harness.version_id,
+                outcome="ungraded",
+                points_earned=0,
+            )
+        )
+        harness.session.commit()
+
+        key_reads: list[str] = []
+
+        def count_key_reads(_conn, _cursor, statement, *_args) -> None:
+            if "from text_answer_keys" in statement.lower():
+                key_reads.append(statement)
+
+        for headers in (harness.admin_headers, harness.contributor_headers):
+            key_reads.clear()
+            sa.event.listen(harness.engine, "before_cursor_execute", count_key_reads)
+            try:
+                result = harness.client.get(
+                    "/api/v1/admin/grading/pending", headers=headers
+                )
+            finally:
+                sa.event.remove(
+                    harness.engine, "before_cursor_execute", count_key_reads
+                )
+            assert result.status_code == 200, result.text
+            items = result.json()["items"]
+            assert [item["max_points"] for item in items] == [2, 2]
+            if question_type == "essay":
+                # Two responses for one version must not issue two key reads.
+                assert len(key_reads) == 1
+            assert [item["attempt_id"] for item in items] == [
+                str(newer_id),
+                str(harness.attempt_id),
+            ]
+            assert items[0]["exam_name"] is None
+            assert items[1]["exam_name"] == "Original exam title"
+            assert items[1]["certification_name"] == "Computer Science"
+            assert items[1]["question_text"] == (
+                "Explain the difference between the two concepts."
+            )
+            assert all("expected_answer" not in item for item in items)
+            assert all("provisional_score" not in item for item in items)
+
+        if question_type == "essay":
+            key = harness.session.exec(
+                select(TextAnswerKey).where(
+                    TextAnswerKey.question_version_id == harness.version_id
+                )
+            ).one()
+            harness.session.delete(key)
+            harness.session.commit()
+            missing = harness.client.get(
+                "/api/v1/admin/grading/pending", headers=harness.admin_headers
+            )
+            assert missing.status_code == 200, missing.text
+            assert [item["max_points"] for item in missing.json()["items"]] == [1, 1]
     finally:
         harness.close()
 

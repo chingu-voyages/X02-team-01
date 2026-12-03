@@ -141,6 +141,21 @@ describe("ManualGradingQueue", () => {
     });
   });
 
+  it("removes AI scores after an administrator becomes a contributor, even if a stale API payload contains a score", async () => {
+    setSession("administrator");
+    vi.mocked(getPendingManualResponses).mockResolvedValue({
+      count: 1,
+      items: [{ ...queue.items[0], ai_feedback_state: "ready", ai_suggested_score: 0 }],
+    });
+    const { rerender } = render(<ManualGradingQueue />);
+    expect(await screen.findByText("0 / 2")).toBeTruthy();
+    setSession("contributor");
+    rerender(<ManualGradingQueue />);
+    expect(screen.queryByText("0 / 2")).toBeNull();
+    await screen.findByText("Explain the difference.");
+    expect(screen.queryByText("0 / 2")).toBeNull();
+  });
+
   it("blocks learners before fetching grading data", () => {
     setSession("learner");
     render(<ManualGradingQueue />);
