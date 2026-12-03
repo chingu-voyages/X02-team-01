@@ -242,11 +242,11 @@ def submit_and_start_review(
     assert in_review.json()["review_status"] == "in_review"
 
 
-def test_requested_changes_feedback_is_visible_to_owner_and_clears_after_edit(
+def test_requested_changes_feedback_persists_until_resubmission(
     client: TestClient,
     session: Session,
 ):
-    """Request Changes is the editable feedback path, unlike terminal Reject."""
+    """Saving a returned draft preserves feedback until the next submission."""
     contributor = create_user(session, UserRole.CONTRIBUTOR)
     administrator = create_user(session, UserRole.ADMINISTRATOR)
     certification, category = seed_catalog(session)
@@ -287,7 +287,69 @@ def test_requested_changes_feedback_is_visible_to_owner_and_clears_after_edit(
     assert edited.status_code == 200, edited.text
     assert edited.json()["review_status"] == "pending"
     assert edited.json()["publication_status"] == "draft"
-    assert edited.json()["review_note"] is None
+    assert edited.json()["review_note"] == review_note
+
+    path = f"/admin/questions/{question_id}"
+    version_id = UUID(edited.json()["question_version_id"])
+    version = session.get(QuestionVersion, version_id)
+    assert version is not None
+    assert version.reviewed_by_id == administrator.id
+    assert version.reviewed_at is not None
+    reviewed_at = version.reviewed_at
+
+    # Repeated edits and fresh reads must not remove the current feedback.
+    second_edit = client.patch(
+        path,
+        headers=question_revision_headers(client, path, auth_header(contributor)),
+        json={**edit_payload(category.id), "question_text": "Second revision"},
+    )
+    assert second_edit.status_code == 200, second_edit.text
+    assert second_edit.json()["review_note"] == review_note
+    session.refresh(version)
+    assert version.reviewed_at == reviewed_at
+    for actor in (contributor, administrator):
+        refreshed = client.get(path, headers=auth_header(actor))
+        assert refreshed.status_code == 200
+        assert refreshed.json()["review_note"] == review_note
+        rows = client.get(
+            "/admin/questions",
+            params={"review_status": "changes_requested"},
+            headers=auth_header(actor),
+        )
+        assert rows.status_code == 200
+        assert any(
+            row["question_id"] == str(question_id) and row["changes_requested"]
+            for row in rows.json()["items"]
+        )
+
+    other = create_user(session, UserRole.CONTRIBUTOR)
+    assert client.get(path, headers=auth_header(other)).status_code == 404
+
+    submitted = client.post(f"{path}/submit", headers=auth_header(contributor))
+    assert submitted.status_code == 200, submitted.text
+    assert submitted.json()["review_status"] == "submitted"
+    assert submitted.json()["review_note"] is None
+    session.refresh(version)
+    assert version.reviewed_by_id is None
+    assert version.reviewed_at is None
+
+    started = client.post(f"{path}/start-review", headers=auth_header(administrator))
+    assert started.status_code == 200, started.text
+    second_note = "Add a more precise explanation."
+    returned = client.post(
+        f"{path}/request-changes",
+        headers=auth_header(administrator),
+        json={"review_note": second_note},
+    )
+    assert returned.status_code == 200, returned.text
+    assert returned.json()["review_note"] == second_note
+    saved = client.patch(
+        path,
+        headers=question_revision_headers(client, path, auth_header(contributor)),
+        json=edit_payload(category.id),
+    )
+    assert saved.status_code == 200, saved.text
+    assert saved.json()["review_note"] == second_note
 
 
 def test_rejection_feedback_is_visible_but_rejected_question_cannot_be_edited(

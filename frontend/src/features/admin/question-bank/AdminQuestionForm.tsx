@@ -26,6 +26,7 @@ import {
 } from "@/lib/question-form-utils";
 import { useQuestionSubmission, type AdminQuestionFormProps } from "./useQuestionSubmission";
 import QuestionEditConflict from "./QuestionEditConflict";
+import QuestionReviewFeedback from "./QuestionReviewFeedback";
 
 export default function AdminQuestionForm(props: AdminQuestionFormProps) {
   const { mode, categories } = props;
@@ -263,6 +264,12 @@ export default function AdminQuestionForm(props: AdminQuestionFormProps) {
         }
         action={backAction}
       />
+
+      {initialQuestion?.publication_status === "draft" &&
+        initialQuestion.review_status === "pending" &&
+        initialQuestion.review_note && (
+          <QuestionReviewFeedback note={initialQuestion.review_note} />
+        )}
 
       {publishedRevision && (
         <div className="flex items-start gap-2.5 rounded-2xl border border-brand-secondary bg-brand-surface px-4 py-3.5 text-sm text-brand-text">

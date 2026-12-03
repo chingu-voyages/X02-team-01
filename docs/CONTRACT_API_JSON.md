@@ -915,7 +915,8 @@ Single-question create and edit use the same question validation rules reused by
 
 Authorized detail responses include `review_status`, `publication_status` and
 `review_note`. Request Changes returns the question to a pending draft with
-feedback; editing that draft clears the previous feedback. Rejection instead
+feedback. Draft edits retain the current feedback and reviewer metadata until
+resubmission, which clears them for the next review round. Rejection instead
 retains an inactive, read-only record and its reason. Editing active content
 is an Administrator-only revision operation, not an in-place overwrite.
 

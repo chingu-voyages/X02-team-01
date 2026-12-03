@@ -459,13 +459,19 @@ def edit_question_draft(
         version.allows_multiple_answers = payload.allows_multiple_answers
         version.explanation = payload.explanation
 
+        # A returned draft remains in rework until it is resubmitted.
+        # Retain the reviewer and timestamp alongside the current feedback.
+        returned_for_changes = version.review_status == "pending" and bool(
+            (version.review_note or "").strip()
+        )
         version.review_status = "pending"
         version.publication_status = "draft"
         version.submitted_by_id = actor_id
         version.submitted_at = submitted_at
-        version.reviewed_by_id = None
-        version.reviewed_at = None
-        version.review_note = None
+        if not returned_for_changes:
+            version.reviewed_by_id = None
+            version.reviewed_at = None
+            version.review_note = None
 
         existing_options = session.exec(
             select(AnswerOption).where(AnswerOption.question_version_id == version.id)
@@ -664,6 +670,10 @@ def submit_question_for_review(
     version.review_status = "submitted"
     version.submitted_by_id = actor.id
     version.submitted_at = datetime.now(UTC)
+    # Resubmission closes the current rework round, not a draft save.
+    version.reviewed_by_id = None
+    version.reviewed_at = None
+    version.review_note = None
 
     session.add(version)
     session.commit()
