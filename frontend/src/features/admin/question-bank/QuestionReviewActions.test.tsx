@@ -79,6 +79,18 @@ describe("JHEP-207 role-specific question review actions", () => {
     expect(button("Reject")).toBeTruthy();
     expect(startQuestionReview).toHaveBeenCalledWith("test-token", draft.question_id);
   });
+  it("allows the documented rejection path from Submitted", async () => {
+    vi.mocked(rejectManagedQuestion).mockResolvedValue(rejected);
+    const user = setup(submitted, "administrator", "reviewer");
+    expect(button("Start Review")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Approve & Publish" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Request Changes" })).toBeNull();
+    await user.click(button("Reject"));
+    await user.type(dialog().getByLabelText("Review reason (required)"), rejected.review_note!);
+    await user.click(dialog().getByRole("button", { name: "Confirm rejection" }));
+    expect(await screen.findByText("Question rejected and retained as inactive.")).toBeTruthy();
+    expect(rejectManagedQuestion).toHaveBeenCalledTimes(1);
+  });
   it("keeps review decisions unavailable to contributors during review", () => {
     setup(reviewing, "contributor");
     expect(screen.queryByRole("group", { name: "Question actions" })).toBeNull();
@@ -125,11 +137,17 @@ describe("JHEP-207 role-specific question review actions", () => {
     expect(screen.getByRole("link", { name: "Edit" })).toBeTruthy();
     expect(button("Submit for Review")).toBeTruthy();
   });
-  it("prevents administrators from publishing while changes are outstanding", () => {
-    setup({ ...draft, review_note: "Clarify the explanation." });
+  it("prevents administrators from publishing or submitting another user's returned draft", () => {
+    setup({ ...draft, review_note: "Clarify the explanation." }, "administrator", "reviewer");
     expect(screen.getByText("Clarify the explanation.")).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Approve & Publish" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Submit for Review" })).toBeNull();
     expect(screen.getByText(/wait for resubmission before publishing/)).toBeTruthy();
+  });
+  it("allows administrators to recover their own legacy returned draft", () => {
+    setup({ ...draft, review_note: "Clarify the explanation." });
+    expect(button("Submit for Review")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Approve & Publish" })).toBeNull();
   });
   it("retains rejected questions as inactive and removes edit/publish/submit actions", async () => {
     vi.mocked(rejectManagedQuestion).mockResolvedValue(rejected);

@@ -412,11 +412,13 @@ export default function QuestionReviewActions({
   const canEdit =
     !rejected && !retired && ((draft && (admin || owner)) || (published && admin));
   const changesRequested = draft && Boolean(question.review_note?.trim());
+  const canResubmitAdminDraft =
+    admin && changesRequested && Boolean(userId) && userId === question.created_by_id;
 
   const available: Action[] = [];
   if (!rejected && !retired) {
-    if (owner && draft) available.push("submit");
-    if (admin && submitted) available.push("start");
+    if ((owner && draft) || canResubmitAdminDraft) available.push("submit");
+    if (admin && submitted) available.push("start", "reject");
     if (admin && ((draft && !changesRequested) || reviewing)) available.push("publish");
     if (admin && reviewing) available.push("changes", "reject");
     if (admin && published) available.push("retire");
@@ -430,7 +432,7 @@ export default function QuestionReviewActions({
         ? "Published — this version is available for eligible future exams."
         : submitted
           ? admin
-            ? "Submitted — select Start Review before making a review decision."
+            ? "Submitted — start review to approve or request changes, or reject with a reason."
             : "Submitted — waiting for an administrator to start review."
           : reviewing
             ? admin
@@ -438,7 +440,7 @@ export default function QuestionReviewActions({
               : "In Review — an administrator is reviewing your submission."
             : draft
               ? changesRequested
-                ? admin
+                ? admin && !canResubmitAdminDraft
                   ? "Changes requested — wait for resubmission before publishing."
                   : "Changes requested — review the feedback before editing or resubmitting."
                 : admin

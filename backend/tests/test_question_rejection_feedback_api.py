@@ -242,6 +242,67 @@ def submit_and_start_review(
     assert in_review.json()["review_status"] == "in_review"
 
 
+def test_submission_requires_ownership_and_the_correct_role(
+    client: TestClient,
+    session: Session,
+):
+    contributor = create_user(session, UserRole.CONTRIBUTOR)
+    other = create_user(session, UserRole.CONTRIBUTOR)
+    administrator = create_user(session, UserRole.ADMINISTRATOR)
+    learner = create_user(session, UserRole.LEARNER)
+    certification, category = seed_catalog(session)
+    question_id = create_question(client, contributor, certification, category)
+    path = f"/admin/questions/{question_id}"
+
+    for user in (other, administrator, learner):
+        denied = client.post(f"{path}/submit", headers=auth_header(user))
+        assert denied.status_code == 403, denied.text
+        unchanged = client.get(path, headers=auth_header(contributor)).json()
+        assert unchanged["review_status"] == "pending"
+        assert unchanged["publication_status"] == "draft"
+
+    admin_question = create_question(client, administrator, certification, category)
+    admin_path = f"/admin/questions/{admin_question}"
+    denied = client.post(f"{admin_path}/submit", headers=auth_header(administrator))
+    assert denied.status_code == 403, denied.text
+    assert client.get(admin_path, headers=auth_header(administrator)).json()[
+        "review_status"
+    ] == "pending"
+
+    submitted = client.post(f"{path}/submit", headers=auth_header(contributor))
+    assert submitted.status_code == 200, submitted.text
+    assert submitted.json()["review_status"] == "submitted"
+    assert submitted.json()["publication_status"] == "draft"
+    duplicate = client.post(f"{path}/submit", headers=auth_header(contributor))
+    assert duplicate.status_code == 409, duplicate.text
+
+
+def test_administrator_can_recover_own_legacy_returned_draft(
+    client: TestClient,
+    session: Session,
+):
+    administrator = create_user(session, UserRole.ADMINISTRATOR)
+    other = create_user(session, UserRole.ADMINISTRATOR)
+    certification, category = seed_catalog(session)
+    question_id = create_question(client, administrator, certification, category)
+    path = f"/admin/questions/{question_id}"
+    detail = client.get(path, headers=auth_header(administrator)).json()
+    version = session.get(QuestionVersion, UUID(detail["question_version_id"]))
+    assert version is not None
+    # Earlier API versions could return administrator-authored submissions.
+    version.review_note = "Legacy requested changes."
+    session.add(version)
+    session.commit()
+
+    denied = client.post(f"{path}/submit", headers=auth_header(other))
+    assert denied.status_code == 403, denied.text
+    recovered = client.post(f"{path}/submit", headers=auth_header(administrator))
+    assert recovered.status_code == 200, recovered.text
+    assert recovered.json()["review_status"] == "submitted"
+    assert recovered.json()["publication_status"] == "draft"
+    assert recovered.json()["review_note"] is None
+
+
 def test_requested_changes_feedback_persists_until_resubmission(
     client: TestClient,
     session: Session,

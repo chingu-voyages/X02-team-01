@@ -653,19 +653,31 @@ def submit_question_for_review(
     *,
     actor: User,
 ) -> QuestionBankDetails:
-    """JHEP-119 AC1: a Contributor submits THEIR OWN valid Draft toward
-    review. Submission never publishes; the ownership is enforced by the
-    actor scoping (a Contributor can only ever reach their own
-    questions)."""
+    """Submit an owned contributor draft; never publish during submission.
+
+    Administrators may resubmit their own previously returned drafts to
+    recover legacy review records, but otherwise use direct publication.
+    """
     question = lock_question(session, question_id)
 
     if question is None:
         raise QuestionBankNotFoundError("Question not found")
 
-    if not _question_visible_to_actor(question, actor):
+    if question.created_by_id != actor.id or actor.role not in (
+        UserRole.CONTRIBUTOR,
+        UserRole.ADMINISTRATOR,
+    ):
         raise QuestionBankNotAuthorizedError("You can only submit your own questions")
 
     version = _latest_version(session, question.id)
+    if actor.role == UserRole.ADMINISTRATOR and not (
+        version.publication_status == "draft"
+        and version.review_status == "pending"
+        and (version.review_note or "").strip()
+    ):
+        raise QuestionBankNotAuthorizedError(
+            "Administrators can only resubmit their own returned drafts"
+        )
 
     if version.publication_status != "draft" or version.review_status != "pending":
         raise QuestionReviewTransitionError(

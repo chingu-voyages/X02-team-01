@@ -267,11 +267,19 @@ def test_failed_revision_releases_lock_for_waiting_editor(isolated_engine):
 @pytest.mark.parametrize("action", ["start", "changes", "reject"])
 def test_retired_review_revision_cannot_reopen(isolated_engine, action):
     db = isolated_engine
-    actor_id, question_id, _, payload = _seed(db, active=True)
     with Session(db) as session:
-        actor = _actor(session, actor_id)
-        _edit(session, actor_id, question_id, payload)
-        questions.submit_question_for_review(session, question_id, actor=actor)
+        actor = create_user(session, UserRole.ADMINISTRATOR)
+        owner = create_user(session, UserRole.CONTRIBUTOR)
+        certification, category = seed_scope(session)
+        created = create_draft(
+            session, owner=owner, certification=certification, category=category
+        )
+        question_id = created.question_id
+        questions.submit_question_for_review(session, question_id, actor=owner)
+        questions.start_question_review(session, question_id, actor=actor)
+        questions.publish_question_draft(session, question_id, actor=actor)
+        _edit(session, actor.id, question_id, revision_payload(category))
+        questions.submit_question_for_review(session, question_id, actor=owner)
         if action != "start":
             questions.start_question_review(session, question_id, actor=actor)
         retire_question(session, question_id)
