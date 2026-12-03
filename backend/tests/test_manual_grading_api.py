@@ -344,9 +344,14 @@ def test_pending_queue_and_explicit_type_gate() -> None:
         harness.close()
 
 
-def test_pending_queue_shows_snapshot_and_newest_first() -> None:
-    harness = GradingHarness()
+@pytest.mark.parametrize("question_type", ["short_answer", "essay"])
+def test_pending_queue_shows_snapshot_and_newest_first(question_type: str) -> None:
+    harness = GradingHarness(question_type)
     try:
+        if question_type == "essay":
+            harness.contributor.grade_essays = True
+            harness.session.add(harness.contributor)
+            harness.session.commit()
         original = harness.session.get(ExamAttempt, harness.attempt_id)
         assert original is not None
         original.exam_name_snapshot = "Original exam title"
@@ -396,12 +401,29 @@ def test_pending_queue_shows_snapshot_and_newest_first() -> None:
         )
         harness.session.commit()
 
+        key_reads: list[str] = []
+
+        def count_key_reads(_conn, _cursor, statement, *_args) -> None:
+            if "from text_answer_keys" in statement.lower():
+                key_reads.append(statement)
+
         for headers in (harness.admin_headers, harness.contributor_headers):
-            result = harness.client.get(
-                "/api/v1/admin/grading/pending", headers=headers
-            )
+            key_reads.clear()
+            sa.event.listen(harness.engine, "before_cursor_execute", count_key_reads)
+            try:
+                result = harness.client.get(
+                    "/api/v1/admin/grading/pending", headers=headers
+                )
+            finally:
+                sa.event.remove(
+                    harness.engine, "before_cursor_execute", count_key_reads
+                )
             assert result.status_code == 200, result.text
             items = result.json()["items"]
+            assert [item["max_points"] for item in items] == [2, 2]
+            if question_type == "essay":
+                # Two responses for one version must not issue two key reads.
+                assert len(key_reads) == 1
             assert [item["attempt_id"] for item in items] == [
                 str(newer_id),
                 str(harness.attempt_id),
@@ -414,6 +436,20 @@ def test_pending_queue_shows_snapshot_and_newest_first() -> None:
             )
             assert all("expected_answer" not in item for item in items)
             assert all("provisional_score" not in item for item in items)
+
+        if question_type == "essay":
+            key = harness.session.exec(
+                select(TextAnswerKey).where(
+                    TextAnswerKey.question_version_id == harness.version_id
+                )
+            ).one()
+            harness.session.delete(key)
+            harness.session.commit()
+            missing = harness.client.get(
+                "/api/v1/admin/grading/pending", headers=harness.admin_headers
+            )
+            assert missing.status_code == 200, missing.text
+            assert [item["max_points"] for item in missing.json()["items"]] == [1, 1]
     finally:
         harness.close()
 

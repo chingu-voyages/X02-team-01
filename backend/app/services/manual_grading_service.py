@@ -24,6 +24,7 @@ The flow (AC1–AC8):
 import logging
 from datetime import UTC, datetime
 from decimal import ROUND_HALF_UP, Decimal
+from uuid import UUID
 
 from sqlmodel import Session, col, select
 
@@ -130,6 +131,7 @@ def pending_responses(
             ExamResponse.question_version_id,
         )
     ).all()
+    max_points = _queue_max_points(session, [version for _, version, _, _ in rows])
     return [
         {
             "attempt_id": str(response.attempt_id),
@@ -146,7 +148,7 @@ def pending_responses(
                 if response.question_submitted_at
                 else None
             ),
-            "max_points": _max_points(session, version),
+            "max_points": max_points[version.id],
             **_queue_ai_summary(session, actor, attempt, version),
         }
         for response, version, attempt, learner in rows
@@ -177,6 +179,34 @@ def _queue_ai_summary(
             else None
         ),
     }
+
+
+def _queue_max_points(
+    session: Session, versions: list[QuestionVersion]
+) -> dict[UUID, int]:
+    """Read point ceilings once per batch, preserving the legacy fallback."""
+    by_id = {version.id: version for version in versions}
+    version_ids = list(by_id)
+    points = dict.fromkeys(version_ids, 1)
+    # Bound bind-parameter counts even for unusually large queues.
+    for offset in range(0, len(version_ids), 1000):
+        batch = version_ids[offset : offset + 1000]
+        seen: set[UUID] = set()
+        duplicates: set[UUID] = set()
+        for version_id, maximum in session.exec(
+            select(TextAnswerKey.question_version_id, TextAnswerKey.max_points).where(
+                col(TextAnswerKey.question_version_id).in_(batch)
+            )
+        ).all():
+            if version_id in seen:
+                duplicates.add(version_id)
+            else:
+                points[version_id] = maximum
+                seen.add(version_id)
+        # Ambiguous legacy keys retain the existing detail/grade lookup behavior.
+        for version_id in duplicates:
+            points[version_id] = _max_points(session, by_id[version_id])
+    return points
 
 
 def _max_points(session: Session, version: QuestionVersion) -> int:
