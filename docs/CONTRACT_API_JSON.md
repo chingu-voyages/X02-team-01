@@ -238,7 +238,7 @@ Bulk-imported questions begin as `pending / draft`, so they are not learner-visi
 | PATCH | `/api/v1/admin/questions/{question_id}/images/{image_id}` | CURRENT | Contributor/Admin* |
 | DELETE | `/api/v1/admin/questions/{question_id}/images/{image_id}` | CURRENT | Contributor/Admin* |
 | POST | `/api/v1/admin/questions/{question_id}/publish` | CURRENT | Admin |
-| POST | `/api/v1/admin/questions/{question_id}/submit` | CURRENT (JHEP-119) | Contributor (own draft) / Admin API* |
+| POST | `/api/v1/admin/questions/{question_id}/submit` | CURRENT (JHEP-119) | Owning Contributor / owning Admin (returned draft only) |
 | POST | `/api/v1/admin/questions/{question_id}/start-review` | CURRENT (JHEP-119) | Bearer + administrator |
 | POST | `/api/v1/admin/questions/{question_id}/request-changes` | CURRENT (JHEP-119) | Admin |
 | POST | `/api/v1/admin/questions/{question_id}/reject` | CURRENT | Admin |
@@ -857,9 +857,9 @@ pending / draft → submitted / draft → in_review / draft
 
 Returned drafts may be edited and resubmitted. Rejected/inactive records are
 retained and cannot be edited back into the active bank. The backend also
-permits rejecting a submitted question directly; the current UI guides the
-administrator through Start Review first. Administrator direct publication of
-a pending draft remains supported.
+permits rejecting a submitted question directly with a reason; the UI offers
+Start Review and Reject. Administrator direct publication of a pending draft
+without outstanding requested changes remains supported.
 
 Administrator editing an active question creates a new version:
 
@@ -892,7 +892,7 @@ Supported query parameters:
 | `category_id` | filter category |
 | `difficulty` | `easy`, `medium`, `hard` |
 | `question_type` | `multiple_choice`, `short_answer` |
-| `review_status` | `pending`, `submitted`, `in_review`, `approved`, `rejected` |
+| `review_status` | `pending`, `submitted`, `in_review`, `approved`, `rejected`, `unsubmitted`, `changes_requested`, `review_queue` |
 | `publication_status` | `draft`, `active`, `inactive`, `retired` |
 | `author_email` | filter author email within actor scope |
 | `has_image` | `true` / `false` |
@@ -901,7 +901,10 @@ Supported query parameters:
 
 When `page_size` is supplied, pagination occurs in SQL. `count` represents the total number of matching visible questions, not just the current page.
 
-Question Bank rows include `has_image`.
+Question Bank rows include `has_image` and `changes_requested`. The UI Draft
+filter uses `unsubmitted`; Changes Requested uses `changes_requested`. The
+legacy `pending` filter remains supported. `review_queue` combines submitted
+and in-review questions.
 
 ## 9.3 Create/detail/edit
 
@@ -949,19 +952,26 @@ The response never exposes `storage_key`.
 
 | Action (`POST /api/v1/admin/questions/{question_id}/...`) | Allowed source | Role |
 |---|---|---|
-| `submit` | pending / draft | Owning Contributor; API also permits Admin |
+| `submit` | pending / draft | Owning Contributor; owning Admin only for a returned draft |
 | `start-review` | submitted | Admin |
 | `request-changes` | in_review | Admin |
-| `publish` | pending / draft or in_review / draft | Admin |
+| `publish` | pending / draft without outstanding changes, or in_review / draft | Admin |
 | `reject` | submitted or in_review | Admin |
 | `retire` | existing retirement lifecycle | Admin |
 
 Request Changes and Reject accept `{ "review_note": "Reason" }`; the reason is
-required. Retirement uses `{ "confirm": true }`. The role-specific question
-detail UI does not offer Submit for Review to Administrators, and exposes
-Request Changes/Reject after Start Review. The API retains its existing broader
-Administrator submit and direct reject capabilities. Invalid sequential state
-transitions return `409`. Do not interpret UI visibility as an API permission change.
+required. Retirement uses `{ "confirm": true }`. Administrators may resubmit
+only their own returned drafts for legacy recovery; other administrator drafts
+use the direct publication path. Reject is available for submitted or in-review
+questions; Request Changes requires In Review. Invalid state transitions
+return `409`.
+
+All six individual workflow actions accept `X-Question-Edit-Revision`, composed
+of `question_version_id`, `last_updated`, `review_status`, and
+`publication_status`, joined with `|` using the exact detail-response values.
+The management UI sends this header. A supplied stale revision is rejected
+with `409` under the question lock; reload details before retrying. Headerless
+legacy callers retain the previous state-transition contract.
 
 ---
 
@@ -1909,17 +1919,18 @@ Contributor: Draft --submit(own only)--> Submitted
 Admin:       Submitted --start-review--> In Review
 Admin:       In Review --publish--> approved + active   (the existing atomic action)
 Admin:       In Review --request-changes(reason)--> pending/draft (the author reworks)
-Admin:       In Review --reject(reason)--> rejected + inactive (terminal, retained)
+Admin:       Submitted or In Review --reject(reason)--> rejected + inactive (terminal, retained)
 Admin:        pending/draft --publish directly--> approved + active (JHEP-159's path)
 ```
 
-- **Submit**: the UI offers this to the owning Contributor only; the API
-  also permits Administrators under its existing actor-scope rules. The
-  publication status stays `draft` — submission never publishes.
+- **Submit**: the UI and API allow the owning Contributor, plus the owning
+  Administrator for recovery of a returned draft. Publication status stays
+  `draft` — submission never publishes.
 - **Opening a submission changes nothing** (AC2): only Start Review
   moves Submitted → In Review, stamped with the reviewer.
 - **Request Changes** requires a reason; the reason is kept as the
-  version's review feedback and the author can edit/resubmit (AC3/AC4).
+  version's review feedback during draft edits and is cleared on resubmission
+  (AC3/AC4).
 - **Reject** requires a reason and the outcome is terminal:
   `publication_status: inactive` — retained, never silently reactivated
   by editing (AC4; the pre-JHEP-119 edit-reset behavior was removed).
