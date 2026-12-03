@@ -84,7 +84,7 @@ export default function QuestionBankResults({
               <th
                 role="columnheader"
                 scope="col"
-                className="w-[25%] px-4 py-3.5"
+                className="w-[23%] px-4 py-3.5"
               >
                 Question
               </th>
@@ -105,7 +105,7 @@ export default function QuestionBankResults({
               <th
                 role="columnheader"
                 scope="col"
-                className="w-[20%] px-4 py-3.5"
+                className="w-[22%] px-4 py-3.5"
               >
                 Status
               </th>
