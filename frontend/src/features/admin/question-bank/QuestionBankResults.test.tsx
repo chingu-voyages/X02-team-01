@@ -50,6 +50,25 @@ describe("QuestionBankResults", () => {
     expect(screen.queryByRole("link", { name: "Edit Q-33333333" })).toBeNull();
   });
 
+  it.each(["administrator", "contributor"] as const)("shows returned questions for %s", (role) => {
+    render(
+      <QuestionBankResults
+        items={[{ ...baseItem, review_status: "pending", changes_requested: true }]}
+        totalCount={1}
+        page={1}
+        pageSize={50}
+        onPageChange={vi.fn()}
+        role={role}
+        userId="user-1"
+        hasFilters={false}
+        onClearFilters={vi.fn()}
+      />,
+    );
+    expect(screen.getByText("Changes Requested")).toBeVisible();
+    expect(screen.queryByText("Draft", { exact: true })).toBeNull();
+    expect(screen.getByRole("link", { name: "Edit Q-33333333" })).toBeVisible();
+  });
+
   it("keeps question actions and pagination at a 44px minimum touch target", () => {
     render(
       <QuestionBankResults

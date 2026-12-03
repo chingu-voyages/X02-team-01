@@ -12,7 +12,7 @@ import {
 import type { AdminQuestionBankItem } from "@/types/admin-question-api.types";
 
 export function questionBankStatus(
-  question: Pick<AdminQuestionBankItem, "publication_status" | "review_status">,
+  question: Pick<AdminQuestionBankItem, "publication_status" | "review_status" | "changes_requested">,
 ): string {
   if (question.publication_status === "retired") return "Retired";
   if (question.review_status === "rejected") return "Rejected";
@@ -21,6 +21,9 @@ export function questionBankStatus(
   if (question.review_status === "submitted") return "Submitted";
   if (question.review_status === "in_review") return "In Review";
   if (question.review_status === "approved") return "Approved Draft";
+  if (question.review_status === "pending" && question.changes_requested) {
+    return "Changes Requested";
+  }
   return "Draft";
 }
 
@@ -60,6 +63,7 @@ function statusClasses(status: string): string {
       return "border-emerald-200 bg-emerald-50 text-emerald-800";
     case "Submitted":
     case "In Review":
+    case "Changes Requested":
       return "border-brand-accent/40 bg-brand-accent-tint text-amber-950";
     case "Approved Draft":
       return "border-brand-secondary bg-brand-surface text-brand-primary";

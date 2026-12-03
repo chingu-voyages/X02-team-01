@@ -572,6 +572,8 @@ def list_managed_questions(
         "in_review",
         "approved",
         "rejected",
+        "unsubmitted",
+        "changes_requested",
         # JHEP-115 dashboard shortcut: both pending-review states at once.
         "review_queue",
     ]
@@ -628,6 +630,7 @@ def list_managed_questions(
                 question_type=item.question_type,
                 review_status=item.review_status,
                 publication_status=(item.publication_status),
+                changes_requested=item.changes_requested,
                 is_flagged=item.is_flagged,
                 has_image=item.has_image,
                 created_by_id=item.created_by_id,

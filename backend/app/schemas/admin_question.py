@@ -334,6 +334,7 @@ class QuestionBankItem(BaseModel):
     ]
 
     review_note: str | None = None
+    changes_requested: bool = False
 
     is_flagged: bool
     has_image: bool = False

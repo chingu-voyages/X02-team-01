@@ -35,6 +35,7 @@ export interface AdminQuestionBankItem {
   question_type: AdminQuestionType;
   review_status: AdminReviewStatus;
   publication_status: AdminPublicationStatus;
+  changes_requested?: boolean;
   is_flagged: boolean;
   has_image: boolean;
   created_by_id: string;
@@ -52,7 +53,7 @@ export interface AdminQuestionBankQuery {
   category_id?: string;
   difficulty?: AdminDifficulty;
   question_type?: AdminQuestionType;
-  review_status?: AdminReviewStatus;
+  review_status?: AdminReviewStatus | "unsubmitted" | "changes_requested";
   author_email?: string;
   publication_status?: AdminPublicationStatus;
   has_image?: boolean;

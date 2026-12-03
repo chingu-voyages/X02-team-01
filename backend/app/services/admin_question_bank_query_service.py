@@ -41,6 +41,7 @@ class QuestionBankQueryRecord:
 
     review_status: str
     publication_status: str
+    changes_requested: bool
 
     is_flagged: bool
     has_image: bool
@@ -177,6 +178,16 @@ def query_question_bank(
             statement = statement.where(
                 QuestionVersion.review_status.in_(["submitted", "in_review"])
             )
+        elif review_status in {"unsubmitted", "changes_requested"}:
+            feedback_present = and_(
+                QuestionVersion.review_note.is_not(None),
+                func.length(func.trim(QuestionVersion.review_note)) > 0,
+            )
+            statement = statement.where(
+                QuestionVersion.review_status == "pending",
+                QuestionVersion.publication_status == "draft",
+                feedback_present if review_status == "changes_requested" else ~feedback_present,
+            )
         else:
             statement = statement.where(QuestionVersion.review_status == review_status)
 
@@ -219,6 +230,11 @@ def query_question_bank(
             question_type=(version.question_type),
             review_status=(version.review_status),
             publication_status=(version.publication_status),
+            changes_requested=(
+                version.review_status == "pending"
+                and version.publication_status == "draft"
+                and bool((version.review_note or "").strip())
+            ),
             is_flagged=(version.is_flagged),
             has_image=bool(row_has_image),
             created_by_id=(question.created_by_id),

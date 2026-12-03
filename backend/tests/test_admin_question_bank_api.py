@@ -1044,3 +1044,50 @@ def test_review_queue_filters_by_review_status_and_author(
     learner = create_user(session, UserRole.LEARNER)
     learner_response = client.get("/admin/questions", headers=auth_header(learner))
     assert learner_response.status_code == 403  # the router guard
+
+
+
+def test_changes_requested_filter_distinguishes_returned_drafts(
+    client: TestClient, session: Session
+):
+    from app.services.admin_question_service import (
+        request_question_changes,
+        start_question_review,
+        submit_question_for_review,
+    )
+    from tests.test_admin_question_reject_api import create_draft, seed_scope
+
+    administrator = create_user(session, UserRole.ADMINISTRATOR)
+    contributor = create_user(session, UserRole.CONTRIBUTOR)
+    other = create_user(session, UserRole.CONTRIBUTOR)
+    certification, category = seed_scope(session)
+    draft = create_draft(session, owner=contributor, certification=certification, category=category)
+    returned = create_draft(session, owner=contributor, certification=certification, category=category)
+    submit_question_for_review(session, returned.question_id, actor=contributor)
+    start_question_review(session, returned.question_id, actor=administrator)
+    request_question_changes(session, returned.question_id, actor=administrator, review_note="Clarify the answer.")
+
+    for actor in (administrator, contributor):
+        for status, expected, flag in (
+            ("unsubmitted", draft.question_id, False),
+            ("changes_requested", returned.question_id, True),
+        ):
+            response = client.get(
+                "/admin/questions",
+                params={"review_status": status, "page": 1, "page_size": 1},
+                headers=auth_header(actor),
+            )
+            assert response.status_code == 200
+            body = response.json()
+            assert body["count"] == 1
+            assert body["items"][0]["question_id"] == str(expected)
+            assert body["items"][0]["changes_requested"] is flag
+            assert body["items"][0]["review_status"] == "pending"
+            assert body["items"][0]["publication_status"] == "draft"
+        legacy = client.get("/admin/questions", params={"review_status": "pending"}, headers=auth_header(actor))
+        assert legacy.status_code == 200
+        assert legacy.json()["count"] == 2
+
+    hidden = client.get("/admin/questions", params={"review_status": "changes_requested"}, headers=auth_header(other))
+    assert hidden.status_code == 200
+    assert hidden.json()["count"] == 0
