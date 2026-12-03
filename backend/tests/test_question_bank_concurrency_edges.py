@@ -302,3 +302,165 @@ def test_retired_review_revision_cannot_reopen(isolated_engine, action):
         session.rollback()
     with Session(db) as session:
         assert _snapshot(session, question_id) == retired
+
+
+@pytest.mark.parametrize(
+    ("initial", "first", "second", "expected_error", "final"),
+    [
+        (
+            "draft",
+            "submit",
+            "submit",
+            questions.QuestionReviewTransitionError,
+            ("submitted", "draft"),
+        ),
+        (
+            "draft",
+            "submit",
+            "edit",
+            questions.QuestionDraftNotEditableError,
+            ("submitted", "draft"),
+        ),
+        (
+            "submitted",
+            "start",
+            "start",
+            questions.QuestionReviewTransitionError,
+            ("in_review", "draft"),
+        ),
+        (
+            "in_review",
+            "changes",
+            "changes",
+            questions.QuestionReviewTransitionError,
+            ("pending", "draft"),
+        ),
+        (
+            "in_review",
+            "changes",
+            "publish",
+            questions.QuestionDraftNotPublishableError,
+            ("pending", "draft"),
+        ),
+        (
+            "in_review",
+            "publish",
+            "changes",
+            questions.QuestionReviewTransitionError,
+            ("approved", "active"),
+        ),
+        (
+            "in_review",
+            "changes",
+            "reject",
+            questions.QuestionDraftNotRejectableError,
+            ("pending", "draft"),
+        ),
+        (
+            "returned",
+            "submit",
+            "edit",
+            questions.QuestionDraftNotEditableError,
+            ("submitted", "draft"),
+        ),
+        (
+            "returned",
+            "submit",
+            "publish",
+            questions.QuestionDraftNotPublishableError,
+            ("submitted", "draft"),
+        ),
+    ],
+    ids=[
+        "duplicate-submit",
+        "submit-before-edit",
+        "duplicate-start-review",
+        "duplicate-request-changes",
+        "changes-before-publish",
+        "publish-before-changes",
+        "changes-before-reject",
+        "resubmit-before-edit",
+        "resubmit-before-publish",
+    ],
+)
+def test_review_workflow_waits_and_revalidates(
+    isolated_engine, initial, first, second, expected_error, final
+):
+    """A waiting action must not overwrite the winning review transition."""
+    db = isolated_engine
+    with Session(db) as session:
+        owner = create_user(session, UserRole.CONTRIBUTOR)
+        reviewer = create_user(session, UserRole.ADMINISTRATOR)
+        other = create_user(session, UserRole.ADMINISTRATOR)
+        certification, category = seed_scope(session)
+        created = create_draft(
+            session, owner=owner, certification=certification, category=category
+        )
+        question_id = created.question_id
+        version_id = created.question_version_id
+        owner_id, reviewer_id, other_id = owner.id, reviewer.id, other.id
+        payload = revision_payload(category)
+        if initial != "draft":
+            questions.submit_question_for_review(session, question_id, actor=owner)
+        if initial in {"in_review", "returned"}:
+            questions.start_question_review(session, question_id, actor=reviewer)
+        if initial == "returned":
+            questions.request_question_changes(
+                session, question_id, actor=reviewer, review_note="Earlier feedback."
+            )
+        original = _snapshot(session, question_id)[0]
+
+    def mutate(session, action, administrator_id, note):
+        actor_id = owner_id if action in {"submit", "edit"} else administrator_id
+        actor = _actor(session, actor_id)
+        if action == "submit":
+            return questions.submit_question_for_review(
+                session, question_id, actor=actor
+            )
+        if action == "start":
+            return questions.start_question_review(session, question_id, actor=actor)
+        if action == "changes":
+            return questions.request_question_changes(
+                session, question_id, actor=actor, review_note=note
+            )
+        if action == "publish":
+            return questions.publish_question_draft(session, question_id, actor=actor)
+        if action == "reject":
+            return questions.reject_question_draft(
+                session, question_id, actor=actor, review_note=note
+            )
+        if action == "edit":
+            return questions.edit_question_draft(
+                session, question_id, payload, actor=actor
+            )
+        raise AssertionError(f"Unexpected action: {action}")
+
+    def first_action(session):
+        return mutate(session, first, reviewer_id, "Winning feedback.")
+
+    def second_action(session):
+        with pytest.raises(expected_error):
+            mutate(session, second, other_id, "Losing feedback.")
+        session.rollback()
+
+    _run_pair(db, first_action, second_action)
+
+    with Session(db) as session:
+        versions = _snapshot(session, question_id)
+        assert len(versions) == 1
+        assert versions[0][:2] == original[:2]
+        assert versions[0][2:4] == final
+        # Content and answer options must not be overwritten by the loser.
+        assert versions[0][4:] == original[4:]
+        version = session.get(QuestionVersion, version_id)
+        assert version is not None
+        if first == "submit":
+            assert version.submitted_by_id == owner_id
+            assert version.reviewed_by_id is None
+            assert version.reviewed_at is None
+        else:
+            assert version.reviewed_by_id == reviewer_id
+            assert version.reviewed_at is not None
+        assert version.review_note == (
+            "Winning feedback." if first == "changes" else None
+        )
