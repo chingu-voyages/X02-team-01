@@ -927,12 +927,17 @@ def publish_managed_question(
         Session,
         Depends(get_session),
     ],
+    observed_revision: Annotated[
+        str | None,
+        Header(alias="X-Question-Edit-Revision", max_length=256),
+    ] = None,
 ) -> QuestionBankDetail:
     try:
         detail = publish_question_draft(
             session,
             question_id,
             actor=administrator,
+            observed_revision=observed_revision,
         )
 
     except QuestionBankNotFoundError as exc:
@@ -941,7 +946,7 @@ def publish_managed_question(
             detail="Question not found",
         ) from exc
 
-    except QuestionDraftNotPublishableError as exc:
+    except (QuestionDraftNotPublishableError, QuestionReviewTransitionError) as exc:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail=str(exc),
@@ -965,6 +970,10 @@ def reject_managed_question(
         Session,
         Depends(get_session),
     ],
+    observed_revision: Annotated[
+        str | None,
+        Header(alias="X-Question-Edit-Revision", max_length=256),
+    ] = None,
 ) -> QuestionBankDetail:
     try:
         detail = reject_question_draft(
@@ -972,6 +981,7 @@ def reject_managed_question(
             question_id,
             actor=administrator,
             review_note=payload.review_note,
+            observed_revision=observed_revision,
         )
 
     except QuestionBankNotFoundError as exc:
@@ -980,7 +990,7 @@ def reject_managed_question(
             detail="Question not found",
         ) from exc
 
-    except QuestionDraftNotRejectableError as exc:
+    except (QuestionDraftNotRejectableError, QuestionReviewTransitionError) as exc:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail=str(exc),
@@ -1004,6 +1014,10 @@ def retire_managed_question(
         Session,
         Depends(get_session),
     ],
+    observed_revision: Annotated[
+        str | None,
+        Header(alias="X-Question-Edit-Revision", max_length=256),
+    ] = None,
 ) -> QuestionRetirementResponse:
     _ = payload.confirm
 
@@ -1011,6 +1025,7 @@ def retire_managed_question(
         result = retire_question(
             session,
             question_id,
+            observed_revision=observed_revision,
         )
 
     except QuestionRetirementNotFoundError as exc:
@@ -1194,11 +1209,20 @@ def submit_question(
     question_id: UUID,
     current_user: Annotated[User, Depends(get_current_user)],
     session: Annotated[Session, Depends(get_session)],
+    observed_revision: Annotated[
+        str | None,
+        Header(alias="X-Question-Edit-Revision", max_length=256),
+    ] = None,
 ) -> QuestionBankDetail:
     """JHEP-119 AC1: the owning Contributor submits their valid Draft
     toward review. Submission never publishes."""
     try:
-        detail = submit_question_for_review(session, question_id, actor=current_user)
+        detail = submit_question_for_review(
+            session,
+            question_id,
+            actor=current_user,
+            observed_revision=observed_revision,
+        )
         return _question_detail_response(detail)
     except QuestionBankNotFoundError as exc:
         raise HTTPException(status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
@@ -1213,10 +1237,16 @@ def start_question_review_endpoint(
     question_id: UUID,
     actor: Annotated[User, Depends(require_administrator)],
     session: Annotated[Session, Depends(get_session)],
+    observed_revision: Annotated[
+        str | None,
+        Header(alias="X-Question-Edit-Revision", max_length=256),
+    ] = None,
 ) -> QuestionBankDetail:
     """JHEP-119 AC2: Submitted -> In Review, stamped with the reviewer."""
     try:
-        detail = start_question_review(session, question_id, actor=actor)
+        detail = start_question_review(
+            session, question_id, actor=actor, observed_revision=observed_revision
+        )
         return _question_detail_response(detail)
     except QuestionBankNotFoundError as exc:
         raise HTTPException(status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
@@ -1232,12 +1262,20 @@ def request_question_changes_endpoint(
     payload: QuestionRejectionRequest,
     actor: Annotated[User, Depends(require_administrator)],
     session: Annotated[Session, Depends(get_session)],
+    observed_revision: Annotated[
+        str | None,
+        Header(alias="X-Question-Edit-Revision", max_length=256),
+    ] = None,
 ) -> QuestionBankDetail:
     """JHEP-119 AC3: In Review -> the author's editable Draft, with the
     required reason kept as feedback."""
     try:
         detail = request_question_changes(
-            session, question_id, actor=actor, review_note=payload.review_note
+            session,
+            question_id,
+            actor=actor,
+            review_note=payload.review_note,
+            observed_revision=observed_revision,
         )
         return _question_detail_response(detail)
     except QuestionBankNotFoundError as exc:

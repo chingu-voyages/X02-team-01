@@ -25,6 +25,7 @@ from app.schemas.admin_question import (
 )
 from app.services.media_url import resolve_media_url
 from app.services.question_lock import lock_question
+from app.services.question_revision import question_revision_matches
 
 
 class QuestionDraftScopeError(ValueError):
@@ -647,11 +648,21 @@ def _create_published_revision(
     return detail
 
 
+def _check_review_revision(
+    version: QuestionVersion, observed_revision: str | None
+) -> None:
+    if not question_revision_matches(version, observed_revision):
+        raise QuestionReviewTransitionError(
+            "This question has changed since you opened it. Reload its details before reviewing."
+        )
+
+
 def submit_question_for_review(
     session: Session,
     question_id: UUID,
     *,
     actor: User,
+    observed_revision: str | None = None,
 ) -> QuestionBankDetails:
     """Submit an owned contributor draft; never publish during submission.
 
@@ -684,6 +695,8 @@ def submit_question_for_review(
             "Only pending draft questions can be submitted for review"
         )
 
+    _check_review_revision(version, observed_revision)
+
     version.review_status = "submitted"
     version.submitted_by_id = actor.id
     version.submitted_at = datetime.now(UTC)
@@ -703,6 +716,7 @@ def start_question_review(
     question_id: UUID,
     *,
     actor: User,
+    observed_revision: str | None = None,
 ) -> QuestionBankDetails:
     """JHEP-119 AC2: an Administrator starts the review — Submitted ->
     In Review, stamped with the reviewer (the DB constraint requires a
@@ -720,6 +734,8 @@ def start_question_review(
     if version.publication_status != "draft" or version.review_status != "submitted":
         raise QuestionReviewTransitionError("Only submitted questions can enter review")
 
+    _check_review_revision(version, observed_revision)
+
     version.review_status = "in_review"
     version.reviewed_by_id = actor.id
     version.reviewed_at = datetime.now(UTC)
@@ -736,6 +752,7 @@ def request_question_changes(
     *,
     actor: User,
     review_note: str,
+    observed_revision: str | None = None,
 ) -> QuestionBankDetails:
     """JHEP-119 AC3: from In Review, return the question to the author's
     editable Draft with the required reason kept as feedback. The
@@ -755,6 +772,8 @@ def request_question_changes(
             "Only in-review questions can have changes requested"
         )
 
+    _check_review_revision(version, observed_revision)
+
     version.review_status = "pending"
     version.publication_status = "draft"
     version.review_note = review_note
@@ -772,6 +791,7 @@ def publish_question_draft(
     question_id: UUID,
     *,
     actor: User,
+    observed_revision: str | None = None,
 ) -> QuestionBankDetails:
     question = lock_question(session, question_id)
 
@@ -798,6 +818,8 @@ def publish_question_draft(
         raise QuestionDraftNotPublishableError(
             "Questions with requested changes must be resubmitted before publication"
         )
+
+    _check_review_revision(version, observed_revision)
 
     actor_id = actor.id
 
@@ -848,6 +870,7 @@ def reject_question_draft(
     *,
     actor: User,
     review_note: str,
+    observed_revision: str | None = None,
 ) -> QuestionBankDetails:
     question = lock_question(session, question_id)
 
@@ -872,6 +895,8 @@ def reject_question_draft(
         raise QuestionDraftNotRejectableError(
             "Only submitted or in-review questions can be rejected"
         )
+
+    _check_review_revision(version, observed_revision)
 
     actor_id = actor.id
 

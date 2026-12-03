@@ -488,22 +488,29 @@ export default function QuestionReviewActions({
     setSuccess("");
 
     try {
+      const editRevision = [
+        question.question_version_id,
+        question.last_updated,
+        question.review_status,
+        question.publication_status,
+      ].join("|");
       let updated: AdminQuestionDetail;
       switch (action) {
         case "submit":
-          updated = await submitManagedQuestion(token, question.question_id);
+          updated = await submitManagedQuestion(token, question.question_id, editRevision);
           break;
         case "start":
-          updated = await startQuestionReview(token, question.question_id);
+          updated = await startQuestionReview(token, question.question_id, editRevision);
           break;
         case "publish":
-          updated = await publishManagedQuestion(token, question.question_id);
+          updated = await publishManagedQuestion(token, question.question_id, editRevision);
           break;
         case "changes":
           updated = await requestQuestionChanges(
             token,
             question.question_id,
             trimmedReason,
+            editRevision,
           );
           break;
         case "reject":
@@ -511,10 +518,11 @@ export default function QuestionReviewActions({
             token,
             question.question_id,
             trimmedReason,
+            editRevision,
           );
           break;
         case "retire":
-          await retireManagedQuestion(token, question.question_id);
+          await retireManagedQuestion(token, question.question_id, editRevision);
           updated = await getManagedQuestion(token, question.question_id);
           break;
       }

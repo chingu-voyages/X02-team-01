@@ -11,6 +11,12 @@ import {
   uploadManagedQuestionImage,
   replaceManagedQuestionImage,
   removeManagedQuestionImage,
+  submitManagedQuestion,
+  startQuestionReview,
+  publishManagedQuestion,
+  requestQuestionChanges,
+  rejectManagedQuestion,
+  retireManagedQuestion,
 } from "./admin-question-api";
 
 import type {
@@ -89,6 +95,24 @@ describe("Admin question write API", () => {
     expect(options?.method).toBe(method);
     expect(new Headers(options?.headers).get("X-Question-Edit-Revision")).toBe(revision);
     expect(new Headers(options?.headers).has("Content-Type")).toBe(false);
+  });
+
+  it.each(["submit", "start-review", "publish", "request-changes", "reject", "retire"] as const)("sends the observed revision for %s", async (action) => {
+    const mockFetch = mockResponse(200, {});
+    const revision = "version-1|2026-11-30T00:00:00.123456Z|in_review|draft";
+    const args = ["token", "question-1"] as const;
+    switch (action) {
+      case "submit": await submitManagedQuestion(...args, revision); break;
+      case "start-review": await startQuestionReview(...args, revision); break;
+      case "publish": await publishManagedQuestion(...args, revision); break;
+      case "request-changes": await requestQuestionChanges(...args, "Reason", revision); break;
+      case "reject": await rejectManagedQuestion(...args, "Reason", revision); break;
+      case "retire": await retireManagedQuestion(...args, revision); break;
+    }
+    const [url, options] = mockFetch.mock.calls[0];
+    expect(url).toBe(`/api/v1/admin/questions/question-1/${action}`);
+    expect(options?.method).toBe("POST");
+    expect(new Headers(options?.headers).get("X-Question-Edit-Revision")).toBe(revision);
   });
 
   it("edits an existing question using PATCH", async () => {

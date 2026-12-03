@@ -272,6 +272,7 @@ export async function removeManagedQuestionImage(
 export async function publishManagedQuestion(
   token: string,
   questionId: string,
+  editRevision?: string,
 ): Promise<AdminQuestionDetail> {
   return apiRequest<AdminQuestionDetail>(
     `/admin/questions/${encodeURIComponent(
@@ -280,6 +281,7 @@ export async function publishManagedQuestion(
     token,
     {
       method: "POST",
+      headers: editRevision === undefined ? undefined : { "X-Question-Edit-Revision": editRevision },
     },
   );
 }
@@ -289,6 +291,7 @@ export async function rejectManagedQuestion(
   token: string,
   questionId: string,
   reviewNote: string,
+  editRevision?: string,
 ): Promise<AdminQuestionDetail> {
   return apiRequest<AdminQuestionDetail>(
     `/admin/questions/${encodeURIComponent(
@@ -297,6 +300,7 @@ export async function rejectManagedQuestion(
     token,
     {
       method: "POST",
+      headers: editRevision === undefined ? undefined : { "X-Question-Edit-Revision": editRevision },
       body: JSON.stringify({
         review_note: reviewNote,
       }),
@@ -308,6 +312,7 @@ export async function rejectManagedQuestion(
 export async function retireManagedQuestion(
   token: string,
   questionId: string,
+  editRevision?: string,
 ): Promise<AdminQuestionRetirementResponse> {
   return apiRequest<AdminQuestionRetirementResponse>(
     `/admin/questions/${encodeURIComponent(
@@ -316,6 +321,7 @@ export async function retireManagedQuestion(
     token,
     {
       method: "POST",
+      headers: editRevision === undefined ? undefined : { "X-Question-Edit-Revision": editRevision },
       body: JSON.stringify({
         confirm: true,
       }),
@@ -327,12 +333,14 @@ export async function retireManagedQuestion(
 export async function submitManagedQuestion(
   token: string,
   questionId: string,
+  editRevision?: string,
 ): Promise<AdminQuestionDetail> {
   return apiRequest<AdminQuestionDetail>(
     `/admin/questions/${encodeURIComponent(questionId)}/submit`,
     token,
     {
       method: "POST",
+      headers: editRevision === undefined ? undefined : { "X-Question-Edit-Revision": editRevision },
     },
   );
 }
@@ -340,12 +348,14 @@ export async function submitManagedQuestion(
 export async function startQuestionReview(
   token: string,
   questionId: string,
+  editRevision?: string,
 ): Promise<AdminQuestionDetail> {
   return apiRequest<AdminQuestionDetail>(
     `/admin/questions/${encodeURIComponent(questionId)}/start-review`,
     token,
     {
       method: "POST",
+      headers: editRevision === undefined ? undefined : { "X-Question-Edit-Revision": editRevision },
     },
   );
 }
@@ -355,10 +365,15 @@ export async function requestQuestionChanges(
   token: string,
   questionId: string,
   reviewNote: string,
+  editRevision?: string,
 ): Promise<AdminQuestionDetail> {
   return apiRequest<AdminQuestionDetail>(
     `/admin/questions/${encodeURIComponent(questionId)}/request-changes`,
     token,
-    { method: "POST", body: JSON.stringify({ review_note: reviewNote }) },
+    {
+      method: "POST",
+      headers: editRevision === undefined ? undefined : { "X-Question-Edit-Revision": editRevision },
+      body: JSON.stringify({ review_note: reviewNote }),
+    },
   );
 }

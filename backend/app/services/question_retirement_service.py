@@ -7,6 +7,7 @@ from sqlmodel import Session, select
 
 from app.models.question_version import QuestionVersion
 from app.services.question_lock import lock_question
+from app.services.question_revision import question_revision_matches
 
 
 class QuestionRetirementNotFoundError(LookupError):
@@ -29,6 +30,8 @@ class QuestionRetirementResult:
 def retire_question(
     session: Session,
     question_id: UUID,
+    *,
+    observed_revision: str | None = None,
 ) -> QuestionRetirementResult:
     """Retire a published question without deleting historical records.
 
@@ -50,6 +53,13 @@ def retire_question(
         .order_by(QuestionVersion.version_number)
         .execution_options(populate_existing=True)
     ).all()
+
+    if observed_revision is not None and (
+        not versions or not question_revision_matches(versions[-1], observed_revision)
+    ):
+        raise QuestionNotRetirableError(
+            "This question has changed since you opened it. Reload its details before retiring."
+        )
 
     active_versions = [
         version for version in versions if version.publication_status == "active"
