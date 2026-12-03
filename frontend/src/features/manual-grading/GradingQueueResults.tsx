@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useId, useMemo, useState } from "react";
 import { RefreshCw, Search } from "lucide-react";
 
 import { secondaryControlStyle } from "@/lib/manual-grading-ui";
@@ -27,6 +27,7 @@ interface Props {
 }
 
 export default function GradingQueueResults({ items, canSeeAiScore = false, typeFiltered, resetType, refresh }: Props) {
+  const filterId = useId();
   const [filters, setFilters] = useState(defaultQueueViewFilters);
   const exams = useMemo(() => queueExamOptions(items), [items]);
   const visible = useMemo(() => filterQueue(items, filters), [items, filters]);
@@ -56,17 +57,17 @@ export default function GradingQueueResults({ items, canSeeAiScore = false, type
           </span>
         </label>
         <div className="grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-3">
-          <label className={labelStyle}>
-            Exam
-            <select className={controlStyle} value={filters.exam}
+          <div className={labelStyle}>
+            <label className="block" htmlFor={`${filterId}-exam`}>Exam</label>
+            <select id={`${filterId}-exam`} className={controlStyle} value={filters.exam}
               onChange={(event) => setFilters((current) => ({ ...current, exam: event.target.value }))}>
               <option value="">All exams</option>
               {exams.map((exam) => <option key={exam.value} value={exam.value}>{exam.label}</option>)}
             </select>
-          </label>
-          <label className={labelStyle}>
-            AI feedback status
-            <select className={controlStyle} value={filters.feedback}
+          </div>
+          <div className={labelStyle}>
+            <label className="block" htmlFor={`${filterId}-feedback`}>AI feedback status</label>
+            <select id={`${filterId}-feedback`} className={controlStyle} value={filters.feedback}
               onChange={(event) => setFilters((current) => ({ ...current, feedback: event.target.value as QueueFeedbackFilter }))}>
               <option value="all">All feedback states</option>
               <option value="ready">AI feedback ready</option>
@@ -75,15 +76,15 @@ export default function GradingQueueResults({ items, canSeeAiScore = false, type
               <option value="withheld">Feedback withheld</option>
               <option value="unknown">Status unavailable</option>
             </select>
-          </label>
-          <label className={labelStyle}>
-            Sort by
-            <select className={controlStyle} value={filters.sort}
+          </div>
+          <div className={labelStyle}>
+            <label className="block" htmlFor={`${filterId}-sort`}>Sort by</label>
+            <select id={`${filterId}-sort`} className={controlStyle} value={filters.sort}
               onChange={(event) => setFilters((current) => ({ ...current, sort: event.target.value as QueueSort }))}>
               <option value="newest">Newest first</option>
               <option value="oldest">Oldest first</option>
             </select>
-          </label>
+          </div>
         </div>
         <div className="flex flex-wrap items-center justify-between gap-3">
           <p role="status" className="text-sm text-brand-text/75">

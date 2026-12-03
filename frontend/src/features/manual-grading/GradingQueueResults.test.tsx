@@ -30,6 +30,24 @@ describe("grading queue results", () => {
     await user.click(screen.getByRole("button", { name: "Refresh" }));
     expect(refresh).toHaveBeenCalledOnce();
   });
+  it("exposes exact filter labels and keyboard focus order", async () => {
+    const user = userEvent.setup();
+    render(<GradingQueueResults items={[first, second]} typeFiltered={false} resetType={vi.fn()} refresh={vi.fn()} />);
+    const search = screen.getByRole("searchbox", { name: /^Search responses$/ });
+    const exam = screen.getByRole("combobox", { name: /^Exam$/ });
+    const feedback = screen.getByRole("combobox", { name: /^AI feedback status$/ });
+    const sort = screen.getByRole("combobox", { name: /^Sort by$/ });
+    expect(screen.getByLabelText("Exam", { exact: true })).toBe(exam);
+    expect(screen.getByLabelText("AI feedback status", { exact: true })).toBe(feedback);
+    expect(screen.getByLabelText("Sort by", { exact: true })).toBe(sort);
+    await user.click(search);
+    await user.tab();
+    expect(document.activeElement).toBe(exam);
+    await user.tab();
+    expect(document.activeElement).toBe(feedback);
+    await user.tab();
+    expect(document.activeElement).toBe(sort);
+  });
   it("distinguishes an empty queue from filtered results and can reset the type filter", async () => {
     const resetType = vi.fn();
     const { rerender } = render(<GradingQueueResults items={[]} typeFiltered={false} resetType={resetType} refresh={vi.fn()} />);

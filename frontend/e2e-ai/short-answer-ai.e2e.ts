@@ -7,6 +7,7 @@ import {
   submitCurrent, type EssayFixture, type FeedbackMode,
 } from "../e2e/helpers/essay-fixtures";
 import type { ExamAttempt, ExamResultsResponse } from "../src/types/exam-api.types";
+import { checkAdministratorQueue, checkContributorQueue } from "./grading-queue-checks";
 
 const panelName = "AI-assisted short-answer feedback";
 const answer = "Retains work";
@@ -155,6 +156,13 @@ for (const mode of ["immediate", "deferred"] as const) {
       expect(await permitted.json()).toEqual({ state: "ready", label: "AI-Assisted · Provisional", improvements: "Explain the next action." });
       await reviewer.goto(new URL("/login", page.url()).href);
       await reviewer.evaluate((value) => sessionStorage.setItem("jhep_auth_token", value), token);
+      const queueTarget = {
+        attemptId: attempt.attempt_id, versionId: short.id, examName: fixture.exam_name,
+      };
+      await checkContributorQueue(reviewer, page.url(), token, queueTarget);
+      if (mode === "immediate") {
+        await checkAdministratorQueue(browser, page, headers.Authorization.slice("Bearer ".length), queueTarget);
+      }
       await reviewer.goto(new URL(`/admin/manual-grading/${attempt.attempt_id}/${short.id}`, page.url()).href);
       const reviewerPanel = reviewer.getByRole("region", { name: panelName });
       await expect(reviewerPanel.getByText("Explain the next action.")).toBeVisible();
