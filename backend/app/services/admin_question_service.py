@@ -23,6 +23,7 @@ from app.schemas.admin_question import (
     QuestionDraftEdit,
 )
 from app.services.media_url import resolve_media_url
+from app.services.question_lock import lock_question
 
 
 class QuestionDraftScopeError(ValueError):
@@ -351,10 +352,7 @@ def edit_question_draft(
     *,
     actor: User,
 ) -> QuestionBankDetails:
-    question = session.get(
-        Question,
-        question_id,
-    )
+    question = lock_question(session, question_id)
 
     if question is None or not _question_visible_to_actor(
         question,
@@ -595,7 +593,7 @@ def submit_question_for_review(
     review. Submission never publishes; the ownership is enforced by the
     actor scoping (a Contributor can only ever reach their own
     questions)."""
-    question = session.get(Question, question_id)
+    question = lock_question(session, question_id)
 
     if question is None:
         raise QuestionBankNotFoundError("Question not found")
@@ -632,14 +630,14 @@ def start_question_review(
     if actor.role != UserRole.ADMINISTRATOR:
         raise QuestionBankNotAuthorizedError("Only Administrators can start a review")
 
-    question = session.get(Question, question_id)
+    question = lock_question(session, question_id)
 
     if question is None:
         raise QuestionBankNotFoundError("Question not found")
 
     version = _latest_version(session, question.id)
 
-    if version.review_status != "submitted":
+    if version.publication_status != "draft" or version.review_status != "submitted":
         raise QuestionReviewTransitionError("Only submitted questions can enter review")
 
     version.review_status = "in_review"
@@ -665,14 +663,14 @@ def request_question_changes(
     if actor.role != UserRole.ADMINISTRATOR:
         raise QuestionBankNotAuthorizedError("Only Administrators can request changes")
 
-    question = session.get(Question, question_id)
+    question = lock_question(session, question_id)
 
     if question is None:
         raise QuestionBankNotFoundError("Question not found")
 
     version = _latest_version(session, question.id)
 
-    if version.review_status != "in_review":
+    if version.publication_status != "draft" or version.review_status != "in_review":
         raise QuestionReviewTransitionError(
             "Only in-review questions can have changes requested"
         )
@@ -695,10 +693,7 @@ def publish_question_draft(
     *,
     actor: User,
 ) -> QuestionBankDetails:
-    question = session.get(
-        Question,
-        question_id,
-    )
+    question = lock_question(session, question_id)
 
     if question is None:
         raise QuestionBankNotFoundError("Question not found")
@@ -724,10 +719,12 @@ def publish_question_draft(
     reviewed_at = datetime.now(UTC)
 
     active_version = session.exec(
-        select(QuestionVersion).where(
+        select(QuestionVersion)
+        .where(
             QuestionVersion.question_id == question.id,
             QuestionVersion.publication_status == "active",
         )
+        .execution_options(populate_existing=True)
     ).first()
 
     try:
@@ -767,10 +764,7 @@ def reject_question_draft(
     actor: User,
     review_note: str,
 ) -> QuestionBankDetails:
-    question = session.get(
-        Question,
-        question_id,
-    )
+    question = lock_question(session, question_id)
 
     if question is None:
         raise QuestionBankNotFoundError("Question not found")
@@ -786,7 +780,10 @@ def reject_question_draft(
     # becomes 'inactive' — retained, never silently reactivated by
     # editing (the old "edit resets a rejected draft" behavior violated
     # AC4 and is removed; see the test updates in this PR).
-    if version.review_status not in ("submitted", "in_review"):
+    if version.publication_status != "draft" or version.review_status not in (
+        "submitted",
+        "in_review",
+    ):
         raise QuestionDraftNotRejectableError(
             "Only submitted or in-review questions can be rejected"
         )
@@ -1099,6 +1096,7 @@ def _latest_version(
         select(QuestionVersion)
         .where(QuestionVersion.question_id == question_id)
         .order_by(QuestionVersion.version_number.desc())
+        .execution_options(populate_existing=True)
     ).first()
 
     if version is None:

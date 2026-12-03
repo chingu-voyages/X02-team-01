@@ -5,8 +5,8 @@ from uuid import UUID
 
 from sqlmodel import Session, select
 
-from app.models.question import Question
 from app.models.question_version import QuestionVersion
+from app.services.question_lock import lock_question
 
 
 class QuestionRetirementNotFoundError(LookupError):
@@ -40,7 +40,7 @@ def retire_question(
     Existing question/version IDs are never changed or deleted, so exam-attempt
     rows pinned to an older version remain valid for historical results.
     """
-    question = session.get(Question, question_id)
+    question = lock_question(session, question_id)
     if question is None:
         raise QuestionRetirementNotFoundError("Question not found")
 
@@ -48,6 +48,7 @@ def retire_question(
         select(QuestionVersion)
         .where(QuestionVersion.question_id == question.id)
         .order_by(QuestionVersion.version_number)
+        .execution_options(populate_existing=True)
     ).all()
 
     active_versions = [

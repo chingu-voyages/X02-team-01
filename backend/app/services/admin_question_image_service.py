@@ -15,6 +15,7 @@ from app.models.user import User
 from app.services.question_image_validation import (
     ValidatedQuestionImage,
 )
+from app.services.question_lock import lock_question
 from app.services.r2_storage import (
     R2Storage,
 )
@@ -64,6 +65,7 @@ def _latest_version(
         select(QuestionVersion)
         .where(QuestionVersion.question_id == question_id)
         .order_by(QuestionVersion.version_number.desc())
+        .execution_options(populate_existing=True)
     ).first()
 
     if version is None:
@@ -247,10 +249,7 @@ def add_question_image(
     actor: User,
     storage: R2Storage,
 ) -> ManagedQuestionImage:
-    question = session.get(
-        Question,
-        question_id,
-    )
+    question = lock_question(session, question_id)
 
     if question is None:
         raise QuestionImageNotFoundError("Question not found")
@@ -328,10 +327,7 @@ def replace_question_image(
     actor: User,
     storage: R2Storage,
 ) -> ManagedQuestionImage:
-    question = session.get(
-        Question,
-        question_id,
-    )
+    question = lock_question(session, question_id)
 
     if question is None:
         raise QuestionImageNotFoundError("Question not found")
@@ -437,10 +433,7 @@ def remove_question_image(
     actor: User,
     storage: R2Storage,
 ) -> None:
-    question = session.get(
-        Question,
-        question_id,
-    )
+    question = lock_question(session, question_id)
 
     if question is None:
         raise QuestionImageNotFoundError("Question not found")
