@@ -81,6 +81,23 @@ async function goTo(page: Page, question: ExamQuestionWithResponse) {
   await expect(page.locator("#question-heading")).toHaveText(question.question_text);
 }
 
+// The mobile sidebar unmounts its finish action when the navigation is closed.
+// Wait for the exam to load before deciding which responsive layout is active.
+async function revealFinish(page: Page) {
+  await expect(page.locator("#question-heading")).toBeVisible();
+  const nav = mobileNavigation(page);
+  if (await nav.trigger.isVisible()) {
+    if (await nav.trigger.getAttribute("aria-expanded") === "false") {
+      await nav.open();
+    }
+    await nav.expectOpen();
+  }
+  const finish = page.getByRole("button", { name: "Finish Exam", exact: true });
+  await expect(finish).toBeVisible();
+  await expect(finish).toBeEnabled();
+  return finish;
+}
+
 async function noOverflow(page: Page) {
   await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
 }
@@ -356,5 +373,308 @@ test.describe("JHEP-89 final recovery QA", () => {
       expect(await readAttempt(returned, renewed, attempt.attempt_id)).toEqual(server);
       expect(writes).toEqual([]);
     } finally { await returned.close(); }
+  });
+});
+
+// Use independent tabs with real logins and one shared, learner-owned attempt.
+// Each fixture is created by the existing local-only seed script.
+test.describe("JHEP-235 same-attempt concurrency", () => {
+  test("stale tab draft cannot overwrite a newer answer and remains available for review", async ({ page, context }) => {
+    const account = fixture();
+    const { attempt, headers } = await start(page, account);
+    const id = attempt.attempt_id;
+    const question = attempt.questions[0];
+    const other = await context.newPage();
+    try {
+      await other.setViewportSize({ width: 390, height: 844 });
+      const otherHeaders = await login(other, account);
+      await other.goto(`/exams/${id}`);
+      await expect(other.locator("#question-heading")).toHaveText(question.question_text);
+      await expect(other.getByRole("radio").first()).toBeEnabled();
+
+      const initial = await readAttempt(page, headers, id);
+      await page.getByRole("radio").first().click();
+      await expect(saved(page)).toBeVisible();
+      const newer = await readAttempt(page, headers, id);
+      expect(newer.recovery_revision).toBe(initial.recovery_revision! + 1);
+      expect(findAnswer(newer, question.id)).toMatchObject({
+        is_submitted: false, selected_option_ids: [question.options[0].id],
+      });
+
+      const [rejected] = await Promise.all([
+        other.waitForResponse((response) => new URL(response.url()).pathname === `/api/v1/exams/${id}/responses/${question.id}` && response.request().method() === "PUT"),
+        other.getByRole("radio").nth(1).click(),
+      ]);
+      expect(rejected.status()).toBe(409);
+      await expect(other.getByRole("alert").filter({ hasText: "Progress changed in another tab" })).toBeVisible();
+      await expect(other.getByRole("radio").nth(1)).toBeChecked();
+      await expect(other.getByText("Pending changes backed up on this device.", { exact: true })).toBeVisible();
+      await expect(other.getByRole("button", { name: "Retry saving", exact: true })).toHaveCount(0);
+      expect(await readAttempt(other, otherHeaders, id)).toEqual(newer);
+
+      // Lock the authoritative answer from the current tab, then review the
+      // stale copy. The review must not send a write or discard local input.
+      await page.getByRole("button", { name: "Submit answer", exact: true }).click();
+      await expect(page.getByText("Correct answer.", { exact: true })).toBeVisible();
+      await expect(page.getByRole("radio").first()).toBeDisabled();
+      const locked = await readAttempt(page, headers, id);
+      expect(locked.recovery_revision).toBe(newer.recovery_revision! + 1);
+      expect(findAnswer(locked, question.id)).toMatchObject({
+        is_submitted: true, selected_option_ids: [question.options[0].id],
+      });
+      const writes: string[] = [];
+      other.on("request", (request) => {
+        if (new URL(request.url()).pathname.startsWith(`/api/v1/exams/${id}/`) && ["PUT", "PATCH", "POST"].includes(request.method())) writes.push(request.method());
+      });
+      await other.getByRole("button", { name: "Review device copy", exact: true }).click();
+      await expect(other.getByRole("heading", { name: "Recover unsaved progress" })).toBeVisible();
+      const copy = other.getByRole("article", { name: "Device copy 1", exact: true });
+      await expect(copy.getByRole("heading", { name: "Saved progress has changed" })).toBeVisible();
+      await expect(copy.getByText(question.options[1].option_text, { exact: true })).toBeVisible();
+      await expect(copy.getByText(question.options[0].option_text, { exact: true })).toBeVisible();
+      await expect(copy.getByText("Server saved · Submitted (locked)", { exact: true })).toBeVisible();
+      await expect(other.getByRole("button", { name: "Restore this copy", exact: true })).toHaveCount(0);
+      await noOverflow(other);
+      await other.getByRole("button", { name: "Continue with saved progress", exact: true }).click();
+      await expect(other.getByRole("radio").first()).toBeChecked();
+      await expect(other.getByRole("radio").first()).toBeDisabled();
+      expect(await readAttempt(other, otherHeaders, id)).toEqual(locked);
+      expect(writes).toEqual([]);
+      await expect.poll(() => journalCount(other)).toBeGreaterThan(0);
+    } finally { await other.close(); }
+  });
+
+  test("two tabs submitting the same saved answer reconcile without another write", async ({ page, context }) => {
+    const account = fixture();
+    const { attempt, headers } = await start(page, account);
+    const id = attempt.attempt_id;
+    const question = attempt.questions[0];
+    await page.getByRole("radio").first().click();
+    await expect(saved(page)).toBeVisible();
+    const draft = await readAttempt(page, headers, id);
+    const other = await context.newPage();
+    try {
+      const otherHeaders = await login(other, account);
+      await other.goto(`/exams/${id}`);
+      await expect(other.getByRole("radio").first()).toBeChecked();
+      await expect(other.getByRole("button", { name: "Submit answer", exact: true })).toBeEnabled();
+      await page.getByRole("button", { name: "Submit answer", exact: true }).click();
+      await expect(page.getByText("Correct answer.", { exact: true })).toBeVisible();
+      await expect(page.getByRole("radio").first()).toBeDisabled();
+      const locked = await readAttempt(page, headers, id);
+      expect(locked.recovery_revision).toBe(draft.recovery_revision! + 1);
+      const writes: string[] = [];
+      other.on("request", (request) => {
+        const pathname = new URL(request.url()).pathname;
+        if (pathname.startsWith(`/api/v1/exams/${id}/`) && ["PUT", "PATCH", "POST"].includes(request.method())) {
+          writes.push(`${request.method()} ${pathname}`);
+        }
+      });
+      const [rejected] = await Promise.all([
+        other.waitForResponse((response) => new URL(response.url()).pathname === `/api/v1/exams/${id}/responses/${question.id}/submit` && response.request().method() === "POST"),
+        other.getByRole("button", { name: "Submit answer", exact: true }).click(),
+      ]);
+      expect(rejected.status()).toBe(409);
+      // Wait for reconciliation, not merely the temporary submitting lock.
+      await expect(other.getByRole("status").filter({ hasText: "This answer was already submitted. The saved response is shown below." })).toBeVisible();
+      await expect(other.getByRole("radio").first()).toBeChecked();
+      await expect(other.getByRole("radio").first()).toBeDisabled();
+      await expect(other.getByText("Correct answer.", { exact: true })).toHaveCount(0);
+      expect(await readAttempt(other, otherHeaders, id)).toEqual(locked);
+      await expect.poll(() => journalCount(other)).toBe(0);
+      expect(writes).toEqual([`POST /api/v1/exams/${id}/responses/${question.id}/submit`]);
+      await noOverflow(other);
+    } finally { await other.close(); }
+  });
+
+  test("competing final submissions converge on one persisted result", async ({ page, context }) => {
+    const account = fixture();
+    const { attempt, headers } = await start(page, account);
+    const id = attempt.attempt_id;
+    const loaded = await readAttempt(page, headers, id);
+    for (const question of loaded.questions) {
+      if (question.position !== 1) {
+        await goTo(page, question);
+        await expect(saved(page)).toBeVisible();
+      }
+      await page.getByRole("radio").first().click();
+      await page.getByRole("button", { name: "Submit answer", exact: true }).click();
+      await expect(page.getByText("Correct answer.", { exact: true })).toBeVisible();
+      await expect(page.getByRole("radio").first()).toBeDisabled();
+    }
+    const before = await readAttempt(page, headers, id);
+    expect(before.questions.every((question) => question.response?.is_submitted)).toBe(true);
+    const other = await context.newPage();
+    try {
+      const otherHeaders = await login(other, account);
+      await other.goto(`/exams/${id}`);
+      // Reveal both actions before either tab can submit the exam.
+      const firstFinish = await revealFinish(page);
+      const secondFinish = await revealFinish(other);
+      const submitResponse = (tab: Page) => tab.waitForResponse((response) =>
+        new URL(response.url()).pathname === `/api/v1/exams/${id}/submit` && response.request().method() === "POST");
+      const [first, second] = await Promise.all([
+        submitResponse(page), submitResponse(other), firstFinish.click(), secondFinish.click(),
+      ]);
+      expect([first.status(), second.status()].filter((status) => status === 409)).toHaveLength(1);
+      expect([first, second].filter((response) => response.ok())).toHaveLength(1);
+      for (const tab of [page, other]) {
+        await expect(tab).toHaveURL(new RegExp(`/exams/${id}/results$`));
+        await expect(tab.getByRole("heading", { name: "Practice exam complete" })).toBeVisible();
+        await noOverflow(tab);
+      }
+      const completed = await readAttempt(page, headers, id);
+      expect(completed.status).toBe("submitted");
+      expect(completed.recovery_revision).toBe(before.recovery_revision! + 1);
+      expect(completed.questions.every((question) => question.response?.is_submitted)).toBe(true);
+      expect(await readAttempt(other, otherHeaders, id)).toEqual(completed);
+      const results = await page.request.get(`/api/v1/exams/${id}/results`, { headers });
+      const otherResults = await other.request.get(`/api/v1/exams/${id}/results`, { headers: otherHeaders });
+      expect(results.ok() && otherResults.ok()).toBe(true);
+      const result = await results.json();
+      expect(result).toMatchObject({ attempt_id: id, status: "submitted", score_percent: 100, passed: true });
+      expect(await otherResults.json()).toEqual(result);
+    } finally { await other.close(); }
+  });
+});
+
+// Exercise browser transport failures separately from HTTP error responses.
+// These tests use real local writes and inspect authoritative persisted state.
+test.describe("JHEP-235 network interruption recovery", () => {
+  test("offline draft retains latest selection and retries without losing progress", async ({ page, context, isMobile }) => {
+    await page.setViewportSize({ width: 375, height: 812 });
+    const { attempt, headers } = await start(page, fixture());
+    const id = attempt.attempt_id;
+    const question = attempt.questions[0];
+    const initial = await readAttempt(page, headers, id);
+    const error = page.getByRole("alert").filter({ hasText: "Changes not saved" });
+    const retry = page.getByRole("button", { name: "Retry saving", exact: true });
+    await context.setOffline(true);
+    try {
+      const choices = page.getByRole("radio");
+      if (isMobile) await choices.first().tap();
+      else await choices.first().click();
+      await expect(error).toBeVisible();
+      await expect(page.getByText("Pending changes backed up on this device.", { exact: true })).toBeVisible();
+      await expect(saved(page)).toHaveCount(0);
+      if (isMobile) await choices.nth(1).tap();
+      else await choices.nth(1).click();
+      await expect(page.getByRole("radio").nth(1)).toBeChecked();
+      await expect(error).toBeVisible();
+      await expect(retry).toBeEnabled();
+      await expect.poll(() => journalCount(page)).toBeGreaterThan(0);
+      await noOverflow(page);
+    } finally {
+      await context.setOffline(false);
+    }
+    expect(await readAttempt(page, headers, id)).toEqual(initial);
+    if (isMobile) {
+      await retry.tap();
+    } else {
+      await retry.focus();
+      await expect(retry).toBeFocused();
+      await retry.press("Enter");
+    }
+    await expect(saved(page)).toBeVisible();
+    await expect(error).toHaveCount(0);
+    const persisted = await readAttempt(page, headers, id);
+    expect(persisted.recovery_revision).toBe(initial.recovery_revision! + 1);
+    expect(findAnswer(persisted, question.id)).toMatchObject({
+      is_submitted: false, selected_option_ids: [question.options[1].id],
+    });
+    await expect.poll(() => journalCount(page)).toBe(0);
+    await page.reload();
+    await expect(page.getByRole("radio").nth(1)).toBeChecked();
+    await expect(page.getByRole("heading", { name: "Recover unsaved progress" })).toHaveCount(0);
+    await noOverflow(page);
+  });
+
+  test("lost question submission response reconciles on retry without a second write", async ({ page }) => {
+    const { attempt, headers } = await start(page, fixture());
+    const id = attempt.attempt_id;
+    const question = attempt.questions[0];
+    const endpoint = `/api/v1/exams/${id}/responses/${question.id}/submit`;
+    const submit = page.getByRole("button", { name: "Submit answer", exact: true });
+    await page.getByRole("radio").first().click();
+    await expect(saved(page)).toBeVisible();
+    const before = await readAttempt(page, headers, id);
+    await page.route(`**${endpoint}`, async (route) => {
+      const committed = await route.fetch({ maxRetries: 0 });
+      expect(committed.ok(), "question submission committed before response loss").toBe(true);
+      await route.abort("connectionreset");
+    }, { times: 1 });
+    const failure = page.waitForEvent("requestfailed", (request) =>
+      new URL(request.url()).pathname === endpoint && request.method() === "POST");
+    await submit.click();
+    await failure;
+    await expect(submit).toBeEnabled();
+    await expect(page.getByRole("radio").first()).toBeChecked();
+    await expect(page.getByText("Correct answer.", { exact: true })).toHaveCount(0);
+    const locked = await readAttempt(page, headers, id);
+    expect(locked.recovery_revision).toBe(before.recovery_revision! + 1);
+    expect(findAnswer(locked, question.id)).toMatchObject({
+      is_submitted: true, selected_option_ids: [question.options[0].id],
+    });
+    const [retry] = await Promise.all([
+      page.waitForResponse((response) => new URL(response.url()).pathname === endpoint && response.request().method() === "POST"),
+      submit.click(),
+    ]);
+    expect(retry.status()).toBe(409);
+    await expect(page.getByRole("status").filter({ hasText: "This answer was already submitted. The saved response is shown below." })).toBeVisible();
+    await expect(page.getByRole("radio").first()).toBeChecked();
+    await expect(page.getByRole("radio").first()).toBeDisabled();
+    await expect(page.getByText("Correct answer.", { exact: true })).toHaveCount(0);
+    expect(await readAttempt(page, headers, id)).toEqual(locked);
+    await expect.poll(() => journalCount(page)).toBe(0);
+  });
+
+  test("lost final submission response recovers the single persisted result on retry", async ({ page }) => {
+    const { attempt, headers } = await start(page, fixture());
+    const id = attempt.attempt_id;
+    const endpoint = `/api/v1/exams/${id}/submit`;
+    const loaded = await readAttempt(page, headers, id);
+    for (const question of loaded.questions) {
+      if (question.position !== 1) {
+        await goTo(page, question);
+        await expect(saved(page)).toBeVisible();
+      }
+      await page.getByRole("radio").first().click();
+      await page.getByRole("button", { name: "Submit answer", exact: true }).click();
+      await expect(page.getByText("Correct answer.", { exact: true })).toBeVisible();
+    }
+    const before = await readAttempt(page, headers, id);
+    expect(before.questions.every((question) => question.response?.is_submitted)).toBe(true);
+    const finish = await revealFinish(page);
+    await page.route(`**${endpoint}`, async (route) => {
+      const committed = await route.fetch({ maxRetries: 0 });
+      expect(committed.ok(), "final submission committed before response loss").toBe(true);
+      await route.abort("connectionreset");
+    }, { times: 1 });
+    await Promise.all([
+      page.waitForEvent("requestfailed", {
+        predicate: (request) => new URL(request.url()).pathname === endpoint && request.method() === "POST",
+        timeout: 20_000,
+      }),
+      finish.click(),
+    ]);
+    await expect(finish).toBeEnabled();
+    const completed = await readAttempt(page, headers, id);
+    expect(completed.status).toBe("submitted");
+    expect(completed.recovery_revision).toBe(before.recovery_revision! + 1);
+    const originalResult = await page.request.get(`/api/v1/exams/${id}/results`, { headers });
+    expect(originalResult.ok()).toBe(true);
+    const result = await originalResult.json();
+    const [retry] = await Promise.all([
+      page.waitForResponse((response) => new URL(response.url()).pathname === endpoint && response.request().method() === "POST"),
+      finish.click(),
+    ]);
+    expect(retry.status()).toBe(409);
+    await expect(page).toHaveURL(new RegExp(`/exams/${id}/results$`));
+    await expect(page.getByRole("heading", { name: "Practice exam complete" })).toBeVisible();
+    expect(await readAttempt(page, headers, id)).toEqual(completed);
+    const recoveredResult = await page.request.get(`/api/v1/exams/${id}/results`, { headers });
+    expect(recoveredResult.ok()).toBe(true);
+    expect(await recoveredResult.json()).toEqual(result);
+    await noOverflow(page);
   });
 });

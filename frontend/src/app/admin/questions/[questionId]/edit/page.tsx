@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 import { useParams } from "next/navigation";
 
@@ -25,7 +25,6 @@ import type {
 } from "@/types/admin-question-api.types";
 
 type LoadStatus = "loading" | "ready" | "error";
-type LoadScope = { questionId: string; token: string };
 
 export default function EditAdminQuestionPage() {
   const params = useParams<{
@@ -36,7 +35,13 @@ export default function EditAdminQuestionPage() {
 
   const questionId = params.questionId;
 
-  const [loadedScope, setLoadedScope] = useState<LoadScope | null>(null);
+  const [reloadKey, setReloadKey] = useState(0);
+  const scope = useMemo(
+    () => ({ questionId, token, ready, reloadKey, handleError }),
+    [questionId, token, ready, reloadKey, handleError],
+  );
+  const activeScope = useRef<typeof scope | null>(null);
+  const [loadedScope, setLoadedScope] = useState<typeof scope | null>(null);
   const [question, setQuestion] = useState<AdminQuestionDetail | null>(null);
 
   const [categories, setCategories] = useState<PracticeCategory[]>([]);
@@ -45,14 +50,16 @@ export default function EditAdminQuestionPage() {
 
   const [loadError, setLoadError] = useState("");
 
-  const [reloadKey, setReloadKey] = useState(0);
+  useLayoutEffect(() => {
+    activeScope.current = scope;
+    return () => { activeScope.current = null; };
+  }, [scope]);
 
-  const loadData = useCallback(() => {
-    if (!token) {
-      return;
-    }
+  useEffect(() => {
+    if (!ready || !token) return;
 
     let cancelled = false;
+    const isCurrent = () => !cancelled && activeScope.current === scope;
 
     Promise.all([
       getManagedQuestion(token, questionId),
@@ -60,11 +67,11 @@ export default function EditAdminQuestionPage() {
       getAdminQuestionCategories(token),
     ])
       .then(([questionData, categoryData]) => {
-        if (cancelled) {
+        if (!isCurrent()) {
           return;
         }
 
-        setLoadedScope({ questionId, token });
+        setLoadedScope(scope);
         setQuestion(questionData);
 
         setCategories(categoryData);
@@ -74,7 +81,7 @@ export default function EditAdminQuestionPage() {
         setLoadError("");
       })
       .catch((error: unknown) => {
-        if (cancelled) {
+        if (!isCurrent()) {
           return;
         }
 
@@ -84,7 +91,7 @@ export default function EditAdminQuestionPage() {
           return;
         }
 
-        setLoadedScope({ questionId, token });
+        setLoadedScope(scope);
         setLoadStatus("error");
 
         setLoadError(
@@ -97,15 +104,7 @@ export default function EditAdminQuestionPage() {
     return () => {
       cancelled = true;
     };
-  }, [handleError, questionId, token]);
-
-  useEffect(() => {
-    if (!ready || !token) {
-      return;
-    }
-
-    return loadData();
-  }, [loadData, ready, reloadKey, token]);
+  }, [scope, ready, token, questionId, handleError]);
 
   if (!ready || !token) {
     return <p role="status">Checking session...</p>;
@@ -114,8 +113,7 @@ export default function EditAdminQuestionPage() {
   // Never render the previous record while a different route/session loads.
   if (
     loadStatus === "loading" ||
-    loadedScope?.questionId !== questionId ||
-    loadedScope?.token !== token
+    loadedScope !== scope
   ) {
     return <p role="status">Loading question editor...</p>;
   }
@@ -151,14 +149,25 @@ export default function EditAdminQuestionPage() {
   }
 
   async function saveQuestion(payload: AdminQuestionDraftEditRequest) {
-    // The mutation target must match the record that populated the editor.
+    // Use the original snapshot, not a newly fetched revision or a parsed Date.
+    // Parsing last_updated would discard sub-millisecond precision.
+    if (activeScope.current !== scope) {
+      throw new ApiError(409, "This editor is no longer current.");
+    }
+    const revision = [
+      question!.question_version_id,
+      question!.last_updated,
+      question!.review_status,
+      question!.publication_status,
+    ].join("|");
     const updated = await editManagedQuestion(
       token!,
       question!.question_id,
       payload,
+      revision,
     );
 
-    return updated.question_id;
+    return updated;
   }
 
   return (

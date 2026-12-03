@@ -3,7 +3,7 @@
 import FormInput from "@/components/ui/FormInput";
 import { Button } from "@/components/ui/button";
 import Link from "next/link";
-import { useState } from "react";
+import { useLayoutEffect, useState } from "react";
 import { useAuthOperation } from "../useAuthOperation";
 import { useAuth } from "../AuthProvider";
 import { AuthRequestError, authErrorMessage, requestAuth } from "./auth-request";
@@ -93,6 +93,25 @@ function LoginFormSession({
   const [mfaCode, setMfaCode] = useState("");
   const [useRecovery, setUseRecovery] = useState(false);
   const [mfaSubmitting, setMfaSubmitting] = useState(false);
+
+  // Next.js Cache Components can hide this route without unmounting its
+  // state. The operation hook aborts requests on hide; reset the retained
+  // form at the same boundary so no abandoned request owns its controls.
+  // Discard credentials and MFA challenges instead of restoring stale ones.
+  useLayoutEffect(() => {
+    return () => {
+      setFormData({ email: "", password: "" });
+      setErrors({});
+      setTouched({});
+      setIsSubmitting(false);
+      setIsSlow(false);
+      setAuthError(null);
+      setMfaChallenge(null);
+      setMfaCode("");
+      setUseRecovery(false);
+      setMfaSubmitting(false);
+    };
+  }, []);
 
   function completeSignIn(token: string, destination: string) {
     if (setToken(token, destination) === false) {

@@ -124,6 +124,7 @@ describe("CreateQuestionScreen", () => {
       version_number: 1,
       review_status: "pending",
       publication_status: "draft",
+      last_updated: "2026-11-30T00:00:00.123456Z",
     });
 
     render(<CreateQuestionScreen />);

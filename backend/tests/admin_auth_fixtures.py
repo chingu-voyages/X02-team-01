@@ -62,6 +62,27 @@ def domain_access_token(user: User) -> str:
     )
 
 
+def question_revision_headers(
+    client: TestClient, path: str, headers: dict[str, str]
+) -> dict[str, str]:
+    """Use the revision from a successful question-detail read."""
+    response = client.get(path, headers=headers)
+    assert response.status_code == 200, response.text
+    detail = response.json()
+    return {
+        **headers,
+        "X-Question-Edit-Revision": "|".join(
+            str(detail[field])
+            for field in (
+                "question_version_id",
+                "last_updated",
+                "review_status",
+                "publication_status",
+            )
+        ),
+    }
+
+
 def sign_in_administrator(client: TestClient, email: str, password: str) -> dict:
     """Complete actual enrollment and fresh MFA login for a new test admin.
 

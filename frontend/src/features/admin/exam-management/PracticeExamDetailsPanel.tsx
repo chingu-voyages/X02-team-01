@@ -294,7 +294,7 @@ export default function PracticeExamDetailsPanel({
               </p>
               <button
                 type="button"
-                disabled={controlsLocked}
+                disabled={controlsLocked || (actionError?.area === "details" && actionError.refreshList)}
                 onClick={() => onRequestAction(selectedExam.id, "unpublish")}
                 className="min-h-11 w-full cursor-pointer rounded-xl bg-brand-primary px-4 py-3 text-sm font-semibold text-white shadow-2xs transition-colors hover:bg-brand-primary-dark disabled:opacity-50"
               >
@@ -305,7 +305,7 @@ export default function PracticeExamDetailsPanel({
             <div className="space-y-2">
               <button
                 type="button"
-                disabled={!selectedExam.readiness.ready || controlsLocked}
+                disabled={!selectedExam.readiness.ready || controlsLocked || (actionError?.area === "details" && actionError.refreshList)}
                 onClick={() => onRequestAction(selectedExam.id, "publish")}
                 className="min-h-11 w-full cursor-pointer rounded-xl bg-brand-primary px-4 py-3 text-sm font-semibold text-white shadow-2xs transition-colors hover:bg-brand-primary-dark disabled:cursor-not-allowed disabled:opacity-45"
               >

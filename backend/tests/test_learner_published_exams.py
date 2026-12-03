@@ -167,10 +167,17 @@ def _create_exam(client, admin, cert, category, count=2, name="Science Practice"
 
 
 def _publish(client, admin, exam_id, state=True):
+    reviewed = client.get(
+        f"{API}/admin/practice-exams/{exam_id}", headers=_headers(admin)
+    )
+    assert reviewed.status_code == 200, reviewed.text
     return client.patch(
         f"{API}/admin/practice-exams/{exam_id}/publication",
         headers=_headers(admin),
-        json={"is_published": state},
+        json={
+            "is_published": state,
+            "expected_configuration_token": reviewed.json()["configuration_token"],
+        },
     )
 
 

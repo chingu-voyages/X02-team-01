@@ -81,10 +81,15 @@ def create(bank, total=4, short=1, essay=1, *, legacy=False):
 
 def publish(bank, exam, state=True):
     client, _, admin, *_ = bank
+    reviewed = client.get(f"{BASE}/{exam['id']}", headers=_headers(admin))
+    assert reviewed.status_code == 200, reviewed.text
     return client.patch(
         f"{BASE}/{exam['id']}/publication",
         headers=_headers(admin),
-        json={"is_published": state},
+        json={
+            "is_published": state,
+            "expected_configuration_token": reviewed.json()["configuration_token"],
+        },
     )
 
 
@@ -198,18 +203,21 @@ def test_edit_preserves_pinned_attempt_and_legacy_client_preserves_custom_mix(ba
     assert publish(bank, exam).status_code == 200
     attempt = start(bank, exam).json()
     original = assignments(session, attempt["attempt_id"])
-    assert publish(bank, exam, False).status_code == 200
+    unpublished = publish(bank, exam, False)
+    assert unpublished.status_code == 200
     data = {
         "certification_id": str(cert.id),
         "category_id": str(category.id),
         "name": exam["name"],
         "question_count": 2,
+        "expected_configuration_token": unpublished.json()["configuration_token"],
     }
-    # Old clients must not silently clear an existing explicit mix.
+    # Omitting mix fields must not silently clear an existing explicit mix.
     saved = client.put(f"{BASE}/{exam['id']}", headers=_headers(admin), json=data)
     assert saved.status_code == 200, saved.text
     assert saved.json()["short_answer_count"] == saved.json()["essay_count"] == 0
     data.update(short_answer_count=1, essay_count=1)
+    data["expected_configuration_token"] = saved.json()["configuration_token"]
     updated = client.put(f"{BASE}/{exam['id']}", headers=_headers(admin), json=data)
     assert updated.status_code == 200, updated.text
     assert assignments(session, attempt["attempt_id"]) == original
@@ -225,7 +233,8 @@ def test_legacy_exam_stays_automatic_and_published_exam_cannot_be_edited(bank):
     client, _, admin, _, cert, category = bank
     exam = create(bank, 6, legacy=True)
     assert exam["short_answer_count"] is None and exam["essay_count"] is None
-    assert publish(bank, exam).status_code == 200
+    published = publish(bank, exam)
+    assert published.status_code == 200
     assert start(bank, exam).status_code == 201
     response = client.put(
         f"{BASE}/{exam['id']}",
@@ -237,9 +246,11 @@ def test_legacy_exam_stays_automatic_and_published_exam_cannot_be_edited(bank):
             "question_count": 6,
             "short_answer_count": 2,
             "essay_count": 2,
+            "expected_configuration_token": published.json()["configuration_token"],
         },
     )
     assert response.status_code == 409
+    assert "Unpublish the practice exam" in response.json()["detail"]
 
 
 @pytest.mark.parametrize(
@@ -271,6 +282,8 @@ def test_server_blocks_legacy_total_edit_that_breaks_saved_mix(bank):
             "category_id": str(category.id),
             "name": exam["name"],
             "question_count": 1,
+            "expected_configuration_token": exam["configuration_token"],
         },
     )
     assert response.status_code == 409
+    assert isinstance(response.json()["detail"], str)

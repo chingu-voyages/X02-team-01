@@ -174,6 +174,7 @@ export interface AdminQuestionDraftCreated {
   version_number: number;
   review_status: "pending";
   publication_status: "draft";
+  last_updated: string;
 }
 
 export interface AdminQuestionRetirementResponse {

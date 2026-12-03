@@ -9,11 +9,13 @@ describe("JHEP-207 administrator practice exam deletion API client", () => {
     const json = vi.fn().mockRejectedValue(new Error("No content"));
     const fetcher = vi.fn<typeof fetch>().mockResolvedValue({ ok: true, status: 204, json } as unknown as Response);
     vi.stubGlobal("fetch", fetcher);
-    await expect(deleteAdminPracticeExam("admin-token", examId)).resolves.toBeUndefined();
+    const configurationToken = "a".repeat(64);
+    await expect(deleteAdminPracticeExam("admin-token", examId, configurationToken)).resolves.toBeUndefined();
     const [url, init] = fetcher.mock.calls[0];
     expect(url).toBe(`/api/v1/admin/practice-exams/${examId}`);
     expect(init?.method).toBe("DELETE");
     expect(new Headers(init?.headers).get("Authorization")).toBe("Bearer admin-token");
+    expect(new Headers(init?.headers).get("X-Exam-Configuration-Token")).toBe(configurationToken);
     expect(init?.body).toBeUndefined();
     expect(json).not.toHaveBeenCalled();
   });

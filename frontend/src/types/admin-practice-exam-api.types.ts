@@ -25,6 +25,7 @@ export interface AdminPracticeExam {
   essay_count?: number | null;
   status: PracticeExamStatus;
   readiness: PracticeExamReadiness;
+  configuration_token?: string;
 }
 
 export interface AdminPracticeExamListResponse {
@@ -43,7 +44,9 @@ export interface AdminPracticeExamCreateRequest {
 }
 
 /** JHEP-107: full configuration replacement; a valid count is required. */
-export type AdminPracticeExamConfigurationUpdateRequest = AdminPracticeExamCreateRequest;
+export type AdminPracticeExamConfigurationUpdateRequest = AdminPracticeExamCreateRequest & {
+  expected_configuration_token?: string;
+};
 
 export interface PracticeExamNotReadyDetail {
   code: "PRACTICE_EXAM_NOT_READY";

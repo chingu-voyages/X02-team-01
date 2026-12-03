@@ -14,17 +14,17 @@ Design (Story 1, backend security hardening):
 - Responses are a generic 429 that never reveals whether the account
   exists (AC1/AC3).
 
-The limiter is in-process by design: the API currently runs as a single
-uvicorn worker, so the counters are exact. If the deployment ever moves
-to multiple workers, swap this module for a Redis-backed implementation
-behind the same three-function surface (``check``/``record_failure``/
-``reset``) — call sites do not change.
+The limiter is process-local. Request admission and in-flight reservations
+are atomic within one process. Multiple API workers or instances require a
+shared limiter that implements the same admission and reservation semantics.
 """
 
 from __future__ import annotations
 
 import threading
 import time
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 
 MAX_FAILURES = 5
@@ -60,7 +60,8 @@ class AuthenticationThrottle:
         self._cap = cap
         self._window = window
         self._entries: dict[str, _Entry] = {}
-        self._lock = threading.Lock()
+        self._pending: dict[str, int] = {}
+        self._lock = threading.RLock()
 
     def _entry(self, key: str) -> _Entry:
         entry = self._entries.get(key)
@@ -70,7 +71,7 @@ class AuthenticationThrottle:
         return entry
 
     def check(self, key: str, *, now: float | None = None) -> int:
-        """Raise :class:`RateLimitExceededError` when ``key`` is cooling down.
+        """Check whether ``key`` is cooling down.
 
         Returns the remaining cooldown seconds (0 when allowed).
         """
@@ -114,8 +115,54 @@ class AuthenticationThrottle:
         with self._lock:
             self._entries.pop(key, None)
 
+    def consume(self, *keys: str) -> int:
+        """Atomically check and count a request against every supplied key."""
+        keys = tuple(dict.fromkeys(keys))
+        with self._lock:
+            now = time.time()
+            remaining = max((self.check(key, now=now) for key in keys), default=0)
+            if remaining:
+                return remaining
+            for key in keys:
+                self.record_failure(key, now=now)
+            return 0
+
+    @contextmanager
+    def reserve(self, *keys: str) -> Iterator[int]:
+        """Reserve a potential failure slot until authentication finishes.
+
+        Return a nonzero retry interval if a cooldown or in-flight attempt
+        exhausts the budget. Never hold the mutex across database or hash work.
+        """
+        keys = tuple(dict.fromkeys(keys))
+        with self._lock:
+            now = time.time()
+            remaining = max((self.check(key, now=now) for key in keys), default=0)
+            if not remaining:
+                for key in keys:
+                    pending = self._pending.get(key, 0)
+                    entry = self._entries.get(key)
+                    failures = len(entry.failures) if entry is not None else 0
+                    if pending and failures + pending >= self._max_failures:
+                        remaining = 1
+                        break
+            if not remaining:
+                for key in keys:
+                    self._pending[key] = self._pending.get(key, 0) + 1
+        try:
+            yield remaining
+        finally:
+            if not remaining:
+                with self._lock:
+                    for key in keys:
+                        pending = self._pending[key] - 1
+                        if pending:
+                            self._pending[key] = pending
+                        else:
+                            del self._pending[key]
+
     def reset_all(self) -> None:
-        """Test hook: clear every counter (used between test cases)."""
+        """Test hook: clear completed counters between test cases."""
         with self._lock:
             self._entries.clear()
 

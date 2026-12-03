@@ -30,6 +30,7 @@ import ExamActionConfirmation from "./ExamActionConfirmation";
 import { ErrorNotice } from "./ExamFeedbackAlerts";
 import PracticeExamDetailsPanel from "./PracticeExamDetailsPanel";
 import PracticeExamForm from "./PracticeExamForm";
+import PracticeExamConfigurationConflict from "./PracticeExamConfigurationConflict";
 import PracticeExamListPanel from "./PracticeExamListPanel";
 import {
   errorMessage,
@@ -108,9 +109,13 @@ function ExamManagementSession({
   const [formError, setFormError] = useState("");
   const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
   const [saving, setSaving] = useState(false);
+  const [configurationConflict, setConfigurationConflict] = useState<{
+    latest: AdminPracticeExam | null;
+    error: string;
+  } | null>(null);
 
   const [pending, setPending] = useState<{
-    examId: string;
+    exam: AdminPracticeExam;
     action: ExamAction;
   } | null>(null);
   const [changing, setChanging] = useState(false);
@@ -165,7 +170,7 @@ function ExamManagementSession({
       }
     }
     formFeedbackRef.current?.focus();
-  }, [showForm, saving, fieldErrors, formError]);
+  }, [showForm, saving, fieldErrors, formError, configurationConflict]);
 
   useEffect(() => {
     if (showForm) {
@@ -256,7 +261,7 @@ function ExamManagementSession({
     (certification) => certification.id === selectedExam?.certification_id,
   );
 
-  const pendingExam = exams.find((exam) => exam.id === pending?.examId) ?? null;
+  const pendingExam = pending?.exam ?? null;
 
   const selectedExamProtected = selectedExam
     ? Boolean(protectedExams[selectedExam.id])
@@ -391,6 +396,7 @@ function ExamManagementSession({
       setActionError({
         area: "details",
         title: "Could not check readiness",
+        refreshList: actionError?.area === "details" && actionError.refreshList,
         message: errorMessage(error, "Unable to recheck publishing readiness."),
       });
     } finally {
@@ -403,6 +409,7 @@ function ExamManagementSession({
     focusAfterFormRef.current = focusTarget;
     setShowForm(false);
     setEditingExam(null);
+    setConfigurationConflict(null);
     setName("");
     setCertificationId(certifications[0]?.id ?? "");
     setCategoryId("");
@@ -413,11 +420,9 @@ function ExamManagementSession({
     clearFormFeedback();
   }
 
-  function openEdit(exam: AdminPracticeExam, trigger: HTMLButtonElement) {
-    if (controlsLocked || exam.status === "published") return;
-    returnFocusRef.current = trigger;
+  function loadEditorConfiguration(exam: AdminPracticeExam) {
     setEditingExam(exam);
-    setDeletionNotice("");
+    setConfigurationConflict(null);
     setName(exam.name);
     setCertificationId(exam.certification_id);
     setCategoryId(exam.category_id);
@@ -430,16 +435,73 @@ function ExamManagementSession({
     );
     setShortAnswerCount(String(exam.short_answer_count ?? 0));
     setEssayCount(String(exam.essay_count ?? 0));
-    setMobilePanel("details");
     clearFormFeedback();
+  }
+
+  function openEdit(exam: AdminPracticeExam, trigger: HTMLButtonElement) {
+    if (controlsLocked || exam.status === "published") return;
+    returnFocusRef.current = trigger;
+    loadEditorConfiguration(exam);
+    setDeletionNotice("");
+    setMobilePanel("details");
     setActionError(null);
     setSuccessMessage(null);
     setShowForm(true);
   }
 
+  async function reviewLatestConfiguration() {
+    if (!token || !editingExam || !configurationConflict || !operation.begin()) {
+      return;
+    }
+    setSaving(true);
+    setConfigurationConflict({ latest: null, error: "" });
+    try {
+      const latest = await getAdminPracticeExam(token, editingExam.id);
+      if (!operation.isActive()) return;
+      if (
+        latest.id !== editingExam.id ||
+        !/^[0-9a-f]{64}$/.test(latest.configuration_token ?? "")
+      ) {
+        throw new Error("Could not verify the latest saved configuration.");
+      }
+      upsertExam(latest);
+      setConfigurationConflict({ latest, error: "" });
+    } catch (error: unknown) {
+      if (!operation.isActive()) return;
+      if (error instanceof ApiError && error.status === 401) {
+        handleError(error);
+        return;
+      }
+      setConfigurationConflict({
+        latest: null,
+        error: errorMessage(error, "Unable to load the latest configuration."),
+      });
+    } finally {
+      operation.finish();
+      if (operation.isActive()) {
+        focusProblemRef.current = "form";
+        setSaving(false);
+      }
+    }
+  }
+
+  function replaceWithLatestConfiguration() {
+    const latest = configurationConflict?.latest;
+    if (!latest || saving || operation.isLocked()) return;
+    if (latest.status === "published") {
+      closeForm("details");
+      return;
+    }
+    loadEditorConfiguration(latest);
+    (latest.status === "unpublished" ? countInputRef : nameInputRef).current?.focus();
+  }
+
   async function saveExam(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!token || role !== "administrator" || !showForm || actionBusy) return;
+    if (
+      !token || role !== "administrator" || !showForm ||
+      actionBusy || configurationConflict
+    ) return;
 
     const count = Number(questionCount);
     const normalizedName =
@@ -511,7 +573,12 @@ function ExamManagementSession({
 
     try {
       const saved = editingExam
-        ? await updateAdminPracticeExam(token, editingExam.id, payload)
+        ? await updateAdminPracticeExam(token, editingExam.id, {
+            ...payload,
+            ...(editingExam.configuration_token
+              ? { expected_configuration_token: editingExam.configuration_token }
+              : {}),
+          })
         : await createAdminPracticeExam(token, payload);
       if (!operation.isActive()) return;
       upsertExam(saved);
@@ -530,6 +597,16 @@ function ExamManagementSession({
       if (!operation.isActive()) return;
       if (error instanceof ApiError && error.status === 401) {
         handleError(error);
+        return;
+      }
+      if (
+        editingExam && error instanceof ApiError && error.status === 409 &&
+        error.detail !== null && typeof error.detail === "object" &&
+        "code" in error.detail &&
+        error.detail.code === "PRACTICE_EXAM_CONFIGURATION_CONFLICT"
+      ) {
+        focusProblemRef.current = "form";
+        setConfigurationConflict({ latest: null, error: "" });
         return;
       }
       const nextErrors = validationErrors(error, countOnly);
@@ -579,8 +656,9 @@ function ExamManagementSession({
     try {
       const updated = await setAdminPracticeExamPublication(
         token,
-        pending.examId,
+        pendingExam.id,
         publish,
+        pendingExam.configuration_token,
       );
       if (!operation.isActive()) return;
       upsertExam(updated);
@@ -603,6 +681,21 @@ function ExamManagementSession({
         return;
       }
       setMobilePanel("details");
+      if (
+        error instanceof ApiError && error.status === 409 &&
+        error.detail !== null && typeof error.detail === "object" &&
+        "code" in error.detail &&
+        error.detail.code === "PRACTICE_EXAM_CONFIGURATION_CONFLICT"
+      ) {
+        setActionError({
+          area: "details",
+          title: "This exam has changed",
+          refreshList: true,
+          message: "Publication was not changed. Recheck readiness or refresh the exam list, review the latest configuration, and confirm again.",
+        });
+        setPending(null);
+        return;
+      }
       const notReady =
         error instanceof ApiError
           ? practiceExamNotReadyDetail(error.detail)
@@ -643,7 +736,7 @@ function ExamManagementSession({
     setActionError(null);
     setSuccessMessage(null);
     setDeletionNotice("");
-    setPending({ examId: exam.id, action: "delete" });
+    setPending({ exam, action: "delete" });
   }
 
   function cancelAction() {
@@ -681,7 +774,7 @@ function ExamManagementSession({
     setDeletionNotice("");
 
     try {
-      await deleteAdminPracticeExam(token, target.id);
+      await deleteAdminPracticeExam(token, target.id, target.configuration_token);
       if (!operation.isActive()) return;
       examListRevisionRef.current += 1;
       setExams((current) => current.filter((exam) => exam.id !== target.id));
@@ -722,6 +815,15 @@ function ExamManagementSession({
           title: "Exam is published",
           message:
             "Refresh the exam list, then unpublish this exam before deleting it.",
+          refreshList: true,
+        };
+      } else if (code === "PRACTICE_EXAM_CONFIGURATION_CONFLICT") {
+        problem = {
+          area: "delete",
+          examId: target.id,
+          title: "This exam has changed",
+          message:
+            "Nothing was deleted. Refresh the exam list and review the latest configuration before confirming deletion again.",
           refreshList: true,
         };
       } else if (code === "PRACTICE_EXAM_DELETE_CONFLICT") {
@@ -875,7 +977,16 @@ function ExamManagementSession({
           formError={formError}
           fieldErrors={fieldErrors}
           saving={saving}
-          actionBusy={actionBusy}
+          actionBusy={actionBusy || configurationConflict !== null}
+          conflictNotice={configurationConflict && (
+            <PracticeExamConfigurationConflict
+              latest={configurationConflict.latest}
+              error={configurationConflict.error}
+              busy={saving}
+              onReview={() => void reviewLatestConfiguration()}
+              onUseLatest={replaceWithLatestConfiguration}
+            />
+          )}
           countOnly={countOnly}
           availableQuestionCount={availableQuestionCount}
           exceedsAvailableQuestions={exceedsAvailableQuestions}
@@ -937,7 +1048,11 @@ function ExamManagementSession({
           onBackToList={backToList}
           onOpenEdit={openEdit}
           onRefreshReadiness={() => void refreshReadiness()}
-          onRequestAction={(examId, action) => setPending({ examId, action })}
+          onRequestAction={(examId, action) => {
+            if (controlsLocked || operation.isLocked()) return;
+            const exam = exams.find((item) => item.id === examId);
+            if (exam) setPending({ exam, action });
+          }}
           onRequestDeletion={requestDeletion}
           onRefreshAfterDeletionIssue={refreshAfterDeletionIssue}
         />

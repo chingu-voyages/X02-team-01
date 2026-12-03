@@ -126,6 +126,7 @@ def result_code_for_status(status_code: int) -> AuditResultCode:
         409: AuditResultCode.CONFLICT,
         400: AuditResultCode.VALIDATION_FAILED,
         422: AuditResultCode.VALIDATION_FAILED,
+        428: AuditResultCode.VALIDATION_FAILED,
     }.get(status_code, AuditResultCode.OPERATION_FAILED)
 
 

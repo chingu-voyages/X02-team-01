@@ -159,6 +159,7 @@ export async function editManagedQuestion(
   token: string,
   questionId: string,
   payload: AdminQuestionDraftEditRequest,
+  editRevision: string,
 ): Promise<AdminQuestionDetail> {
   return apiRequest<AdminQuestionDetail>(
     `/admin/questions/${encodeURIComponent(
@@ -167,6 +168,7 @@ export async function editManagedQuestion(
     token,
     {
       method: "PATCH",
+      headers: { "X-Question-Edit-Revision": editRevision },
       body: JSON.stringify(
         payload,
       ),
@@ -180,6 +182,7 @@ export async function uploadManagedQuestionImage(
   questionId: string,
   file: File,
   altText: string,
+  editRevision: string,
 ): Promise<AdminQuestionImage> {
   const formData =
     new FormData();
@@ -201,6 +204,7 @@ export async function uploadManagedQuestionImage(
     token,
     {
       method: "POST",
+      headers: { "X-Question-Edit-Revision": editRevision },
       body: formData,
     },
   );
@@ -213,6 +217,7 @@ export async function replaceManagedQuestionImage(
   imageId: string,
   file: File,
   altText: string,
+  editRevision: string,
 ): Promise<AdminQuestionImage> {
   const formData =
     new FormData();
@@ -236,6 +241,7 @@ export async function replaceManagedQuestionImage(
     token,
     {
       method: "PATCH",
+      headers: { "X-Question-Edit-Revision": editRevision },
       body: formData,
     },
   );
@@ -246,6 +252,7 @@ export async function removeManagedQuestionImage(
   token: string,
   questionId: string,
   imageId: string,
+  editRevision: string,
 ): Promise<void> {
   return apiRequest<void>(
     `/admin/questions/${encodeURIComponent(
@@ -256,6 +263,7 @@ export async function removeManagedQuestionImage(
     token,
     {
       method: "DELETE",
+      headers: { "X-Question-Edit-Revision": editRevision },
     },
   );
 }

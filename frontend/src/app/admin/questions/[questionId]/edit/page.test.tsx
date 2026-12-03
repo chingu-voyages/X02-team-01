@@ -1,4 +1,4 @@
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type {
@@ -45,7 +45,7 @@ const payload: AdminQuestionDraftEditRequest = {
 vi.mock("@/features/admin/question-bank/AdminQuestionForm", () => ({
   default: ({ initialQuestion, onSubmit }: {
     initialQuestion: AdminQuestionDetail;
-    onSubmit: (draft: AdminQuestionDraftEditRequest) => Promise<string>;
+    onSubmit: (draft: AdminQuestionDraftEditRequest) => Promise<AdminQuestionDetail>;
   }) => (
     <button type="button" onClick={() => void onSubmit(payload)}>
       Edit {initialQuestion.question_text}
@@ -69,7 +69,7 @@ function question(id: string, text: string): AdminQuestionDetail {
     is_flagged: false,
     created_by_id: "admin-1",
     submitted_by_id: "admin-1",
-    last_updated: "2026-11-30T00:00:00Z",
+    last_updated: "2026-11-30T00:00:00.123456Z",
     options: payload.options.map((option, index) => ({
       ...option, position: index + 1,
     })),
@@ -111,8 +111,32 @@ describe("question editor request isolation", () => {
 
     resolveSecond(second);
     await user.click(await screen.findByRole("button", { name: "Edit Second question" }));
-    await waitFor(() => expect(editQuestion).toHaveBeenCalledWith("token-a", second.question_id, payload));
+    await waitFor(() => expect(editQuestion).toHaveBeenCalledWith(
+      "token-a", second.question_id, payload,
+      "question-b-version|2026-11-30T00:00:00.123456Z|pending|draft",
+    ));
     expect(editQuestion).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not resurrect an old editor after A to B to A navigation", async () => {
+    let resolveB!: (value: AdminQuestionDetail) => void;
+    let resolveA!: (value: AdminQuestionDetail) => void;
+    getQuestion.mockResolvedValueOnce(first)
+      .mockImplementationOnce(() => new Promise((resolve) => { resolveB = resolve; }))
+      .mockImplementationOnce(() => new Promise((resolve) => { resolveA = resolve; }));
+    const { rerender } = render(<EditAdminQuestionPage />);
+    await screen.findByRole("button", { name: "Edit First question" });
+    route.questionId = second.question_id;
+    rerender(<EditAdminQuestionPage />);
+    await waitFor(() => expect(getQuestion).toHaveBeenCalledTimes(2));
+    route.questionId = first.question_id;
+    rerender(<EditAdminQuestionPage />);
+    await waitFor(() => expect(getQuestion).toHaveBeenCalledTimes(3));
+    expect(screen.queryByRole("button", { name: "Edit First question" })).toBeNull();
+    await act(async () => { resolveB(second); });
+    expect(screen.getByRole("status")).toHaveTextContent("Loading question editor");
+    await act(async () => { resolveA({ ...first, question_text: "Fresh question" }); });
+    expect(await screen.findByRole("button", { name: "Edit Fresh question" })).toBeTruthy();
   });
 
   it("hides a previous session's question before the new session loads", async () => {

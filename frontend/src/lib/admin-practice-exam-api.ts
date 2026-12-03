@@ -62,11 +62,18 @@ export function setAdminPracticeExamPublication(
   token: string,
   examId: string,
   isPublished: boolean,
+  configurationToken?: string,
 ): Promise<AdminPracticeExam> {
   return apiRequest<AdminPracticeExam>(
     `/admin/practice-exams/${encodeURIComponent(examId)}/publication`,
     token,
-    { method: "PATCH", body: JSON.stringify({ is_published: isPublished }) },
+    {
+      method: "PATCH",
+      body: JSON.stringify({
+        is_published: isPublished,
+        expected_configuration_token: configurationToken,
+      }),
+    },
   );
 }
 
@@ -74,11 +81,17 @@ export function setAdminPracticeExamPublication(
 export function deleteAdminPracticeExam(
   token: string,
   examId: string,
+  configurationToken?: string,
 ): Promise<void> {
   return apiRequest<void>(
     `/admin/practice-exams/${encodeURIComponent(examId)}`,
     token,
-    { method: "DELETE" },
+    {
+      method: "DELETE",
+      ...(configurationToken
+        ? { headers: { "X-Exam-Configuration-Token": configurationToken } }
+        : {}),
+    },
   );
 }
 

@@ -126,7 +126,15 @@ test("JHEP-207: role-specific review controls, feedback and mobile publication",
       // Exercise the existing edit API before resubmission; this test is focused
       // on review controls rather than duplicating the full question form tests.
       const edited = await contributor.request.patch(`${api}/${id}`, {
-        headers: await headers(contributor),
+        headers: {
+          ...(await headers(contributor)),
+          "X-Question-Edit-Revision": [
+            returned.question_version_id,
+            returned.last_updated,
+            returned.review_status,
+            returned.publication_status,
+          ].join("|"),
+        },
         data: {
           category_id: returned.category_id, difficulty: returned.difficulty,
           question_text: returned.question_text, question_type: returned.question_type,

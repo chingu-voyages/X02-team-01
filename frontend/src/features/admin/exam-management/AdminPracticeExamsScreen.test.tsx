@@ -233,6 +233,7 @@ describe("AdminPracticeExamsScreen", () => {
         "admin-token",
         "exam-1",
         true,
+        undefined,
       );
     });
 
@@ -259,7 +260,7 @@ describe("AdminPracticeExamsScreen", () => {
     await user.click(screen.getByRole("button", { name: "Confirm delete" }));
 
     await waitFor(() => {
-      expect(mockedDeleteExam).toHaveBeenCalledWith("admin-token", "exam-1");
+      expect(mockedDeleteExam).toHaveBeenCalledWith("admin-token", "exam-1", undefined);
     });
 
     expect(

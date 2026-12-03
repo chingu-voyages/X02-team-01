@@ -1,34 +1,55 @@
 "use client";
 
-import { useLayoutEffect, useMemo, useRef } from "react";
+import { useLayoutEffect, useMemo } from "react";
 
-/** Locks authentication submissions and invalidates work when its scope ends. */
-export function useAuthOperation(token: string | null, ready: boolean) {
-  const current = useRef<AbortController | null>(null);
+/** A committed scope owns exactly one request and its synchronous lock. */
+function createAuthOperationScope(identity: { token: string | null; ready: boolean }) {
+  let active = false;
+  let current: AbortController | null = null;
 
-  useLayoutEffect(() => {
-    return () => {
-      current.current?.abort();
-    };
-  }, [token, ready]);
-
-  return useMemo(() => ({
+  return {
+    activate() {
+      active = true;
+    },
+    dispose() {
+      // Detach first: abort listeners and delayed finally blocks must not
+      // retain the old lock or release a replacement scope's request.
+      active = false;
+      const abandoned = current;
+      current = null;
+      abandoned?.abort();
+    },
     begin() {
-      if (!ready || current.current) return null;
+      if (!active || !identity.ready || current) return null;
       const request = new AbortController();
-      current.current = request;
+      current = request;
       return request;
     },
     isCurrent(request: AbortController) {
-      return current.current === request && !request.signal.aborted;
+      return active && current === request && !request.signal.aborted;
     },
     isLocked() {
-      return current.current !== null;
+      return current !== null;
     },
     finish(request: AbortController) {
-      if (current.current !== request) return false;
-      current.current = null;
+      if (!active || current !== request) return false;
+      current = null;
       return true;
     },
-  }), [ready]);
+  };
+}
+
+/** Locks authentication submissions and invalidates work when its scope ends. */
+export function useAuthOperation(token: string | null, ready: boolean) {
+  const scope = useMemo(
+    () => createAuthOperationScope({ token, ready }),
+    [token, ready],
+  );
+
+  useLayoutEffect(() => {
+    scope.activate();
+    return () => scope.dispose();
+  }, [scope]);
+
+  return scope;
 }

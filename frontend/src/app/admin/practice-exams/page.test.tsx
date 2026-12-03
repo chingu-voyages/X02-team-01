@@ -80,6 +80,7 @@ const category = {
 
 const readyExam: AdminPracticeExam = {
   id: "44444444-4444-4444-8444-444444444444",
+  configuration_token: "a".repeat(64),
   certification_id: certification.id,
   certification_name: certification.name,
   category_id: category.id,
@@ -179,10 +180,36 @@ describe("JHEP-126 administrator practice exam publishing UI", () => {
 
     await user.click(within(dialog).getByRole("button", { name: "Confirm publish" }));
     await waitFor(() => {
-      expect(mockPublication).toHaveBeenCalledWith("admin-token", readyExam.id, true);
+      expect(mockPublication).toHaveBeenCalledWith("admin-token", readyExam.id, true, readyExam.configuration_token);
     });
     expect(await screen.findByText(/is now Published and available to learners/)).toBeTruthy();
     expect(screen.getByRole("button", { name: "Unpublish exam" })).toBeTruthy();
+  });
+
+  it("JHEP-235 rejects stale publication and requires a newly reviewed confirmation", async () => {
+    mockPublication.mockRejectedValueOnce(new ApiError(409, "Conflict", {
+      code: "PRACTICE_EXAM_CONFIGURATION_CONFLICT",
+      message: "This practice exam changed",
+    }));
+    const latest = { ...readyExam, configuration_token: "b".repeat(64), question_count: 3, readiness: { ...readyExam.readiness, required_question_count: 3 } };
+    mockDetails.mockResolvedValue(latest);
+    mockPublication.mockResolvedValueOnce({ ...latest, status: "published" });
+    const user = userEvent.setup();
+    render(<AdminPracticeExamsPage />);
+    await user.click(await screen.findByRole("button", { name: "Publish exam" }));
+    await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Confirm publish" }));
+    const notice = await screen.findByText("This exam has changed");
+    expect(notice).toBeTruthy();
+    expect(mockPublication).toHaveBeenCalledExactlyOnceWith("admin-token", readyExam.id, true, readyExam.configuration_token);
+    expect(screen.queryByText(/is now Published and available to learners/)).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Recheck readiness" }));
+    await waitFor(() => expect(mockDetails).toHaveBeenCalledWith("admin-token", readyExam.id));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Publish exam" })).toBeEnabled());
+    expect(mockPublication).toHaveBeenCalledTimes(1);
+    await user.click(screen.getByRole("button", { name: "Publish exam" }));
+    await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Confirm publish" }));
+    await waitFor(() => expect(mockPublication).toHaveBeenLastCalledWith("admin-token", readyExam.id, true, latest.configuration_token));
+    expect(await screen.findByText(/is now Published and available to learners/)).toBeTruthy();
   });
 
   it("can cancel a publication change without writing", async () => {
@@ -221,7 +248,7 @@ describe("JHEP-126 administrator practice exam publishing UI", () => {
     await user.click(within(dialog).getByRole("button", { name: "Confirm unpublish" }));
 
     await waitFor(() => {
-      expect(mockPublication).toHaveBeenCalledWith("admin-token", publishedExam.id, false);
+      expect(mockPublication).toHaveBeenCalledWith("admin-token", publishedExam.id, false, publishedExam.configuration_token);
     });
     expect(await screen.findByText(/New attempts are blocked/)).toBeTruthy();
   });
@@ -331,7 +358,7 @@ describe("JHEP-126 administrator practice exam publishing UI", () => {
       // targets the exact new record, never the previously selected exam.
       await user.click(screen.getByRole("button", { name: "Publish exam" }));
       await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Confirm publish" }));
-      await waitFor(() => expect(mockPublication).toHaveBeenCalledExactlyOnceWith("admin-token", readyExam.id, true));
+      await waitFor(() => expect(mockPublication).toHaveBeenCalledExactlyOnceWith("admin-token", readyExam.id, true, readyExam.configuration_token));
       expect(await screen.findByRole("button", { name: "Unpublish exam" })).toBeEnabled();
     },
   );
@@ -460,7 +487,7 @@ describe("JHEP-201 confirmed practice exam selection", () => {
       // first exam in the stale server response.
       await user.click(within(details).getByRole("button", { name: "Publish exam" }));
       await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Confirm publish" }));
-      await waitFor(() => expect(mockPublication).toHaveBeenCalledWith("admin-token", readyExam.id, true));
+      await waitFor(() => expect(mockPublication).toHaveBeenCalledWith("admin-token", readyExam.id, true, readyExam.configuration_token));
       expect(mockPublication).toHaveBeenCalledTimes(1);
       expect(await screen.findByRole("button", { name: "Unpublish exam" })).toBeEnabled();
     },

@@ -41,6 +41,7 @@ const category = {
 };
 const draft: AdminPracticeExam = {
   id: "11111111-1111-4111-8111-111111111111",
+  configuration_token: "a".repeat(64),
   name: "Science practice", status: "draft", question_count: 2,
   certification_id: certification.id, certification_name: certification.name,
   category_id: category.id, category_name: category.name,
@@ -112,7 +113,7 @@ describe("JHEP-207 safe practice exam deletion", () => {
     const user = await openDetails();
     const dialog = await openConfirmation(user);
     await user.click(dialog.getByRole("button", { name: "Confirm delete" }));
-    await waitFor(() => expect(remove).toHaveBeenCalledWith("admin-token", draft.id));
+    await waitFor(() => expect(remove).toHaveBeenCalledWith("admin-token", draft.id, draft.configuration_token));
     expect(remove).toHaveBeenCalledTimes(1);
     expect(await screen.findByText(/was deleted successfully/)).toBeTruthy();
     expect(screen.queryByRole("button", { name: `Manage ${draft.name}` })).toBeNull();
@@ -182,6 +183,7 @@ describe("JHEP-207 safe practice exam deletion", () => {
 
   it.each([
     [conflict("PRACTICE_EXAM_PUBLISHED"), "Exam is published"],
+    [conflict("PRACTICE_EXAM_CONFIGURATION_CONFLICT"), "This exam has changed"],
     [conflict("PRACTICE_EXAM_DELETE_CONFLICT"), "linked to other records"],
     [new ApiError(404, "Practice exam not found"), "Exam not found"],
     [new TypeError("Failed to fetch"), "Could not confirm deletion"],

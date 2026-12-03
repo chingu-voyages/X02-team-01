@@ -455,7 +455,14 @@ def test_grant_and_revoke_grading_permissions_independently() -> None:
         # grant short answers only
         response = harness.client.patch(
             f"/api/v1/admin/users/{harness.contributor.id}/grading-permissions",
-            json={"grade_short_answers": True, "grade_essays": False},
+            json={
+                "grade_short_answers": True,
+                "grade_essays": False,
+                "expected_permissions": {
+                    "grade_short_answers": False,
+                    "grade_essays": False,
+                },
+            },
             headers=harness.admin_headers,
         )
         assert response.status_code == 200
@@ -488,7 +495,14 @@ def test_grant_and_revoke_grading_permissions_independently() -> None:
         # grant essays later — the other flag untouched (AC1 independent)
         grant_essays = harness.client.patch(
             f"/api/v1/admin/users/{harness.contributor.id}/grading-permissions",
-            json={"grade_short_answers": None, "grade_essays": True},
+            json={
+                "grade_short_answers": None,
+                "grade_essays": True,
+                "expected_permissions": {
+                    "grade_short_answers": True,
+                    "grade_essays": False,
+                },
+            },
             headers=harness.admin_headers,
         )
         assert grant_essays.status_code == 200
@@ -506,7 +520,14 @@ def test_grant_and_revoke_grading_permissions_independently() -> None:
         # revoke both
         revoke = harness.client.patch(
             f"/api/v1/admin/users/{harness.contributor.id}/grading-permissions",
-            json={"grade_short_answers": False, "grade_essays": False},
+            json={
+                "grade_short_answers": False,
+                "grade_essays": False,
+                "expected_permissions": {
+                    "grade_short_answers": True,
+                    "grade_essays": True,
+                },
+            },
             headers=harness.admin_headers,
         )
         assert revoke.status_code == 200
@@ -582,7 +603,14 @@ def test_noop_permission_save_is_safe() -> None:
     try:
         response = harness.client.patch(
             f"/api/v1/admin/users/{harness.contributor.id}/grading-permissions",
-            json={"grade_short_answers": False, "grade_essays": False},
+            json={
+                "grade_short_answers": False,
+                "grade_essays": False,
+                "expected_permissions": {
+                    "grade_short_answers": False,
+                    "grade_essays": False,
+                },
+            },
             headers=harness.admin_headers,
         )
         assert response.status_code == 200
@@ -625,7 +653,13 @@ def test_permission_revocation_takes_effect_immediately() -> None:
 
         granted = harness.client.patch(
             f"/api/v1/admin/users/{harness.contributor.id}/grading-permissions",
-            json={"grade_short_answers": False},
+            json={
+                "grade_short_answers": False,
+                "expected_permissions": {
+                    "grade_short_answers": True,
+                    "grade_essays": False,
+                },
+            },
             headers=harness.admin_headers,
         )
         assert granted.status_code == 200
@@ -643,5 +677,264 @@ def test_permission_revocation_takes_effect_immediately() -> None:
         ).all()
         assert len(audits) == 1
         assert audits[0].action == "revoked"
+    finally:
+        harness.close()
+
+
+@pytest.mark.parametrize(
+    "initial_short", [False, True], ids=["protect-grant", "protect-revoke"]
+)
+def test_jhep235_rejects_stale_grading_permissions(initial_short):
+    """A stale full-form save cannot undo another admin's change."""
+    harness = UsersHarness()
+    try:
+        harness.contributor.grade_short_answers = initial_short
+        harness.session.add(harness.contributor)
+        harness.session.commit()
+        target_id = harness.contributor.id
+        admin_id = harness.admin.id
+        other_admin_id = harness.other_admin.id
+        other_login = sign_in_administrator(
+            harness.client, harness.other_admin.email, "AdminPass2!"
+        )
+        other_headers = {"Authorization": f"Bearer {other_login['access_token']}"}
+        url = f"/api/v1/admin/users/{target_id}/grading-permissions"
+
+        def read_account(headers):
+            response = harness.client.get(
+                "/api/v1/admin/users",
+                params={"q": harness.contributor.email},
+                headers=headers,
+            )
+            assert response.status_code == 200, response.text
+            assert response.json()["total"] == 1
+            return response.json()["items"][0]
+
+        first = read_account(harness.admin_headers)
+        stale = read_account(other_headers)
+        assert first == stale
+        assert stale["grade_short_answers"] is initial_short
+        assert stale["grade_essays"] is False
+
+        changed = harness.client.patch(
+            url,
+            headers=harness.admin_headers,
+            json={
+                "grade_short_answers": not initial_short,
+                "expected_permissions": {
+                    "grade_short_answers": initial_short,
+                    "grade_essays": False,
+                },
+            },
+        )
+        assert changed.status_code == 200, changed.text
+        assert changed.json()["user"]["grade_short_answers"] is not initial_short
+        assert (
+            read_account(harness.admin_headers)["grade_short_answers"]
+            is not initial_short
+        )
+
+        # The stale dialog sends both checkboxes with its original snapshot.
+        rejected = harness.client.patch(
+            url,
+            headers=other_headers,
+            json={
+                "grade_short_answers": stale["grade_short_answers"],
+                "grade_essays": True,
+                "expected_permissions": {
+                    "grade_short_answers": stale["grade_short_answers"],
+                    "grade_essays": stale["grade_essays"],
+                },
+            },
+        )
+        assert rejected.status_code == 409, rejected.text
+        assert rejected.json()["detail"]["code"] == "GRADING_PERMISSIONS_CONFLICT"
+        persisted = read_account(harness.admin_headers)
+        assert persisted["grade_short_answers"] is not initial_short
+        assert persisted["grade_essays"] is False
+        with Session(harness.engine) as reader:
+            audits = reader.exec(
+                select(PermissionChangeAudit).where(
+                    PermissionChangeAudit.target_id == target_id
+                )
+            ).all()
+            assert len(audits) == 1
+
+        # A fresh review permits the intentional change without undoing A's save.
+        reviewed = read_account(other_headers)
+        retry = harness.client.patch(
+            url,
+            headers=other_headers,
+            json={
+                "grade_essays": True,
+                "expected_permissions": {
+                    "grade_short_answers": reviewed["grade_short_answers"],
+                    "grade_essays": reviewed["grade_essays"],
+                },
+            },
+        )
+        assert retry.status_code == 200, retry.text
+        with Session(harness.engine) as reader:
+            saved = reader.get(User, target_id)
+            assert saved.grade_short_answers is not initial_short
+            assert saved.grade_essays is True
+            audits = reader.exec(
+                select(PermissionChangeAudit).where(
+                    PermissionChangeAudit.target_id == target_id
+                )
+            ).all()
+            assert len(audits) == 2
+            assert {
+                (
+                    audit.actor_id,
+                    audit.permission,
+                    audit.previous_value,
+                    audit.new_value,
+                )
+                for audit in audits
+            } == {
+                (admin_id, "grade_short_answers", initial_short, not initial_short),
+                (other_admin_id, "grade_essays", False, True),
+            }
+    finally:
+        harness.close()
+
+
+@pytest.mark.parametrize(
+    ("snapshot", "status_code"),
+    [
+        ({}, 409),
+        ({"expected_permissions": None}, 409),
+        ({"expected_permissions": {"grade_short_answers": False}}, 422),
+    ],
+    ids=["missing", "null", "incomplete"],
+)
+def test_jhep235_grading_permissions_require_reviewed_snapshot(snapshot, status_code):
+    harness = UsersHarness()
+    try:
+        response = harness.client.patch(
+            f"/api/v1/admin/users/{harness.contributor.id}/grading-permissions",
+            headers=harness.admin_headers,
+            json={"grade_short_answers": True, **snapshot},
+        )
+        assert response.status_code == status_code, response.text
+        if status_code == 409:
+            assert response.json()["detail"]["code"] == "GRADING_PERMISSIONS_CONFLICT"
+        with Session(harness.engine) as reader:
+            stored = reader.get(User, harness.contributor.id)
+            assert stored.grade_short_answers is False
+            assert stored.grade_essays is False
+            assert reader.exec(select(PermissionChangeAudit)).all() == []
+    finally:
+        harness.close()
+
+
+@pytest.mark.parametrize("initial_role", ["contributor", "learner"])
+def test_jhep235_role_transition_clears_old_grading_grants(initial_role):
+    """Regranting Contributor access never restores old grading privileges."""
+    harness = UsersHarness()
+    try:
+        target = harness.contributor
+        target.role = initial_role
+        target.grade_short_answers = True
+        target.grade_essays = True
+        harness.session.add(target)
+        harness.session.commit()
+        target_id = target.id
+        actor_id = harness.admin.id
+        url = f"/api/v1/admin/users/{target_id}/role"
+
+        roles = (
+            ["learner", "contributor"]
+            if initial_role == "contributor"
+            else ["contributor"]
+        )
+        for role in roles:
+            changed = harness.client.patch(
+                url, json={"role": role}, headers=harness.admin_headers
+            )
+            assert changed.status_code == 200, changed.text
+            account = changed.json()["user"]
+            assert account["role"] == role
+            assert account["grade_short_answers"] is False
+            assert account["grade_essays"] is False
+
+        with Session(harness.engine) as reader:
+            stored = reader.get(User, target_id)
+            assert stored.role == "contributor"
+            assert stored.grade_short_answers is False
+            assert stored.grade_essays is False
+            audits = reader.exec(
+                select(PermissionChangeAudit).where(
+                    PermissionChangeAudit.target_id == target_id
+                )
+            ).all()
+            assert len(audits) == 2
+            assert {audit.permission for audit in audits} == {
+                "grade_short_answers",
+                "grade_essays",
+            }
+            assert all(
+                audit.actor_id == actor_id
+                and audit.action == "revoked"
+                and audit.previous_value is True
+                and audit.new_value is False
+                for audit in audits
+            )
+            role_audits = reader.exec(
+                select(RoleChangeAudit).where(RoleChangeAudit.target_id == target_id)
+            ).all()
+            assert len(role_audits) == len(roles)
+
+        permissions_url = f"/api/v1/admin/users/{target_id}/grading-permissions"
+        rejected = harness.client.patch(
+            permissions_url,
+            headers=harness.admin_headers,
+            json={
+                "grade_essays": True,
+                "expected_permissions": {
+                    "grade_short_answers": True,
+                    "grade_essays": True,
+                },
+            },
+        )
+        assert rejected.status_code == 409, rejected.text
+        with Session(harness.engine) as reader:
+            assert len(reader.exec(select(PermissionChangeAudit)).all()) == 2
+
+        reviewed = harness.client.patch(
+            permissions_url,
+            headers=harness.admin_headers,
+            json={
+                "grade_essays": True,
+                "expected_permissions": {
+                    "grade_short_answers": False,
+                    "grade_essays": False,
+                },
+            },
+        )
+        assert reviewed.status_code == 200, reviewed.text
+        assert reviewed.json()["user"]["grade_short_answers"] is False
+        assert reviewed.json()["user"]["grade_essays"] is True
+    finally:
+        harness.close()
+
+
+def test_jhep235_noop_role_change_preserves_active_grading_grants():
+    harness = UsersHarness()
+    try:
+        harness.contributor.grade_short_answers = True
+        harness.session.add(harness.contributor)
+        harness.session.commit()
+        response = harness.client.patch(
+            f"/api/v1/admin/users/{harness.contributor.id}/role",
+            json={"role": "contributor"},
+            headers=harness.admin_headers,
+        )
+        assert response.status_code == 200, response.text
+        assert response.json()["user"]["grade_short_answers"] is True
+        with Session(harness.engine) as reader:
+            assert reader.exec(select(PermissionChangeAudit)).all() == []
+            assert reader.exec(select(RoleChangeAudit)).all() == []
     finally:
         harness.close()

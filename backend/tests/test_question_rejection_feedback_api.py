@@ -3,7 +3,11 @@ from uuid import UUID, uuid4
 
 import pytest
 import sqlalchemy as sa
-from admin_auth_fixtures import domain_access_token, make_domain_user
+from admin_auth_fixtures import (
+    domain_access_token,
+    make_domain_user,
+    question_revision_headers,
+)
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from sqlalchemy.pool import StaticPool
@@ -275,7 +279,9 @@ def test_requested_changes_feedback_is_visible_to_owner_and_clears_after_edit(
 
     edited = client.patch(
         f"/admin/questions/{question_id}",
-        headers=auth_header(contributor),
+        headers=question_revision_headers(
+            client, f"/admin/questions/{question_id}", auth_header(contributor)
+        ),
         json=edit_payload(category.id),
     )
     assert edited.status_code == 200, edited.text
@@ -322,7 +328,9 @@ def test_rejection_feedback_is_visible_but_rejected_question_cannot_be_edited(
 
     edited = client.patch(
         f"/admin/questions/{question_id}",
-        headers=auth_header(contributor),
+        headers=question_revision_headers(
+            client, f"/admin/questions/{question_id}", auth_header(contributor)
+        ),
         json=edit_payload(category.id),
     )
     assert edited.status_code == 409

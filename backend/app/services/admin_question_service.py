@@ -5,6 +5,7 @@ from dataclasses import field as dataclass_field
 from datetime import UTC, datetime
 from uuid import UUID
 
+from pydantic import TypeAdapter
 from sqlalchemy import func
 from sqlmodel import Session, select
 
@@ -23,6 +24,7 @@ from app.schemas.admin_question import (
     QuestionDraftEdit,
 )
 from app.services.media_url import resolve_media_url
+from app.services.question_lock import lock_question
 
 
 class QuestionDraftScopeError(ValueError):
@@ -35,6 +37,10 @@ class QuestionBankNotFoundError(LookupError):
 
 class QuestionDraftNotEditableError(ValueError):
     """Current question version cannot be edited in place."""
+
+
+class QuestionEditPreconditionRequiredError(ValueError):
+    """A content edit must include the revision originally loaded by the editor."""
 
 
 class QuestionPublishedRevisionForbiddenError(PermissionError):
@@ -165,6 +171,13 @@ class CreatedQuestionDraft:
     version_number: int
     review_status: str
     publication_status: str
+
+
+@dataclass(frozen=True)
+class CreatedQuestionDraftReceipt(CreatedQuestionDraft):
+    """The exact saved revision of a newly created question."""
+
+    last_updated: datetime
 
 
 @dataclass(frozen=True)
@@ -326,7 +339,7 @@ def create_question_draft(
     payload: QuestionDraftCreate,
     *,
     actor_id: UUID,
-) -> CreatedQuestionDraft:
+) -> CreatedQuestionDraftReceipt:
     """Create one Draft using the normal single-question transaction."""
 
     try:
@@ -335,13 +348,28 @@ def create_question_draft(
             payload,
             actor_id=actor_id,
         )
+        # Read the database-normalized timestamp while the new row is still
+        # private to this transaction. Never substitute a later revision.
+        last_updated = session.exec(
+            select(QuestionVersion.submitted_at).where(
+                QuestionVersion.id == created.question_version_id
+            )
+        ).one()
+        receipt = CreatedQuestionDraftReceipt(
+            question_id=created.question_id,
+            question_version_id=created.question_version_id,
+            version_number=created.version_number,
+            review_status=created.review_status,
+            publication_status=created.publication_status,
+            last_updated=last_updated,
+        )
         session.commit()
 
     except Exception:
         session.rollback()
         raise
 
-    return created
+    return receipt
 
 
 def edit_question_draft(
@@ -350,11 +378,10 @@ def edit_question_draft(
     payload: QuestionDraftEdit,
     *,
     actor: User,
+    edit_revision: str | None = None,
+    require_revision: bool = False,
 ) -> QuestionBankDetails:
-    question = session.get(
-        Question,
-        question_id,
-    )
+    question = lock_question(session, question_id)
 
     if question is None or not _question_visible_to_actor(
         question,
@@ -367,14 +394,40 @@ def edit_question_draft(
         question.id,
     )
 
-    if version.publication_status == "active":
-        if actor.role != UserRole.ADMINISTRATOR:
-            raise (
-                QuestionPublishedRevisionForbiddenError(
-                    "Only administrators can revise published questions"
-                )
+    if version.publication_status == "active" and actor.role != UserRole.ADMINISTRATOR:
+        raise QuestionPublishedRevisionForbiddenError(
+            "Only administrators can revise published questions"
+        )
+
+    # Preserve existing permission/not-editable responses before requiring a
+    # precondition. Internal service callers retain their existing contract.
+    if (
+        require_revision
+        and version.publication_status in {"draft", "active"}
+        and not (edit_revision or "").strip()
+    ):
+        raise QuestionEditPreconditionRequiredError(
+            "A question edit revision is required. Reload the question before saving."
+        )
+
+    # Compare only after locking the parent and refreshing the latest version.
+    # Use the same datetime serialization as the management detail response.
+    if edit_revision is not None:
+        current_revision = "|".join(
+            (
+                str(version.id),
+                TypeAdapter(datetime).dump_python(version.submitted_at, mode="json"),
+                version.review_status,
+                version.publication_status,
+            )
+        )
+        if edit_revision != current_revision:
+            raise QuestionDraftNotEditableError(
+                "This question has changed since you opened it. "
+                "Review the latest version before saving your changes."
             )
 
+    if version.publication_status == "active":
         return _create_published_revision(
             session,
             question=question,
@@ -470,17 +523,16 @@ def edit_question_draft(
                 criteria_markdown,
             )
 
+        # Materialize our own saved snapshot before releasing the question lock.
+        session.flush()
+        detail = get_question_bank_details(session, question.id, actor=actor)
         session.commit()
 
     except Exception:
         session.rollback()
         raise
 
-    return get_question_bank_details(
-        session,
-        question.id,
-        actor=actor,
-    )
+    return detail
 
 
 def _create_published_revision(
@@ -572,17 +624,16 @@ def _create_published_revision(
                 )
             )
 
+        # Materialize our own saved snapshot before releasing the question lock.
+        session.flush()
+        detail = get_question_bank_details(session, question.id, actor=actor)
         session.commit()
 
     except Exception:
         session.rollback()
         raise
 
-    return get_question_bank_details(
-        session,
-        question.id,
-        actor=actor,
-    )
+    return detail
 
 
 def submit_question_for_review(
@@ -595,7 +646,7 @@ def submit_question_for_review(
     review. Submission never publishes; the ownership is enforced by the
     actor scoping (a Contributor can only ever reach their own
     questions)."""
-    question = session.get(Question, question_id)
+    question = lock_question(session, question_id)
 
     if question is None:
         raise QuestionBankNotFoundError("Question not found")
@@ -632,14 +683,14 @@ def start_question_review(
     if actor.role != UserRole.ADMINISTRATOR:
         raise QuestionBankNotAuthorizedError("Only Administrators can start a review")
 
-    question = session.get(Question, question_id)
+    question = lock_question(session, question_id)
 
     if question is None:
         raise QuestionBankNotFoundError("Question not found")
 
     version = _latest_version(session, question.id)
 
-    if version.review_status != "submitted":
+    if version.publication_status != "draft" or version.review_status != "submitted":
         raise QuestionReviewTransitionError("Only submitted questions can enter review")
 
     version.review_status = "in_review"
@@ -665,14 +716,14 @@ def request_question_changes(
     if actor.role != UserRole.ADMINISTRATOR:
         raise QuestionBankNotAuthorizedError("Only Administrators can request changes")
 
-    question = session.get(Question, question_id)
+    question = lock_question(session, question_id)
 
     if question is None:
         raise QuestionBankNotFoundError("Question not found")
 
     version = _latest_version(session, question.id)
 
-    if version.review_status != "in_review":
+    if version.publication_status != "draft" or version.review_status != "in_review":
         raise QuestionReviewTransitionError(
             "Only in-review questions can have changes requested"
         )
@@ -695,10 +746,7 @@ def publish_question_draft(
     *,
     actor: User,
 ) -> QuestionBankDetails:
-    question = session.get(
-        Question,
-        question_id,
-    )
+    question = lock_question(session, question_id)
 
     if question is None:
         raise QuestionBankNotFoundError("Question not found")
@@ -724,10 +772,12 @@ def publish_question_draft(
     reviewed_at = datetime.now(UTC)
 
     active_version = session.exec(
-        select(QuestionVersion).where(
+        select(QuestionVersion)
+        .where(
             QuestionVersion.question_id == question.id,
             QuestionVersion.publication_status == "active",
         )
+        .execution_options(populate_existing=True)
     ).first()
 
     try:
@@ -767,10 +817,7 @@ def reject_question_draft(
     actor: User,
     review_note: str,
 ) -> QuestionBankDetails:
-    question = session.get(
-        Question,
-        question_id,
-    )
+    question = lock_question(session, question_id)
 
     if question is None:
         raise QuestionBankNotFoundError("Question not found")
@@ -786,7 +833,10 @@ def reject_question_draft(
     # becomes 'inactive' — retained, never silently reactivated by
     # editing (the old "edit resets a rejected draft" behavior violated
     # AC4 and is removed; see the test updates in this PR).
-    if version.review_status not in ("submitted", "in_review"):
+    if version.publication_status != "draft" or version.review_status not in (
+        "submitted",
+        "in_review",
+    ):
         raise QuestionDraftNotRejectableError(
             "Only submitted or in-review questions can be rejected"
         )
@@ -1099,6 +1149,7 @@ def _latest_version(
         select(QuestionVersion)
         .where(QuestionVersion.question_id == question_id)
         .order_by(QuestionVersion.version_number.desc())
+        .execution_options(populate_existing=True)
     ).first()
 
     if version is None:

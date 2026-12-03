@@ -188,11 +188,7 @@ def test_publish_rejects_missing_count_and_preserves_draft(client, session):
     cert, category = _scope(session)
     created = _create_exam(client, _headers(admin), cert, category).json()
 
-    response = client.patch(
-        f"{BASE}/{created['id']}/publication",
-        headers=_headers(admin),
-        json={"is_published": True},
-    )
+    response = _set_publication(client, _headers(admin), created, published=True)
     assert response.status_code == 409
     assert response.json()["detail"]["code"] == "PRACTICE_EXAM_NOT_READY"
     issues = response.json()["detail"]["readiness"]["issues"]
@@ -206,11 +202,7 @@ def test_publish_rejects_insufficient_question_pool(client, session):
     _eligible_question(session, cert, category, admin)
     created = _create_exam(client, _headers(admin), cert, category, count=3).json()
 
-    response = client.patch(
-        f"{BASE}/{created['id']}/publication",
-        headers=_headers(admin),
-        json={"is_published": True},
-    )
+    response = _set_publication(client, _headers(admin), created, published=True)
     assert response.status_code == 409
     readiness = response.json()["detail"]["readiness"]
     assert readiness["required_question_count"] == 3
@@ -227,20 +219,14 @@ def test_publish_and_unpublish_are_idempotent(client, session):
     _eligible_question(session, cert, category, admin)
     _eligible_question(session, cert, category, admin)
     created = _create_exam(client, _headers(admin), cert, category, count=2).json()
-    url = f"{BASE}/{created['id']}/publication"
-
     for _ in range(2):
-        response = client.patch(
-            url, headers=_headers(admin), json={"is_published": True}
-        )
+        response = _set_publication(client, _headers(admin), created, published=True)
         assert response.status_code == 200
         assert response.json()["status"] == "published"
         assert response.json()["readiness"]["ready"] is True
 
     for _ in range(2):
-        response = client.patch(
-            url, headers=_headers(admin), json={"is_published": False}
-        )
+        response = _set_publication(client, _headers(admin), created, published=False)
         assert response.status_code == 200
         assert response.json()["status"] == "unpublished"
 
@@ -349,10 +335,15 @@ def _edit_url(exam):
 
 
 def _set_publication(client, headers, exam, *, published):
+    reviewed = client.get(_edit_url(exam), headers=headers)
+    assert reviewed.status_code == 200, reviewed.text
     return client.patch(
         f"{_edit_url(exam)}/publication",
         headers=headers,
-        json={"is_published": published},
+        json={
+            "is_published": published,
+            "expected_configuration_token": reviewed.json()["configuration_token"],
+        },
     )
 
 
@@ -373,7 +364,10 @@ def test_admin_can_configure_and_publish_existing_draft(client, session):
     response = client.put(
         _edit_url(created),
         headers=headers,
-        json=_payload(cert, category, name=" Updated Science Exam ", count=1),
+        json={
+            **_payload(cert, category, name=" Updated Science Exam ", count=1),
+            "expected_configuration_token": created["configuration_token"],
+        },
     )
     assert response.status_code == 200, response.text
     updated = response.json()
@@ -395,6 +389,153 @@ def test_admin_can_configure_and_publish_existing_draft(client, session):
     assert published.json()["status"] == "published"
 
 
+def test_jhep235_stale_practice_exam_configuration_is_rejected(client, session):
+    first_headers = _headers(_user(session))
+    second_headers = _headers(_user(session))
+    cert, category = _scope(session)
+    response = _create_exam(client, first_headers, cert, category, count=20)
+    assert response.status_code == 201, response.text
+    url = _edit_url(response.json())
+
+    first_read = client.get(url, headers=first_headers)
+    second_read = client.get(url, headers=second_headers)
+    assert first_read.status_code == second_read.status_code == 200
+    first = first_read.json()
+    stale = second_read.json()
+    token = first["configuration_token"]
+    assert len(token) == 64
+    assert token == stale["configuration_token"]
+    assert token == response.json()["configuration_token"]
+    listing = client.get(BASE, headers=first_headers)
+    assert listing.status_code == 200, listing.text
+    assert listing.json()["items"][0]["configuration_token"] == token
+
+    changed = client.put(
+        url,
+        headers=first_headers,
+        json={
+            **_payload(cert, category, name=first["name"], count=30),
+            "expected_configuration_token": token,
+        },
+    )
+    assert changed.status_code == 200, changed.text
+    latest = changed.json()
+    assert latest["question_count"] == 30
+    assert latest["configuration_token"] != token
+
+    stale_update = client.put(
+        url,
+        headers=second_headers,
+        json={
+            **_payload(cert, category, name="Renamed Science Exam", count=20),
+            "expected_configuration_token": stale["configuration_token"],
+        },
+    )
+    assert stale_update.status_code == 409, stale_update.text
+    assert (
+        stale_update.json()["detail"]["code"] == "PRACTICE_EXAM_CONFIGURATION_CONFLICT"
+    )
+    persisted = client.get(url, headers=first_headers)
+    assert persisted.status_code == 200, persisted.text
+    assert persisted.json() == latest
+    assert _saved_exam(session, stale).question_count == 30
+
+    # A deliberate edit after reviewing the latest state succeeds.
+    refreshed = client.put(
+        url,
+        headers=second_headers,
+        json={
+            **_payload(cert, category, name="Renamed Science Exam", count=30),
+            "expected_configuration_token": latest["configuration_token"],
+        },
+    )
+    assert refreshed.status_code == 200, refreshed.text
+    assert refreshed.json()["name"] == "Renamed Science Exam"
+    assert refreshed.json()["question_count"] == 30
+    assert refreshed.json()["configuration_token"] != latest["configuration_token"]
+
+
+def test_jhep235_configuration_token_covers_mix_and_exam_identity(client, session):
+    headers = _headers(_user(session))
+    cert, category = _scope(session)
+    created = _create_exam(client, headers, cert, category, count=10).json()
+    other = client.post(
+        BASE, headers=headers, json=_payload(cert, category, name="Other", count=10)
+    )
+    assert other.status_code == 201, other.text
+    url = _edit_url(created)
+    payload = {
+        **_payload(cert, category, name=created["name"], count=10),
+        "short_answer_count": 2,
+        "essay_count": 1,
+    }
+    wrong = client.put(
+        url,
+        headers=headers,
+        json={
+            **payload,
+            "expected_configuration_token": other.json()["configuration_token"],
+        },
+    )
+    assert wrong.status_code == 409, wrong.text
+    assert client.get(url, headers=headers).json() == created
+    updated = client.put(
+        url,
+        headers=headers,
+        json={
+            **payload,
+            "expected_configuration_token": created["configuration_token"],
+        },
+    )
+    assert updated.status_code == 200, updated.text
+    assert updated.json()["configuration_token"] != created["configuration_token"]
+    assert updated.json()["short_answer_count"] == 2
+    assert updated.json()["essay_count"] == 1
+    invalid = client.put(
+        url,
+        headers=headers,
+        json={**payload, "expected_configuration_token": "invalid"},
+    )
+    assert invalid.status_code == 422, invalid.text
+
+
+def test_jhep235_configuration_token_changes_with_publication(client, session):
+    headers = _headers(_user(session))
+    cert, category = _scope(session)
+    created = _create_exam(client, headers, cert, category, count=1).json()
+    published = _set_publication(client, headers, created, published=False)
+    assert published.status_code == 200, published.text
+    assert published.json()["status"] == "unpublished"
+    assert published.json()["configuration_token"] != created["configuration_token"]
+    stale = client.put(
+        _edit_url(created),
+        headers=headers,
+        json={
+            **_payload(cert, category, name=created["name"], count=2),
+            "expected_configuration_token": created["configuration_token"],
+        },
+    )
+    assert stale.status_code == 409, stale.text
+    assert client.get(_edit_url(created), headers=headers).json() == published.json()
+
+
+@pytest.mark.parametrize("explicit_null", [False, True])
+def test_jhep235_missing_configuration_token_is_rejected(
+    client, session, explicit_null
+):
+    headers = _headers(_user(session))
+    cert, category = _scope(session)
+    created = _create_exam(client, headers, cert, category, count=20).json()
+    payload = _payload(cert, category, name="Unverified edit", count=30)
+    if explicit_null:
+        payload["expected_configuration_token"] = None
+
+    rejected = client.put(_edit_url(created), headers=headers, json=payload)
+    assert rejected.status_code == 409, rejected.text
+    assert rejected.json()["detail"]["code"] == "PRACTICE_EXAM_CONFIGURATION_CONFLICT"
+    assert client.get(_edit_url(created), headers=headers).json() == created
+
+
 def test_draft_can_change_certification_and_category(client, session):
     headers = _headers(_user(session))
     cert, category = _scope(session)
@@ -404,7 +545,10 @@ def test_draft_can_change_certification_and_category(client, session):
     response = client.put(
         _edit_url(created),
         headers=headers,
-        json=_payload(new_cert, new_category, name="Moved Exam", count=2),
+        json={
+            **_payload(new_cert, new_category, name="Moved Exam", count=2),
+            "expected_configuration_token": created["configuration_token"],
+        },
     )
     assert response.status_code == 200, response.text
     updated = response.json()
@@ -426,7 +570,12 @@ def test_configuration_accepts_count_boundaries(client, session, count):
     cert, category = _scope(session)
     created = _create_exam(client, headers, cert, category, count=5).json()
     response = client.put(
-        _edit_url(created), headers=headers, json=_payload(cert, category, count=count)
+        _edit_url(created),
+        headers=headers,
+        json={
+            **_payload(cert, category, count=count),
+            "expected_configuration_token": created["configuration_token"],
+        },
     )
     assert response.status_code == 200, response.text
     assert response.json()["question_count"] == count
@@ -495,12 +644,19 @@ def test_published_exam_must_be_unpublished_before_editing(client, session):
     cert, category = _scope(session)
     _eligible_question(session, cert, category, admin)
     created = _create_exam(client, headers, cert, category, count=1).json()
-    assert _set_publication(client, headers, created, published=True).status_code == 200
+    published = _set_publication(client, headers, created, published=True)
+    assert published.status_code == 200
 
     response = client.put(
-        _edit_url(created), headers=headers, json=_payload(cert, category, count=2)
+        _edit_url(created),
+        headers=headers,
+        json={
+            **_payload(cert, category, count=2),
+            "expected_configuration_token": published.json()["configuration_token"],
+        },
     )
     assert response.status_code == 409
+    assert "Unpublish the practice exam" in response.json()["detail"]
     saved = _saved_exam(session, created)
     assert saved.status == "published"
     assert saved.question_count == 1
@@ -514,12 +670,16 @@ def test_unpublished_exam_count_can_change_and_republish(client, session):
     _eligible_question(session, cert, category, admin)
     created = _create_exam(client, headers, cert, category, count=1).json()
     assert _set_publication(client, headers, created, published=True).status_code == 200
-    assert (
-        _set_publication(client, headers, created, published=False).status_code == 200
-    )
+    unpublished = _set_publication(client, headers, created, published=False)
+    assert unpublished.status_code == 200
 
     response = client.put(
-        _edit_url(created), headers=headers, json=_payload(cert, category, count=2)
+        _edit_url(created),
+        headers=headers,
+        json={
+            **_payload(cert, category, count=2),
+            "expected_configuration_token": unpublished.json()["configuration_token"],
+        },
     )
     assert response.status_code == 200, response.text
     updated = response.json()
@@ -544,10 +704,10 @@ def test_unpublished_exam_identity_cannot_change(client, session, field):
     _eligible_question(session, cert, category, admin)
     created = _create_exam(client, headers, cert, category, count=1).json()
     assert _set_publication(client, headers, created, published=True).status_code == 200
-    assert (
-        _set_publication(client, headers, created, published=False).status_code == 200
-    )
+    unpublished = _set_publication(client, headers, created, published=False)
+    assert unpublished.status_code == 200
     payload = _payload(cert, category, count=2)
+    payload["expected_configuration_token"] = unpublished.json()["configuration_token"]
     payload[field] = {
         "name": "Renamed exam",
         "certification_id": str(other_cert.id),
@@ -555,6 +715,7 @@ def test_unpublished_exam_identity_cannot_change(client, session, field):
     }[field]
     response = client.put(_edit_url(created), headers=headers, json=payload)
     assert response.status_code == 409
+    assert "Only the question count and mix" in response.json()["detail"]
     saved = _saved_exam(session, created)
     assert saved.name == created["name"]
     assert saved.certification_id == cert.id
@@ -570,7 +731,12 @@ def test_edit_recalculates_readiness_and_blocks_insufficient_pool(client, sessio
     _eligible_question(session, cert, category, admin)
     created = _create_exam(client, headers, cert, category, count=1).json()
     response = client.put(
-        _edit_url(created), headers=headers, json=_payload(cert, category, count=2)
+        _edit_url(created),
+        headers=headers,
+        json={
+            **_payload(cert, category, count=2),
+            "expected_configuration_token": created["configuration_token"],
+        },
     )
     assert response.status_code == 200, response.text
     readiness = response.json()["readiness"]
@@ -598,9 +764,13 @@ def test_draft_edit_rejects_duplicate_name(client, session):
     response = client.put(
         _edit_url(second),
         headers=headers,
-        json=_payload(cert, category, name=first["name"], count=10),
+        json={
+            **_payload(cert, category, name=first["name"], count=10),
+            "expected_configuration_token": second["configuration_token"],
+        },
     )
     assert response.status_code == 409
+    assert "Exam name already exists" in response.json()["detail"]
     saved = _saved_exam(session, second)
     assert saved.name == "Second Exam"
     assert saved.question_count == 5
@@ -614,7 +784,10 @@ def test_draft_edit_rejects_invalid_catalog_scope(client, session):
     response = client.put(
         _edit_url(created),
         headers=headers,
-        json=_payload(unrelated_cert, category, count=10),
+        json={
+            **_payload(unrelated_cert, category, count=10),
+            "expected_configuration_token": created["configuration_token"],
+        },
     )
     assert response.status_code == 404
     saved = _saved_exam(session, created)
