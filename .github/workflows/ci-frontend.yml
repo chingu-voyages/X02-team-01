@@ -47,3 +47,10 @@ jobs:
 
       - name: Build
         run: npm run build
+
+      # Story 2 (security hardening, AC7): production dependency audit.
+      # Warning-only for now — flip to blocking once the remaining
+      # advisories (if any) are triaged.
+      - name: Dependency audit (production tree)
+        run: npm audit --omit=dev --audit-level=high
+        continue-on-error: true
