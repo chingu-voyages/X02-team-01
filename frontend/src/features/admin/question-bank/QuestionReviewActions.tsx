@@ -6,9 +6,9 @@ import {
   CheckCircle2,
   CircleAlert,
   Loader2,
-  MessageSquareWarning,
 } from "lucide-react";
 
+import QuestionReviewFeedback from "./QuestionReviewFeedback";
 import { ApiError } from "@/lib/api-client";
 import {
   getManagedQuestion,
@@ -20,6 +20,7 @@ import {
   submitManagedQuestion,
 } from "@/lib/admin-question-api";
 import type { AdminQuestionDetail } from "@/types/admin-question-api.types";
+import { canEditBankQuestion, questionBankStatus } from "@/lib/question-workflow";
 
 type Role = "learner" | "contributor" | "administrator" | null;
 type Action = "submit" | "start" | "publish" | "changes" | "reject" | "retire";
@@ -409,14 +410,16 @@ export default function QuestionReviewActions({
     !rejected &&
     question.publication_status === "draft" &&
     question.review_status === "in_review";
-  const canEdit =
-    !rejected && !retired && ((draft && (admin || owner)) || (published && admin));
+  const canEdit = canEditBankQuestion(question, role, userId);
+  const changesRequested = questionBankStatus(question) === "Changes Requested";
+  const canResubmitAdminDraft =
+    admin && changesRequested && Boolean(userId) && userId === question.created_by_id;
 
   const available: Action[] = [];
   if (!rejected && !retired) {
-    if (owner && draft) available.push("submit");
-    if (admin && submitted) available.push("start");
-    if (admin && (draft || reviewing)) available.push("publish");
+    if ((owner && draft) || canResubmitAdminDraft) available.push("submit");
+    if (admin && submitted) available.push("start", "reject");
+    if (admin && ((draft && !changesRequested) || reviewing)) available.push("publish");
     if (admin && reviewing) available.push("changes", "reject");
     if (admin && published) available.push("retire");
   }
@@ -429,15 +432,17 @@ export default function QuestionReviewActions({
         ? "Published — this version is available for eligible future exams."
         : submitted
           ? admin
-            ? "Submitted — select Start Review before making a review decision."
+            ? "Submitted — start review to approve or request changes, or reject with a reason."
             : "Submitted — waiting for an administrator to start review."
           : reviewing
             ? admin
               ? "In Review — approve and publish, request changes, or reject with a reason."
               : "In Review — an administrator is reviewing your submission."
             : draft
-              ? question.review_note
-                ? "Changes requested — review the feedback before editing or resubmitting."
+              ? changesRequested
+                ? admin && !canResubmitAdminDraft
+                  ? "Changes requested — wait for resubmission before publishing."
+                  : "Changes requested — review the feedback before editing or resubmitting."
                 : admin
                   ? "Draft — check the question and publish it when ready."
                   : "Draft — save your changes, then submit for administrator review."
@@ -483,22 +488,29 @@ export default function QuestionReviewActions({
     setSuccess("");
 
     try {
+      const editRevision = [
+        question.question_version_id,
+        question.last_updated,
+        question.review_status,
+        question.publication_status,
+      ].join("|");
       let updated: AdminQuestionDetail;
       switch (action) {
         case "submit":
-          updated = await submitManagedQuestion(token, question.question_id);
+          updated = await submitManagedQuestion(token, question.question_id, editRevision);
           break;
         case "start":
-          updated = await startQuestionReview(token, question.question_id);
+          updated = await startQuestionReview(token, question.question_id, editRevision);
           break;
         case "publish":
-          updated = await publishManagedQuestion(token, question.question_id);
+          updated = await publishManagedQuestion(token, question.question_id, editRevision);
           break;
         case "changes":
           updated = await requestQuestionChanges(
             token,
             question.question_id,
             trimmedReason,
+            editRevision,
           );
           break;
         case "reject":
@@ -506,10 +518,11 @@ export default function QuestionReviewActions({
             token,
             question.question_id,
             trimmedReason,
+            editRevision,
           );
           break;
         case "retire":
-          await retireManagedQuestion(token, question.question_id);
+          await retireManagedQuestion(token, question.question_id, editRevision);
           updated = await getManagedQuestion(token, question.question_id);
           break;
       }
@@ -641,18 +654,7 @@ export default function QuestionReviewActions({
 
       {/* Administrator Feedback */}
       {question.review_note && (
-        <div className="rounded-2xl border border-brand-accent/40 bg-brand-accent-tint/50 p-4 text-sm text-brand-text shadow-2xs sm:p-5">
-          <p className="flex items-center gap-2 font-bold text-amber-950">
-            <MessageSquareWarning
-              aria-hidden="true"
-              className="size-4 shrink-0 text-amber-900"
-            />
-            <span>Administrator feedback</span>
-          </p>
-          <p className="mt-2 whitespace-pre-wrap leading-6 text-brand-text/90 wrap-anywhere">
-            {question.review_note}
-          </p>
-        </div>
+        <QuestionReviewFeedback note={question.review_note} />
       )}
 
       {/* Action Outcome Alerts */}

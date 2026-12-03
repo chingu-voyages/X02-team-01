@@ -101,7 +101,7 @@ describe("ManualReviewScreen", () => {
     expect(await screen.findByText("They differ in scope.")).toBeTruthy();
     expect(screen.getByText("One is narrower.")).toBeTruthy();
     expect(await screen.findByText("Consider adding an example.")).toBeTruthy();
-    expect(screen.getByText("Provisional")).toBeTruthy();
+    expect(screen.getByText("Not Final")).toBeTruthy();
     expect(screen.queryByText(/Suggested score:/)).toBeNull();
     expect(screen.queryByText("Suggested rubric breakdown")).toBeNull();
     expect(screen.queryByText("Good start.")).toBeNull();

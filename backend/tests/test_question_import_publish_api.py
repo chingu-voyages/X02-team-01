@@ -280,6 +280,39 @@ def test_administrator_publishes_entire_import_atomically():
         engine.dispose()
 
 
+def test_requested_changes_block_entire_import_publication():
+    engine = build_engine()
+    try:
+        with Session(engine) as session:
+            owner = create_user(session, UserRole.CONTRIBUTOR)
+            administrator = create_user(session, UserRole.ADMINISTRATOR)
+            batch, versions = seed_imported_batch(session, owner=owner)
+            returned = versions[1]
+            returned.reviewed_by_id = administrator.id
+            returned.reviewed_at = datetime.now(UTC)
+            returned.review_note = "Please correct this question."
+            session.add(returned)
+            session.commit()
+
+            with client_context(session) as client:
+                response = client.post(
+                    f"/admin/question-imports/{batch.id}/publish",
+                    headers=auth_header(administrator),
+                )
+                assert response.status_code == 409, response.text
+                assert response.json()["detail"]["code"] == (
+                    "IMPORT_QUESTIONS_NOT_PUBLISHABLE"
+                )
+                for version in versions:
+                    session.refresh(version)
+                    assert version.review_status == "pending"
+                    assert version.publication_status == "draft"
+                assert returned.review_note == "Please correct this question."
+    finally:
+        app.dependency_overrides.clear()
+        engine.dispose()
+
+
 def test_contributor_cannot_bulk_publish_import():
     engine = build_engine()
 

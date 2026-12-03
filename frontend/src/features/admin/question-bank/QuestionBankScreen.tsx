@@ -55,6 +55,7 @@ const emptyFilters: QuestionBankFilters = {
 
 const validWorkflowParams = new Set<WorkflowFilter>([
   "pending",
+  "changes_requested",
   "submitted",
   "in_review",
   "review_queue",
@@ -76,6 +77,8 @@ function workflowQuery(
 ): Pick<AdminQuestionBankQuery, "review_status" | "publication_status"> {
   switch (workflow) {
     case "pending":
+      return { review_status: "unsubmitted" };
+    case "changes_requested":
     case "submitted":
     case "in_review":
     case "rejected":

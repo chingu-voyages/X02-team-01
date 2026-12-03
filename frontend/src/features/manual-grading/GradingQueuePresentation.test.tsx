@@ -26,13 +26,13 @@ describe("grading queue cards and summary", () => {
   it("shows the zero score as provisional only when explicitly permitted", () => {
     const { rerender } = render(<ul><GradingQueueCard item={ready} canSeeAiScore /></ul>);
     expect(screen.getByText("0 / 3")).toBeInTheDocument();
-    expect(screen.getByText("AI suggested score · Provisional")).toBeInTheDocument();
+    expect(screen.getByText("AI suggested score · Not Final")).toBeInTheDocument();
     expect(screen.getByText("Not an official grade")).toBeInTheDocument();
     expect(screen.getByText("Showcase · CS-100")).toBeInTheDocument();
     expect(screen.getByText(/^Submitted /)).toHaveAttribute("datetime", ready.submitted_at);
     rerender(<ul><GradingQueueCard item={ready} canSeeAiScore={false} /></ul>);
     expect(screen.queryByText("0 / 3")).toBeNull();
-    expect(screen.queryByText("AI suggested score · Provisional")).toBeNull();
+    expect(screen.queryByText("AI suggested score · Not Final")).toBeNull();
     expect(screen.getByText("AI feedback ready")).toBeInTheDocument();
   });
 

@@ -32,7 +32,7 @@ describe("AiFeedbackPanel", () => {
     render(<AiFeedbackPanel {...props} audience="administrator" rubric={[{ position: 1, name: "Private criterion", points: 2 }]} />);
     const scoreText = await screen.findByText(`Suggested score: ${score} / 2`);
     expect(scoreText.classList.contains("text-brand-primary")).toBe(true);
-    expect(screen.getByText("Provisional")).toBeTruthy();
+    expect(screen.getByText("Not Final")).toBeTruthy();
     expect(screen.getByText("Not an official grade")).toBeTruthy();
     expect(screen.getByText("Review assistance")).toBeTruthy();
     expect(screen.getByRole("heading", { name: "What they did well" })).toBeTruthy();

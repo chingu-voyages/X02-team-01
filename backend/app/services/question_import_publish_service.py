@@ -191,6 +191,12 @@ def publish_imported_questions(
             version.publication_status,
         )
 
+        if state == ("pending", "draft") and (version.review_note or "").strip():
+            raise QuestionImportPublishConflictError(
+                "Imported questions with requested changes must be resubmitted "
+                "before publication"
+            )
+
         if state == (
             "pending",
             "draft",

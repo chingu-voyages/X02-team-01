@@ -22,6 +22,7 @@ import type {
 export type WorkflowFilter =
   | "all"
   | "pending"
+  | "changes_requested"
   | "submitted"
   | "in_review"
   | "review_queue"
@@ -129,6 +130,7 @@ const difficultyOptions: readonly SelectOption[] = [
 const workflowOptions: readonly SelectOption[] = [
   { value: "all", label: "All Workflow States" },
   { value: "pending", label: "Draft (not submitted)" },
+  { value: "changes_requested", label: "Changes Requested" },
   { value: "submitted", label: "Submitted" },
   { value: "in_review", label: "In Review" },
   { value: "review_queue", label: "Review Queue (Submitted + In Review)" },

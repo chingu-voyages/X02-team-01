@@ -77,7 +77,7 @@ describe("administrator audit page", () => {
     render(<AuditLogScreen />);
     await screen.findByRole("table");
     const form = screen.getByRole("form", { name: "Audit log filters" });
-    await user.type(within(form).getByLabelText("Actor", { exact: true }), "person@example.test");
+    await user.type(within(form).getByLabelText("User", { exact: true }), "person@example.test");
     expect(getAdminAuditLog).toHaveBeenCalledTimes(1);
     await user.click(within(form).getByRole("button", { name: "Apply filters" }));
     await waitFor(() => expect(getAdminAuditLog).toHaveBeenLastCalledWith(
@@ -91,11 +91,11 @@ describe("administrator audit page", () => {
     render(<AuditLogScreen />);
     const table = await screen.findByRole("table");
     await user.click(within(table).getByRole("button", { name: "View details" }));
-    await user.click(within(table).getByRole("button", { name: "Filter by this actor" }));
+    await user.click(within(table).getByRole("button", { name: "Filter by this user" }));
     await waitFor(() => expect(getAdminAuditLog).toHaveBeenLastCalledWith(
       "admin-token", expect.objectContaining({ actor_id: event.actor_id, actor_search: "" }), 0, expect.any(AbortSignal),
     ));
-    const field = screen.getByLabelText("Actor", { exact: true });
+    const field = screen.getByLabelText("User", { exact: true });
     expect(field).toHaveValue(event.actor_id);
     expect(document.activeElement).toBe(field);
   });

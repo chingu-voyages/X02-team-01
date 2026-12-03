@@ -25,7 +25,7 @@ describe("audit actor identity", () => {
     const { rerender } = render(<AuditLogIdentity id="actor" />);
     expect(screen.getByText("Account unavailable")).toBeTruthy();
     rerender(<AuditLogIdentity id={null} displayName="Wrong name" currentRole="administrator" />);
-    expect(screen.getByText("Unknown actor")).toBeTruthy();
+    expect(screen.getByText("Unknown user")).toBeTruthy();
     expect(screen.queryByText("Wrong name")).toBeNull();
     expect(screen.queryByText("Current role: Administrator")).toBeNull();
   });

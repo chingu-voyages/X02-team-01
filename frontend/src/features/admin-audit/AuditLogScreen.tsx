@@ -72,7 +72,7 @@ function AuditLogWorkspace({ token, onUnauthorized }: {
         )}
       </div>
       <p className="text-xs leading-relaxed text-brand-text/65">
-        Account names, roles and catalog details reflect current information, not historical snapshots. Use View details for stable references and actor filtering. Question text, answers and private notes are never shown.
+        Account names, roles and catalog details reflect current information, not historical snapshots. Use View details for stable references and user filtering. Question text, answers and private notes are never shown.
       </p>
     </section>
   );

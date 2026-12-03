@@ -20,7 +20,7 @@ test.describe("JHEP-111 administrator audit viewer (synthetic read API)", () => 
       const table = page.getByRole("table", { name: /Account and question activity/ });
       await expect(table).toBeVisible();
       await expect(table.getByText("Test Administrator", { exact: true }).first()).toBeVisible();
-      await expect(table.getByRole("columnheader", { name: "Actor" })).toBeVisible();
+      await expect(table.getByRole("columnheader", { name: "User" })).toBeVisible();
       const navigation = page.getByRole("navigation", { name: "Main navigation" });
       await expect(navigation.getByRole("link", { name: "Audit Log" })).toHaveAttribute("aria-current", "page");
     } else {
@@ -58,11 +58,11 @@ test.describe("JHEP-111 administrator audit viewer (synthetic read API)", () => 
     await openAudit(page);
     await expect(page.getByText("27 events found")).toBeVisible();
     await page.getByRole("button", { name: "View details", exact: true }).first().click();
-    const filterActor = page.getByRole("button", { name: "Filter by this actor" }).first();
+    const filterActor = page.getByRole("button", { name: "Filter by this user" }).first();
     await touchTarget(filterActor);
     await filterActor.click();
-    await expect(page.getByLabel("Actor", { exact: true })).toHaveValue(actorA);
-    await expect(page.getByLabel("Actor", { exact: true })).toBeFocused();
+    await expect(page.getByLabel("User", { exact: true })).toHaveValue(actorA);
+    await expect(page.getByLabel("User", { exact: true })).toBeFocused();
     await expect(page.getByText("14 events found")).toBeVisible();
     await expect(page.getByRole("button", { name: "Hide details", exact: true })).toHaveCount(0);
     expect(requests.at(-1)?.searchParams.get("actor_id")).toBe(actorA);
@@ -73,7 +73,7 @@ test.describe("JHEP-111 administrator audit viewer (synthetic read API)", () => 
     expect(requests.at(-1)?.searchParams.get("outcome")).toBe("failure");
     await page.getByRole("button", { name: "Clear filters" }).click();
     await expect(page.getByText("27 events found")).toBeVisible();
-    await expect(page.getByLabel("Actor", { exact: true })).toHaveValue("");
+    await expect(page.getByLabel("User", { exact: true })).toHaveValue("");
   });
 
   test("searches activity by name or email without exposing email in rows", async ({ page }) => {
@@ -81,7 +81,7 @@ test.describe("JHEP-111 administrator audit viewer (synthetic read API)", () => 
     const { requests } = await interceptAudit(page);
     await openAudit(page);
     await expect(page.getByText("27 events found")).toBeVisible();
-    const actor = page.getByLabel("Actor", { exact: true });
+    const actor = page.getByLabel("User", { exact: true });
     await actor.fill("Test Contributor");
     await page.getByRole("button", { name: "Apply filters", exact: true }).click();
     await expect(page.getByText("13 events found")).toBeVisible();

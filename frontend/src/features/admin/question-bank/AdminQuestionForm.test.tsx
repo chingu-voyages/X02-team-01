@@ -98,6 +98,27 @@ describe("AdminQuestionForm", () => {
     cleanup();
   });
 
+  it("shows administrator feedback while editing a returned draft", () => {
+    render(
+      <AdminQuestionForm
+        mode="edit"
+        token="contributor-token"
+        categories={categories}
+        initialQuestion={{
+          ...activeQuestion,
+          publication_status: "draft",
+          review_status: "pending",
+          review_note: "Clarify the example and explain the correct answer.",
+        }}
+        onUnauthorized={onUnauthorized}
+        onSubmit={vi.fn()}
+      />,
+    );
+    expect(screen.getByText("Administrator feedback")).toBeInTheDocument();
+    expect(screen.getByText("Clarify the example and explain the correct answer.")).toBeInTheDocument();
+    expect(screen.getByPlaceholderText("Enter the question text...")).not.toBeDisabled();
+  });
+
   it("validates required fields and submits a new multiple-choice draft", async () => {
     const user = userEvent.setup();
     const onSubmit = vi

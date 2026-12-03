@@ -148,9 +148,11 @@ test("JHEP-207: role-specific review controls, feedback and mobile publication",
         },
       });
       expect(edited.status()).toBe(200);
-      expect(await readQuestion(contributor, id)).toMatchObject({ review_status: "pending", publication_status: "draft", review_note: null });
+      expect(await readQuestion(contributor, id)).toMatchObject({ review_status: "pending", publication_status: "draft", review_note: "Clarify why the first option is correct." });
       await openQuestion(contributor, id);
+      await expect(contributor.getByText("Clarify why the first option is correct.", { exact: true })).toBeVisible();
       await action(contributor, id, "submit", "Submit for Review");
+      expect(await readQuestion(contributor, id)).toMatchObject({ review_status: "submitted", review_note: null });
       await openQuestion(page, id);
       await action(page, id, "start-review", "Start Review");
       await page.getByRole("button", { name: "Reject", exact: true }).click();

@@ -25,6 +25,7 @@ from app.schemas.admin_question import (
 )
 from app.services.media_url import resolve_media_url
 from app.services.question_lock import lock_question
+from app.services.question_revision import question_revision_matches
 
 
 class QuestionDraftScopeError(ValueError):
@@ -399,6 +400,11 @@ def edit_question_draft(
             "Only administrators can revise published questions"
         )
 
+    if version.publication_status == "draft" and version.review_status != "pending":
+        raise QuestionDraftNotEditableError(
+            "Only pending drafts can be edited; wait for review or requested changes"
+        )
+
     # Preserve existing permission/not-editable responses before requiring a
     # precondition. Internal service callers retain their existing contract.
     if (
@@ -459,13 +465,19 @@ def edit_question_draft(
         version.allows_multiple_answers = payload.allows_multiple_answers
         version.explanation = payload.explanation
 
+        # A returned draft remains in rework until it is resubmitted.
+        # Retain the reviewer and timestamp alongside the current feedback.
+        returned_for_changes = version.review_status == "pending" and bool(
+            (version.review_note or "").strip()
+        )
         version.review_status = "pending"
         version.publication_status = "draft"
         version.submitted_by_id = actor_id
         version.submitted_at = submitted_at
-        version.reviewed_by_id = None
-        version.reviewed_at = None
-        version.review_note = None
+        if not returned_for_changes:
+            version.reviewed_by_id = None
+            version.reviewed_at = None
+            version.review_note = None
 
         existing_options = session.exec(
             select(AnswerOption).where(AnswerOption.question_version_id == version.id)
@@ -636,34 +648,62 @@ def _create_published_revision(
     return detail
 
 
+def _check_review_revision(
+    version: QuestionVersion, observed_revision: str | None
+) -> None:
+    if not question_revision_matches(version, observed_revision):
+        raise QuestionReviewTransitionError(
+            "This question has changed since you opened it. Reload its details before reviewing."
+        )
+
+
 def submit_question_for_review(
     session: Session,
     question_id: UUID,
     *,
     actor: User,
+    observed_revision: str | None = None,
 ) -> QuestionBankDetails:
-    """JHEP-119 AC1: a Contributor submits THEIR OWN valid Draft toward
-    review. Submission never publishes; the ownership is enforced by the
-    actor scoping (a Contributor can only ever reach their own
-    questions)."""
+    """Submit an owned contributor draft; never publish during submission.
+
+    Administrators may resubmit their own previously returned drafts to
+    recover legacy review records, but otherwise use direct publication.
+    """
     question = lock_question(session, question_id)
 
     if question is None:
         raise QuestionBankNotFoundError("Question not found")
 
-    if not _question_visible_to_actor(question, actor):
+    if question.created_by_id != actor.id or actor.role not in (
+        UserRole.CONTRIBUTOR,
+        UserRole.ADMINISTRATOR,
+    ):
         raise QuestionBankNotAuthorizedError("You can only submit your own questions")
 
     version = _latest_version(session, question.id)
+    if actor.role == UserRole.ADMINISTRATOR and not (
+        version.publication_status == "draft"
+        and version.review_status == "pending"
+        and (version.review_note or "").strip()
+    ):
+        raise QuestionBankNotAuthorizedError(
+            "Administrators can only resubmit their own returned drafts"
+        )
 
     if version.publication_status != "draft" or version.review_status != "pending":
         raise QuestionReviewTransitionError(
             "Only pending draft questions can be submitted for review"
         )
 
+    _check_review_revision(version, observed_revision)
+
     version.review_status = "submitted"
     version.submitted_by_id = actor.id
     version.submitted_at = datetime.now(UTC)
+    # Resubmission closes the current rework round, not a draft save.
+    version.reviewed_by_id = None
+    version.reviewed_at = None
+    version.review_note = None
 
     session.add(version)
     session.commit()
@@ -676,6 +716,7 @@ def start_question_review(
     question_id: UUID,
     *,
     actor: User,
+    observed_revision: str | None = None,
 ) -> QuestionBankDetails:
     """JHEP-119 AC2: an Administrator starts the review — Submitted ->
     In Review, stamped with the reviewer (the DB constraint requires a
@@ -693,6 +734,8 @@ def start_question_review(
     if version.publication_status != "draft" or version.review_status != "submitted":
         raise QuestionReviewTransitionError("Only submitted questions can enter review")
 
+    _check_review_revision(version, observed_revision)
+
     version.review_status = "in_review"
     version.reviewed_by_id = actor.id
     version.reviewed_at = datetime.now(UTC)
@@ -709,6 +752,7 @@ def request_question_changes(
     *,
     actor: User,
     review_note: str,
+    observed_revision: str | None = None,
 ) -> QuestionBankDetails:
     """JHEP-119 AC3: from In Review, return the question to the author's
     editable Draft with the required reason kept as feedback. The
@@ -728,6 +772,8 @@ def request_question_changes(
             "Only in-review questions can have changes requested"
         )
 
+    _check_review_revision(version, observed_revision)
+
     version.review_status = "pending"
     version.publication_status = "draft"
     version.review_note = review_note
@@ -745,6 +791,7 @@ def publish_question_draft(
     question_id: UUID,
     *,
     actor: User,
+    observed_revision: str | None = None,
 ) -> QuestionBankDetails:
     question = lock_question(session, question_id)
 
@@ -766,6 +813,13 @@ def publish_question_draft(
         raise QuestionDraftNotPublishableError(
             "Only pending draft or in-review questions can be published"
         )
+
+    if version.review_status == "pending" and (version.review_note or "").strip():
+        raise QuestionDraftNotPublishableError(
+            "Questions with requested changes must be resubmitted before publication"
+        )
+
+    _check_review_revision(version, observed_revision)
 
     actor_id = actor.id
 
@@ -816,6 +870,7 @@ def reject_question_draft(
     *,
     actor: User,
     review_note: str,
+    observed_revision: str | None = None,
 ) -> QuestionBankDetails:
     question = lock_question(session, question_id)
 
@@ -840,6 +895,8 @@ def reject_question_draft(
         raise QuestionDraftNotRejectableError(
             "Only submitted or in-review questions can be rejected"
         )
+
+    _check_review_revision(version, observed_revision)
 
     actor_id = actor.id
 
