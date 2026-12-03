@@ -648,23 +648,35 @@ class ExamAttemptService:
         *,
         expected_revision: int | None = None,
     ) -> ExamResult:
-        """Flip the attempt to `submitted` and grade it exactly once."""
-        attempt = self._lock_attempt(attempt, expected_revision=expected_revision)
-        if attempt.status == "submitted":
-            raise AttemptAlreadySubmittedError("Attempt already submitted")
-        if attempt.passing_threshold_pct is None:
-            raise AttemptNotGradableError("Attempt has no recorded threshold")
+        """Submit the attempt and persist its grades in one transaction."""
+        try:
+            attempt = self._lock_attempt(attempt, expected_revision=expected_revision)
+            if attempt.status == "submitted":
+                raise AttemptAlreadySubmittedError("Attempt already submitted")
+            if attempt.passing_threshold_pct is None:
+                raise AttemptNotGradableError("Attempt has no recorded threshold")
 
-        attempt.status = "submitted"
-        attempt.submitted_at = _utcnow()
-        self._commit_revision(attempt)
-        self._session.refresh(attempt)
+            attempt.status = "submitted"
+            attempt.submitted_at = _utcnow()
+            self._session.add(attempt)
+            # Grading must see the submitted status, but other transactions
+            # must not see it until grades and response outcomes are durable.
+            self._session.flush()
 
-        grading = GradingService(
-            self._session, responses=SavedAttemptResponses(self._session)
-        )
-        result = grading.grade_attempt(attempt.id)
+            grading = GradingService(
+                self._session, responses=SavedAttemptResponses(self._session)
+            )
+            result = grading.grade_attempt(attempt.id, commit=False)
+            self._mirror_final_outcomes(attempt)
+            # Keep the attempt lock until the single commit. The revision
+            # advances only if every part of final submission succeeds.
+            self._commit_revision(attempt)
+        except Exception:
+            self._session.rollback()
+            raise
+        return result
 
+    def _mirror_final_outcomes(self, attempt: ExamAttempt) -> None:
         # Mirror the persisted per-question outcomes onto the responses so
         # the results/review experience has one consistent truth (deferred
         # mode discloses correctness from this moment on).
@@ -686,9 +698,6 @@ class ExamAttemptService:
                 row.is_correct = grade == "correct"
                 row.graded_at = _utcnow()
                 self._session.add(row)
-        self._session.commit()
-        self._session.refresh(attempt)
-        return result
 
     # ------------------------------------------------------------------
     # Results (JHEP-35 delivery)

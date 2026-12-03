@@ -209,11 +209,15 @@ class GradingService:
         self._session = session
         self._responses = responses
 
-    def grade_attempt(self, attempt_id: UUID) -> ExamResult:
+    def grade_attempt(self, attempt_id: UUID, *, commit: bool = True) -> ExamResult:
         """Grade a submitted attempt and store the result exactly once.
 
         Safe to call more than once: the second call returns the persisted
         row instead of creating duplicates (AC4).
+
+        With commit=False, the caller owns the transaction and must hold
+        the attempt lock through commit or rollback. New rows are flushed
+        for use by the caller without releasing that lock.
         """
         attempt = self._session.get(ExamAttempt, attempt_id)
         if attempt is None:
@@ -236,7 +240,7 @@ class GradingService:
         pinned = self._load_pinned_questions(attempt_id)
         response_map = self._responses.submitted_selections(attempt_id)
         outcome = compute_grades(pinned, response_map)
-        return self._persist(attempt, outcome)
+        return self._persist(attempt, outcome, commit=commit)
 
     def _load_pinned_questions(self, attempt_id: UUID) -> list[PinnedQuestion]:
         pinned_rows = self._session.exec(
@@ -287,7 +291,9 @@ class GradingService:
             )
         return pinned
 
-    def _persist(self, attempt: ExamAttempt, outcome: GradingOutcome) -> ExamResult:
+    def _persist(
+        self, attempt: ExamAttempt, outcome: GradingOutcome, *, commit: bool
+    ) -> ExamResult:
         try:
             # Per-question rows may already exist when an attempt ran in
             # immediate feedback mode (each question was graded at its own
@@ -331,8 +337,12 @@ class GradingService:
                 ),
             )
             self._session.add(result)
-            self._session.commit()
+            if commit:
+                self._session.commit()
+            else:
+                self._session.flush()
         except Exception:
-            self._session.rollback()
+            if commit:
+                self._session.rollback()
             raise
         return result
