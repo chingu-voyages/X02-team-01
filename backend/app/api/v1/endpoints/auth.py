@@ -156,6 +156,15 @@ def _client_ip(request: Request | None) -> str:
     return "unknown"
 
 
+def _require_throttle_capacity(remaining: int) -> None:
+    if remaining:
+        raise CodedAuthError(
+            status.HTTP_429_TOO_MANY_REQUESTS,
+            "RATE_LIMITED",
+            f"Too many failed attempts. Try again in {remaining} seconds.",
+        )
+
+
 @router.post(
     "/register",
     response_model=LearnerOut,
@@ -167,7 +176,9 @@ def register(
     request: Request,
 ) -> LearnerOut:
     """Create one learner account and start email verification (AC1/AC2)."""
-    authentication_throttle.check(f"register:{_client_ip(request)}")
+    _require_throttle_capacity(
+        authentication_throttle.consume(f"register:{_client_ip(request)}")
+    )
     try:
         user = service.register(
             email=str(payload.email),
@@ -223,9 +234,12 @@ def resend_verification(
     service: Annotated[RegistrationService, Depends(get_registration_service)],
 ) -> dict:
     """Rate-limited resend; generic response (no account enumeration)."""
-    authentication_throttle.check(f"resend:{payload.email.lower().strip()}")
-    authentication_throttle.check(f"resend:ip:{_client_ip(request)}")
-    authentication_throttle.record_failure(f"resend:{payload.email.lower().strip()}")
+    _require_throttle_capacity(
+        authentication_throttle.consume(
+            f"resend:{payload.email.lower().strip()}",
+            f"resend:ip:{_client_ip(request)}",
+        )
+    )
     try:
         service.resend(email=str(payload.email))
     except RateLimitError as exc:
@@ -259,15 +273,14 @@ def login(
     """
     account_key = f"login:{payload.email.lower().strip()}"
     ip_key = f"login:ip:{_client_ip(request)}"
-    for key in (account_key, ip_key):
-        remaining = authentication_throttle.check(key)
-        if remaining:
-            raise CodedAuthError(
-                status.HTTP_429_TOO_MANY_REQUESTS,
-                "RATE_LIMITED",
-                f"Too many failed attempts. Try again in {remaining} seconds.",
-            )
+    with authentication_throttle.reserve(account_key, ip_key) as remaining:
+        _require_throttle_capacity(remaining)
+        return _login_with_capacity(payload, session, account_key, ip_key)
 
+
+def _login_with_capacity(
+    payload: LearnerLoginIn, session: Session, account_key: str, ip_key: str
+) -> AuthTokenOut:
     user = session.exec(
         select(User)
         .where(func.lower(User.email) == payload.email.lower().strip())
@@ -375,8 +388,9 @@ def forgot_password(
     session: Annotated[Session, Depends(get_session)],
 ) -> dict:
     """JHEP-124 AC1/AC4: generic, rate-limited, enumeration-safe."""
-    authentication_throttle.check(f"forgot:ip:{_client_ip(request)}")
-    authentication_throttle.record_failure(f"forgot:ip:{_client_ip(request)}")
+    _require_throttle_capacity(
+        authentication_throttle.consume(f"forgot:ip:{_client_ip(request)}")
+    )
     try:
         request_reset(session, email=str(payload.email))
     except ResetRateLimitError as exc:
@@ -520,8 +534,6 @@ def mfa_verify(
 ) -> AuthTokenOut:
     """JHEP-109 AC2/AC5: complete the second factor; only then is the
     real session established."""
-    from app.services import mfa_service
-
     code = str(payload.get("code") or "")
     use_recovery = bool(payload.get("recovery_code"))
     if not code:
@@ -548,14 +560,21 @@ def mfa_verify(
         ) from exc
 
     mfa_key = f"mfa-verify:{subject}"
-    remaining = authentication_throttle.check(mfa_key)
-    if remaining:
-        raise CodedAuthError(
-            status.HTTP_429_TOO_MANY_REQUESTS,
-            "RATE_LIMITED",
-            f"Too many failed attempts. Try again in {remaining} seconds.",
+    with authentication_throttle.reserve(mfa_key) as remaining:
+        _require_throttle_capacity(remaining)
+        return _verify_mfa_with_capacity(
+            session, subject, challenge_id, code, use_recovery, mfa_key
         )
 
+
+def _verify_mfa_with_capacity(
+    session: Session,
+    subject: str,
+    challenge_id: str,
+    code: str,
+    use_recovery: bool,
+    mfa_key: str,
+) -> AuthTokenOut:
     try:
         user_id = UUID(subject)
     except (TypeError, ValueError) as exc:

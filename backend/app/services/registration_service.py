@@ -17,6 +17,7 @@ import re
 import secrets
 from datetime import UTC, datetime, timedelta
 
+from sqlalchemy.exc import IntegrityError
 from sqlmodel import Session, select
 
 from app.core.config import settings
@@ -138,19 +139,32 @@ class RegistrationService:
             role="learner",
             is_verified=False,
         )
-        self._session.add(user)
-        self._session.commit()
-        self._session.refresh(user)
+        try:
+            self._session.add(user)
+            try:
+                # The unique email constraint arbitrates concurrent registrations.
+                self._session.flush()
+            except IntegrityError as exc:
+                self._session.rollback()
+                # Only translate an account insert failure if that email exists.
+                existing_id = self._session.exec(
+                    select(User.id).where(User.email == email)
+                ).first()
+                if existing_id is not None:
+                    raise EmailTakenError("Email already registered") from exc
+                raise
+            raw_token = self._issue_token(user)
+            self._session.commit()
+        except Exception:
+            self._session.rollback()
+            raise
 
-        raw_token = self._issue_token(user)
-        _send_verification_email(
-            to=user.email, full_name=full_name, raw_token=raw_token
-        )
+        _send_verification_email(to=email, full_name=full_name, raw_token=raw_token)
         return user
 
     def _issue_token(self, user: User) -> str:
-        """Persist a hashed one-time token and stamp the resend clock.
-        Returns the RAW token for the email body."""
+        """Stage a hashed token and resend timestamp in the caller's transaction.
+        Returns the RAW token for the email body; the caller owns the commit."""
         raw = secrets.token_urlsafe(32)
         self._session.add(
             EmailVerificationToken(
@@ -161,7 +175,6 @@ class RegistrationService:
         )
         user.last_verification_sent_at = _utcnow()
         self._session.add(user)
-        self._session.commit()
         return raw
 
     def activate(self, *, raw_token: str) -> User:
@@ -169,10 +182,33 @@ class RegistrationService:
         already-used tokens are all safe failures of one class — no
         data probing."""
         digest = _token_hash(raw_token)
-        row = self._session.exec(
-            select(EmailVerificationToken).where(
+        # Resolve ownership without a token lock. All account mutations
+        # lock the user first, then reload the token under that lock.
+        user_id = self._session.exec(
+            select(EmailVerificationToken.user_id).where(
                 EmailVerificationToken.token_hash == digest
             )
+        ).first()
+        if user_id is None:
+            raise InvalidVerificationTokenError("Verification link is invalid")
+
+        user = self._session.exec(
+            select(User)
+            .where(User.id == user_id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        ).first()
+        if user is None:
+            raise InvalidVerificationTokenError("Verification link is invalid")
+
+        row = self._session.exec(
+            select(EmailVerificationToken)
+            .where(
+                EmailVerificationToken.token_hash == digest,
+                EmailVerificationToken.user_id == user.id,
+            )
+            .with_for_update()
+            .execution_options(populate_existing=True)
         ).first()
         if row is None:
             raise InvalidVerificationTokenError("Verification link is invalid")
@@ -187,9 +223,6 @@ class RegistrationService:
 
         row.used_at = _utcnow()
         self._session.add(row)
-        user = self._session.get(User, row.user_id)
-        if user is None:
-            raise InvalidVerificationTokenError("Verification link is invalid")
         user.is_verified = True
         self._session.add(user)
         self._session.commit()
@@ -200,7 +233,12 @@ class RegistrationService:
         """AC2: rate-limited resend. Generic upstream response — the
         caller never learns whether the email exists (no account
         enumeration)."""
-        user = self._session.exec(select(User).where(User.email == email)).first()
+        user = self._session.exec(
+            select(User)
+            .where(User.email == email)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        ).first()
         if user is None or user.is_verified:
             return  # silence: no enumeration
 
@@ -217,5 +255,11 @@ class RegistrationService:
                     f"requesting another email"
                 )
 
-        raw_token = self._issue_token(user)  # previous tokens become moot
-        _send_verification_email(to=user.email, full_name=None, raw_token=raw_token)
+        try:
+            recipient = user.email
+            raw_token = self._issue_token(user)
+            self._session.commit()
+        except Exception:
+            self._session.rollback()
+            raise
+        _send_verification_email(to=recipient, full_name=None, raw_token=raw_token)

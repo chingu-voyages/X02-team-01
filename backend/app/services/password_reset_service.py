@@ -77,7 +77,13 @@ def request_reset(session: Session, *, email: str) -> None:
     (prior unused ones are invalidated) and the reset email.
     """
     normalized = email.strip().lower()
-    user = session.exec(select(User).where(User.email == normalized)).first()
+    # Serialize reset issuance and consumption for this account.
+    user = session.exec(
+        select(User)
+        .where(User.email == normalized)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    ).first()
 
     if user is None:
         return  # silence: no enumeration
@@ -87,6 +93,7 @@ def request_reset(session: Session, *, email: str) -> None:
         select(PasswordResetToken)
         .where(PasswordResetToken.user_id == user.id)
         .order_by(PasswordResetToken.created_at.desc())
+        .execution_options(populate_existing=True)
     ).first()
     if latest is not None:
         sent_at = latest.created_at
@@ -101,10 +108,12 @@ def request_reset(session: Session, *, email: str) -> None:
 
     # One live challenge per account: previous unused ones are moot.
     for stale in session.exec(
-        select(PasswordResetToken).where(
+        select(PasswordResetToken)
+        .where(
             PasswordResetToken.user_id == user.id,
             PasswordResetToken.used_at.is_(None),  # type: ignore[attr-defined]
         )
+        .execution_options(populate_existing=True)
     ).all():
         stale.used_at = _utcnow()
         session.add(stale)
@@ -156,9 +165,32 @@ def reset_password(session: Session, *, raw_token: str, new_password: str) -> Us
     # failed rule (one fix at a time — same messages as registration)
     validate_password(new_password)
 
+    digest = _token_hash(raw_token)
+    # Look up ownership without locking the token. Issuance and consumption
+    # must acquire the account lock before acquiring any token row locks.
+    user_id = session.exec(
+        select(PasswordResetToken.user_id).where(
+            PasswordResetToken.token_hash == digest
+        )
+    ).first()
+    if user_id is None:
+        raise InvalidResetTokenError("This password-reset link is invalid")
+
+    user = session.exec(
+        select(User)
+        .where(User.id == user_id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    ).first()
+    if user is None:
+        raise InvalidResetTokenError("This password-reset link is invalid")
+
     token = session.exec(
         select(PasswordResetToken)
-        .where(PasswordResetToken.token_hash == _token_hash(raw_token))
+        .where(
+            PasswordResetToken.token_hash == digest,
+            PasswordResetToken.user_id == user.id,
+        )
         .with_for_update()
         .execution_options(populate_existing=True)
     ).first()
@@ -170,15 +202,6 @@ def reset_password(session: Session, *, raw_token: str, new_password: str) -> Us
     if expires_at.tzinfo is None:
         expires_at = expires_at.replace(tzinfo=UTC)
     if expires_at < _utcnow():
-        raise InvalidResetTokenError("This password-reset link is invalid")
-
-    user = session.exec(
-        select(User)
-        .where(User.id == token.user_id)
-        .with_for_update()
-        .execution_options(populate_existing=True)
-    ).first()
-    if user is None:
         raise InvalidResetTokenError("This password-reset link is invalid")
 
     # JHEP-124: the new password must differ from the current one —

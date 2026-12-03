@@ -10,6 +10,15 @@ from app.main import app
 pytest_plugins = ("audit_runtime_fixtures",)
 
 
+@pytest.fixture(autouse=True)
+def isolated_authentication_throttle(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Keep rate-limit state isolated between tests, not between requests."""
+    from app.api.v1.endpoints import auth
+    from app.services.auth_throttle_service import AuthenticationThrottle
+
+    monkeypatch.setattr(auth, "authentication_throttle", AuthenticationThrottle())
+
+
 @pytest.fixture
 def client() -> Iterator[TestClient]:
     """A TestClient bound to the FastAPI app, with lifespan handled."""
