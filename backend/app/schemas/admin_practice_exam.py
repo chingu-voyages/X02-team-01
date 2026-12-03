@@ -43,11 +43,19 @@ class PracticeExamConfigurationUpdate(PracticeExamCreate):
     """A valid total is required; omitted mix fields preserve the stored mix."""
 
     question_count: int = Field(strict=True, ge=1, le=100)
+    # Accept omission at parsing time so the locked service can return the
+    # same recoverable 409 as a stale token (including for older clients).
+    expected_configuration_token: str | None = Field(
+        default=None, pattern=r"^[0-9a-f]{64}$"
+    )
 
 
 class PracticeExamPublicationUpdate(BaseModel):
     model_config = ConfigDict(extra="forbid")
     is_published: bool
+    expected_configuration_token: str | None = Field(
+        default=None, pattern=r"^[0-9a-f]{64}$"
+    )
 
 
 class PracticeExamReadinessIssue(BaseModel):
@@ -72,6 +80,7 @@ class AdminPracticeExamOut(BaseModel):
     question_count: int | None
     status: str
     readiness: PracticeExamReadinessOut
+    configuration_token: str
     short_answer_count: int | None = None
     essay_count: int | None = None
 

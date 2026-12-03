@@ -3,11 +3,11 @@ import {
   devices,
 } from "@playwright/test";
 
-// Keep the default CI run Chromium-only. Opt in for recovery QA locally.
+// Keep the default CI run Chromium-only. Opt in for concurrency and recovery QA locally.
 const recoveryMatrix = process.env.JHEP_RECOVERY_MATRIX === "1";
 const recoveryScope = {
-  testMatch: "**/exam-recovery-final.e2e.ts",
-  grep: /JHEP-235 (same-attempt concurrency|network interruption recovery)/,
+  testMatch: ["**/exam-recovery-final.e2e.ts", "**/admin-practice-exam-concurrency.e2e.ts"],
+  grep: /JHEP-235 (same-attempt concurrency|network interruption recovery|administrative exam concurrency)/,
 };
 
 export default defineConfig({

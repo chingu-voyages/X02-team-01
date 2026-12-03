@@ -1,6 +1,6 @@
 "use client";
 
-import type { FormEvent, RefObject } from "react";
+import type { FormEvent, ReactNode, RefObject } from "react";
 import { AlertCircle, Loader2 } from "lucide-react";
 
 import ExamQuestionMixFields from "@/features/admin/exam-management/ExamQuestionMixFields";
@@ -30,6 +30,7 @@ interface PracticeExamFormProps {
   shortAnswerCount: string;
   essayCount: string;
   formError: string;
+  conflictNotice?: ReactNode;
   fieldErrors: FieldErrors;
   saving: boolean;
   actionBusy: boolean;
@@ -67,6 +68,7 @@ export default function PracticeExamForm({
   shortAnswerCount,
   essayCount,
   formError,
+  conflictNotice,
   fieldErrors,
   saving,
   actionBusy,
@@ -128,7 +130,12 @@ export default function PracticeExamForm({
         )}
       </div>
 
-      {(hasFieldErrors || formError) && (
+      {conflictNotice && (
+        <div ref={formFeedbackRef} tabIndex={-1} className="mt-4 scroll-mt-24 outline-offset-2 focus-visible:outline-2">
+          {conflictNotice}
+        </div>
+      )}
+      {!conflictNotice && (hasFieldErrors || formError) && (
         <div
           ref={formFeedbackRef}
           tabIndex={-1}

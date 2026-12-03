@@ -4,6 +4,8 @@ Publication state belongs to a configured PracticeExam, not to the parent
 Certification, Category, or individual Question. Existing attempts are untouched.
 """
 
+import hashlib
+import json
 from dataclasses import dataclass
 from uuid import UUID
 
@@ -36,6 +38,10 @@ class PracticeExamNameConflictError(ValueError):
 
 class PracticeExamNotEditableError(ValueError):
     """The requested exam configuration change is not permitted."""
+
+
+class PracticeExamConfigurationConflictError(ValueError):
+    """The administrator's saved configuration is no longer current."""
 
 
 class PracticeExamDeletionError(ValueError):
@@ -79,8 +85,25 @@ class PracticeExamDetails:
     question_count: int | None
     status: str
     readiness: ExamReadiness
+    configuration_token: str
     short_answer_count: int | None = None
     essay_count: int | None = None
+
+
+def _configuration_token(exam: PracticeExam) -> str:
+    """Identify editable state, excluding live readiness and question availability."""
+    state = [
+        str(exam.id),
+        str(exam.certification_id),
+        str(exam.category_id),
+        exam.name,
+        exam.question_count,
+        exam.short_answer_count,
+        exam.essay_count,
+        exam.status,
+    ]
+    encoded = json.dumps(state, ensure_ascii=True, separators=(",", ":"))
+    return hashlib.sha256(encoded.encode("utf-8")).hexdigest()
 
 
 def _eligible_question_count(session: Session, exam: PracticeExam) -> int:
@@ -191,6 +214,7 @@ def _details(
         question_count=exam.question_count,
         status=exam.status,
         readiness=_readiness(session, exam, certification, category),
+        configuration_token=_configuration_token(exam),
         short_answer_count=exam.short_answer_count,
         essay_count=exam.essay_count,
     )
@@ -276,10 +300,15 @@ def update_practice_exam(
     """
     try:
         exam = session.exec(
-            select(PracticeExam).where(PracticeExam.id == exam_id).with_for_update()
+            select(PracticeExam)
+            .where(PracticeExam.id == exam_id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
         ).first()
         if exam is None:
             raise PracticeExamNotFoundError("Practice exam not found")
+
+        _require_configuration_token(exam, payload.expected_configuration_token)
 
         if exam.status not in ("draft", "unpublished"):
             raise PracticeExamNotEditableError(
@@ -344,10 +373,23 @@ def update_practice_exam(
         raise
 
 
+def _require_configuration_token(exam: PracticeExam, expected: str | None) -> None:
+    """Check the reviewed configuration while holding the refreshed exam row lock."""
+    if expected != _configuration_token(exam):
+        raise PracticeExamConfigurationConflictError(
+            "This practice exam changed or its configuration was not verified. "
+            "Review the latest saved configuration before trying again."
+        )
+
+
 def set_practice_exam_publication(
-    session: Session, exam_id: UUID, *, is_published: bool
+    session: Session,
+    exam_id: UUID,
+    *,
+    is_published: bool,
+    expected_configuration_token: str | None = None,
 ) -> PracticeExamDetails:
-    """Serialize updates on the exam row; repeated operations are no-ops.
+    """Serialize verified updates; repeated operations with a current token are no-ops.
 
     FOR UPDATE locks the row on PostgreSQL (our deployment database), so
     concurrent publish/unpublish requests execute in a definite order.
@@ -355,11 +397,15 @@ def set_practice_exam_publication(
     """
     try:
         exam = session.exec(
-            select(PracticeExam).where(PracticeExam.id == exam_id).with_for_update()
+            select(PracticeExam)
+            .where(PracticeExam.id == exam_id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
         ).first()
         if exam is None:
             raise PracticeExamNotFoundError("Practice exam not found")
 
+        _require_configuration_token(exam, expected_configuration_token)
         certification, category = _scope(session, exam)
         desired_status = "published" if is_published else "unpublished"
 
@@ -376,17 +422,23 @@ def set_practice_exam_publication(
 
         exam.status = desired_status
         session.add(exam)
+        session.flush()
+        snapshot = _details(session, exam, certification, category)
         session.commit()
-        session.refresh(exam)
-        return _details(session, exam, certification, category)
+        return snapshot
     except Exception:
         # Explicit rollback also releases a SELECT FOR UPDATE lock on errors.
         session.rollback()
         raise
 
 
-def delete_practice_exam(session: Session, exam_id: UUID) -> None:
-    """Delete only an unpublished, unused configuration; never learner history.
+def delete_practice_exam(
+    session: Session,
+    exam_id: UUID,
+    *,
+    expected_configuration_token: str | None = None,
+) -> None:
+    """Delete only a reviewed, unpublished, unused configuration; never history.
 
     The exclusive row lock serializes deletion with publication changes and
     the shared lock taken by PublishedExamService when starting an attempt.
@@ -394,11 +446,15 @@ def delete_practice_exam(session: Session, exam_id: UUID) -> None:
     """
     try:
         exam = session.exec(
-            select(PracticeExam).where(PracticeExam.id == exam_id).with_for_update()
+            select(PracticeExam)
+            .where(PracticeExam.id == exam_id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
         ).first()
         if exam is None:
             raise PracticeExamNotFoundError("Practice exam not found")
 
+        _require_configuration_token(exam, expected_configuration_token)
         if exam.status not in ("draft", "unpublished"):
             raise PracticeExamDeletionError(
                 "PRACTICE_EXAM_PUBLISHED",

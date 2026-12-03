@@ -158,6 +158,18 @@ def _seed(session: Session, admin: User, *, exam_status: str = "draft"):
     return exam, sibling, question, version
 
 
+def _reviewed_delete(client, headers, exam_id):
+    reviewed = client.get(f"{ADMIN}/{exam_id}", headers=headers)
+    assert reviewed.status_code == 200, reviewed.text
+    return client.delete(
+        f"{ADMIN}/{exam_id}",
+        headers={
+            **headers,
+            "X-Exam-Configuration-Token": reviewed.json()["configuration_token"],
+        },
+    )
+
+
 def _snapshot_ids(session: Session) -> dict[str, set[UUID]]:
     """The exam configuration is the only record deletion may remove."""
     return {
@@ -174,7 +186,7 @@ def test_admin_deletes_only_unused_configuration(environment, exam_status):
     exam, sibling, _, _ = _seed(session, admin, exam_status=exam_status)
     exam_id, sibling_id = exam.id, sibling.id
     before = _snapshot_ids(session)
-    response = client.delete(f"{ADMIN}/{exam_id}", headers=headers)
+    response = _reviewed_delete(client, headers, exam_id)
     assert response.status_code == 204, response.text
     assert response.content == b""
     assert session.get(PracticeExam, exam_id) is None
@@ -193,16 +205,23 @@ def test_published_exam_must_be_unpublished_first(environment):
     headers = _headers(admin)
     exam, _, _, _ = _seed(session, admin, exam_status="published")
     exam_id = exam.id
-    response = client.delete(f"{ADMIN}/{exam_id}", headers=headers)
+    response = _reviewed_delete(client, headers, exam_id)
     assert response.status_code == 409
     assert response.json()["detail"]["code"] == "PRACTICE_EXAM_PUBLISHED"
     assert session.get(PracticeExam, exam_id).status == "published"
+    reviewed = client.get(f"{ADMIN}/{exam_id}", headers=headers)
+    assert reviewed.status_code == 200, reviewed.text
     unpublish = client.patch(
-        f"{ADMIN}/{exam_id}/publication", headers=headers, json={"is_published": False}
+        f"{ADMIN}/{exam_id}/publication",
+        headers=headers,
+        json={
+            "is_published": False,
+            "expected_configuration_token": reviewed.json()["configuration_token"],
+        },
     )
     assert unpublish.status_code == 200, unpublish.text
     assert unpublish.json()["status"] == "unpublished"
-    assert client.delete(f"{ADMIN}/{exam_id}", headers=headers).status_code == 204
+    assert _reviewed_delete(client, headers, exam_id).status_code == 204
 
 
 @pytest.mark.parametrize("attempt_status", ["in_progress", "submitted"])
@@ -256,7 +275,7 @@ def test_linked_attempt_protects_exam_and_history(environment, attempt_status):
         )
     session.commit()
     pinned_id = pinned.id
-    response = client.delete(f"{ADMIN}/{exam_id}", headers=_headers(admin))
+    response = _reviewed_delete(client, _headers(admin), exam_id)
     assert response.status_code == 409
     assert response.json()["detail"]["code"] == "PRACTICE_EXAM_HAS_ATTEMPTS"
     assert session.get(PracticeExam, exam_id).status == "unpublished"

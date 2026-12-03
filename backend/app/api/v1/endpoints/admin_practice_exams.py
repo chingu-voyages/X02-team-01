@@ -3,7 +3,7 @@
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Response, status
+from fastapi import APIRouter, Depends, Header, HTTPException, Response, status
 from sqlmodel import Session
 
 from app.api.deps import require_administrator
@@ -20,6 +20,7 @@ from app.schemas.admin_practice_exam import (
     QuestionTypeAvailabilityOut,
 )
 from app.services.admin_practice_exam_service import (
+    PracticeExamConfigurationConflictError,
     PracticeExamDeletionError,
     PracticeExamNameConflictError,
     PracticeExamNotEditableError,
@@ -111,6 +112,14 @@ def update_managed_practice_exam(
         updated = update_practice_exam(session, exam_id, payload)
     except (PracticeExamNotFoundError, PracticeExamScopeError) as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except PracticeExamConfigurationConflictError as exc:
+        raise HTTPException(
+            status_code=409,
+            detail={
+                "code": "PRACTICE_EXAM_CONFIGURATION_CONFLICT",
+                "message": str(exc),
+            },
+        ) from exc
     except (PracticeExamNotEditableError, PracticeExamNameConflictError) as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
     return _out(updated)
@@ -124,10 +133,21 @@ def update_practice_exam_publication(
 ) -> AdminPracticeExamOut:
     try:
         updated = set_practice_exam_publication(
-            session, exam_id, is_published=payload.is_published
+            session,
+            exam_id,
+            is_published=payload.is_published,
+            expected_configuration_token=payload.expected_configuration_token,
         )
     except PracticeExamNotFoundError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except PracticeExamConfigurationConflictError as exc:
+        raise HTTPException(
+            status_code=409,
+            detail={
+                "code": "PRACTICE_EXAM_CONFIGURATION_CONFLICT",
+                "message": str(exc),
+            },
+        ) from exc
     except PracticeExamNotReadyError as exc:
         details = PracticeExamReadinessOut.model_validate(
             exc.readiness, from_attributes=True
@@ -147,11 +167,25 @@ def update_practice_exam_publication(
 def delete_managed_practice_exam(
     exam_id: UUID,
     session: Annotated[Session, Depends(get_session)],
+    expected_configuration_token: Annotated[
+        str | None,
+        Header(alias="X-Exam-Configuration-Token", pattern=r"^[0-9a-f]{64}$"),
+    ] = None,
 ) -> Response:
     try:
-        delete_practice_exam(session, exam_id)
+        delete_practice_exam(
+            session, exam_id, expected_configuration_token=expected_configuration_token
+        )
     except PracticeExamNotFoundError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except PracticeExamConfigurationConflictError as exc:
+        raise HTTPException(
+            status_code=409,
+            detail={
+                "code": "PRACTICE_EXAM_CONFIGURATION_CONFLICT",
+                "message": str(exc),
+            },
+        ) from exc
     except PracticeExamDeletionError as exc:
         raise HTTPException(
             status_code=409,

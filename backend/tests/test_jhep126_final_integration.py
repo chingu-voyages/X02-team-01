@@ -37,7 +37,11 @@ from app.models import (
     User,
 )
 from app.repositories.sqlmodel_repository import SQLModelQuestionRepository
-from app.services.admin_practice_exam_service import set_practice_exam_publication
+from app.services.admin_practice_exam_service import (
+    PracticeExamConfigurationConflictError,
+    get_practice_exam,
+    set_practice_exam_publication,
+)
 from app.services.published_exam_service import PublishedExamService
 
 API = "/api/v1"
@@ -193,10 +197,17 @@ def _create(client: TestClient, ids: dict, *, count: int = 2, name: str = "Demo"
 
 
 def _publish(client: TestClient, ids: dict, exam_id: str, is_published: bool):
+    reviewed = client.get(
+        f"{API}/admin/practice-exams/{exam_id}", headers=ids["admin_headers"]
+    )
+    assert reviewed.status_code == 200, reviewed.text
     return client.patch(
         f"{API}/admin/practice-exams/{exam_id}/publication",
         headers=ids["admin_headers"],
-        json={"is_published": is_published},
+        json={
+            "is_published": is_published,
+            "expected_configuration_token": reviewed.json()["configuration_token"],
+        },
     )
 
 
@@ -354,10 +365,14 @@ def test_postgres_shared_start_lock_blocks_concurrent_unpublish(pg_environment):
         try:
             assert selecting.wait(timeout=10), "Start did not acquire its lock"
             with sessions() as session:
+                reviewed = get_practice_exam(session, UUID(exam_id))
                 session.exec(text("SET LOCAL lock_timeout = '350ms'"))
                 with pytest.raises(OperationalError, match="lock timeout"):
                     set_practice_exam_publication(
-                        session, UUID(exam_id), is_published=False
+                        session,
+                        UUID(exam_id),
+                        is_published=False,
+                        expected_configuration_token=reviewed.configuration_token,
                     )
         finally:
             permit_commit.set()
@@ -381,16 +396,37 @@ def test_concurrent_repeated_publication_is_idempotent(pg_environment):
     assert draft.status_code == 201, draft.text
     exam_id = UUID(draft.json()["id"])
 
-    def apply(desired: bool):
+    def apply(desired: bool, token: str):
         with sessions() as session:
-            return set_practice_exam_publication(
-                session, exam_id, is_published=desired
-            ).status
+            try:
+                return set_practice_exam_publication(
+                    session,
+                    exam_id,
+                    is_published=desired,
+                    expected_configuration_token=token,
+                ).status
+            except PracticeExamConfigurationConflictError:
+                return "conflict"
 
     for desired, expected in ((True, "published"), (False, "unpublished")):
-        with ThreadPoolExecutor(max_workers=2) as executor:
-            results = list(executor.map(apply, (desired, desired)))
-        assert results == [expected, expected]
         with sessions() as session:
-            assert session.get(PracticeExam, exam_id).status == expected
+            reviewed = get_practice_exam(session, exam_id)
+        with ThreadPoolExecutor(max_workers=2) as executor:
+            results = list(
+                executor.map(
+                    apply, (desired, desired), (reviewed.configuration_token,) * 2
+                )
+            )
+        assert sorted(results) == sorted([expected, "conflict"])
+        with sessions() as session:
+            current = get_practice_exam(session, exam_id)
+            assert current.status == expected
             assert len(session.exec(select(PracticeExam)).all()) == 1
+        # Repeating a reviewed action is still a no-op, with no duplicate exam.
+        with ThreadPoolExecutor(max_workers=2) as executor:
+            results = list(
+                executor.map(
+                    apply, (desired, desired), (current.configuration_token,) * 2
+                )
+            )
+        assert results == [expected, expected]

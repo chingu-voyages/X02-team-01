@@ -56,11 +56,12 @@ describe("JHEP-126 administrator practice exam API", () => {
 
   it.each([true, false])("sets publication to %s through PATCH", async (published) => {
     const fetcher = stubResponse(200, { id: examId });
-    await setAdminPracticeExamPublication("admin-token", examId, published);
+    const configurationToken = "a".repeat(64);
+    await setAdminPracticeExamPublication("admin-token", examId, published, configurationToken);
     const [url, init] = fetcher.mock.calls[0];
     expect(url).toBe(`/api/v1/admin/practice-exams/${examId}/publication`);
     expect(init?.method).toBe("PATCH");
-    expect(JSON.parse(String(init?.body))).toEqual({ is_published: published });
+    expect(JSON.parse(String(init?.body))).toEqual({ is_published: published, expected_configuration_token: configurationToken });
   });
 
   it("keeps the server's coded readiness conflict accessible", async () => {

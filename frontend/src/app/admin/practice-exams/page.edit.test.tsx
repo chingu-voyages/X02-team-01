@@ -7,6 +7,7 @@ import { ApiError } from "@/lib/api-client";
 import { getAdminCategories, getAdminCertifications } from "@/lib/admin-catalog-api";
 import {
   createAdminPracticeExam,
+  getAdminPracticeExam,
   getAdminPracticeExams,
   setAdminPracticeExamPublication,
   updateAdminPracticeExam,
@@ -282,6 +283,65 @@ describe("JHEP-107 exam configuration editing", () => {
     expect(count).toHaveProperty("value", "4");
     expect(screen.queryByText(/Changes saved for/)).toBeNull();
     expect(screen.getByRole("button", { name: "Manage Science practice" }).textContent).toContain("2 questions");
+  });
+
+  it("JHEP-235 preserves the draft and blocks stale retries until explicit replacement", async () => {
+    const original = { ...draft, configuration_token: "a".repeat(64) };
+    const latest = { ...draft, name: "New saved exam", question_count: 3, configuration_token: "b".repeat(64) };
+    update.mockRejectedValueOnce(new ApiError(409, "Conflict", {
+      code: "PRACTICE_EXAM_CONFIGURATION_CONFLICT", message: "Conflict",
+    }));
+    vi.mocked(getAdminPracticeExam).mockResolvedValue(latest);
+    const { user, fields } = await openEditor(original);
+    const name = fields.getByLabelText("Exam name");
+    await user.clear(name);
+    await user.type(name, "My unsaved draft");
+    await user.click(fields.getByRole("button", { name: "Save changes" }));
+    expect(await fields.findByText("This exam has changed")).toBeTruthy();
+    expect(update).toHaveBeenCalledWith("admin-token", draft.id, expect.objectContaining({ expected_configuration_token: original.configuration_token }));
+    expect(name).toHaveProperty("value", "My unsaved draft");
+    expect(fields.getByRole("button", { name: "Save changes" })).toHaveProperty("disabled", true);
+    expect(update).toHaveBeenCalledTimes(1);
+    await user.click(fields.getByRole("button", { name: "Review latest configuration" }));
+    expect(await fields.findByText("Latest saved configuration")).toBeTruthy();
+    expect(name).toHaveProperty("value", "My unsaved draft");
+    expect(fields.getByRole("button", { name: "Save changes" })).toHaveProperty("disabled", true);
+    await user.click(fields.getByRole("button", { name: "Replace draft with latest configuration" }));
+    expect(name).toHaveProperty("value", latest.name);
+    expect(fields.getByLabelText("Question count (1–100)")).toHaveProperty("value", "3");
+    update.mockResolvedValueOnce(latest);
+    await user.click(fields.getByRole("button", { name: "Save changes" }));
+    await waitFor(() => expect(update).toHaveBeenLastCalledWith("admin-token", draft.id, expect.objectContaining({ expected_configuration_token: latest.configuration_token })));
+  });
+
+  it("JHEP-235 retains the draft when reading the latest configuration fails", async () => {
+    update.mockRejectedValue(new ApiError(409, "Conflict", { code: "PRACTICE_EXAM_CONFIGURATION_CONFLICT" }));
+    vi.mocked(getAdminPracticeExam).mockRejectedValue(new TypeError("Failed to fetch"));
+    const { user, fields } = await openEditor({ ...draft, configuration_token: "a".repeat(64) });
+    const count = fields.getByLabelText("Question count (1–100)");
+    fireEvent.change(count, { target: { value: "4" } });
+    await user.click(fields.getByRole("button", { name: "Save changes" }));
+    await user.click(await fields.findByRole("button", { name: "Review latest configuration" }));
+    await waitFor(() => expect(fields.getByRole("button", { name: "Review latest configuration" })).toHaveProperty("disabled", false));
+    expect(count).toHaveProperty("value", "4");
+    expect(fields.getByRole("button", { name: "Save changes" })).toHaveProperty("disabled", true);
+    expect(fields.queryByRole("button", { name: "Replace draft with latest configuration" })).toBeNull();
+    expect(update).toHaveBeenCalledTimes(1);
+  });
+
+  it("JHEP-235 does not reopen a configuration that is now published", async () => {
+    const original = { ...draft, configuration_token: "a".repeat(64) };
+    update.mockRejectedValue(new ApiError(409, "Conflict", { code: "PRACTICE_EXAM_CONFIGURATION_CONFLICT" }));
+    vi.mocked(getAdminPracticeExam).mockResolvedValue({ ...draft, status: "published", configuration_token: "b".repeat(64) });
+    const { user, fields } = await openEditor(original);
+    await user.click(fields.getByRole("button", { name: "Save changes" }));
+    await user.click(await fields.findByRole("button", { name: "Review latest configuration" }));
+    expect(await fields.findByText("This exam is now published and cannot be edited.")).toBeTruthy();
+    expect(fields.getByRole("button", { name: "Save changes" })).toHaveProperty("disabled", true);
+    await user.click(fields.getByRole("button", { name: "Discard draft and view exam" }));
+    expect(screen.queryByRole("form", { name: "Edit practice exam" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Unpublish exam" })).toBeTruthy();
+    expect(update).toHaveBeenCalledTimes(1);
   });
 
   it("shows separate inline errors and focuses the first invalid field", async () => {

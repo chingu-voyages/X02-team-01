@@ -398,7 +398,12 @@ def test_full_admin_to_learner_publication_workflow(isolated_mfa_configuration):
                 published_exam = client.patch(
                     f"/api/v1/admin/practice-exams/{practice_exam_id}/publication",
                     headers=admin_headers,
-                    json={"is_published": True},
+                    json={
+                        "is_published": True,
+                        "expected_configuration_token": configured_exam.json()[
+                            "configuration_token"
+                        ],
+                    },
                 )
                 assert published_exam.status_code == 200
                 assert published_exam.json()["status"] == "published"

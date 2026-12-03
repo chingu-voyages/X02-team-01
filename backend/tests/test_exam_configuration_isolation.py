@@ -224,22 +224,31 @@ def _create_and_publish(client, headers, config, count):
 
 
 def _publication(client, headers, exam_id, is_published):
+    reviewed = _request(client, "GET", f"{ADMIN}/{exam_id}", headers)
     return _request(
         client,
         "PATCH",
         f"{ADMIN}/{exam_id}/publication",
         headers,
-        json={"is_published": is_published},
+        json={
+            "is_published": is_published,
+            "expected_configuration_token": reviewed["configuration_token"],
+        },
     )
 
 
 def _configure(client, headers, exam_id, config, count):
+    reviewed = _request(client, "GET", f"{ADMIN}/{exam_id}", headers)
     updated = _request(
         client,
         "PUT",
         f"{ADMIN}/{exam_id}",
         headers,
-        json={**config, "question_count": count},
+        json={
+            **config,
+            "question_count": count,
+            "expected_configuration_token": reviewed["configuration_token"],
+        },
     )
     assert updated["id"] == exam_id
     assert updated["question_count"] == count
