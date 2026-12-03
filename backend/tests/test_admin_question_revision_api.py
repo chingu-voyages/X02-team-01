@@ -4,7 +4,11 @@ from uuid import uuid4
 
 import pytest
 import sqlalchemy as sa
-from admin_auth_fixtures import domain_access_token, make_domain_user
+from admin_auth_fixtures import (
+    domain_access_token,
+    make_domain_user,
+    question_revision_headers,
+)
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from sqlalchemy.pool import StaticPool
@@ -176,7 +180,11 @@ def test_administrator_revision_creates_new_draft_and_preserves_active(
 
     response = client.patch(
         f"/admin/questions/{created.question_id}",
-        headers=auth_header(administrator),
+        headers=question_revision_headers(
+            client,
+            f"/admin/questions/{created.question_id}",
+            auth_header(administrator),
+        ),
         json=revision_payload(category),
     )
 
@@ -220,7 +228,11 @@ def test_revision_answer_options_belong_only_to_new_version(
 
     response = client.patch(
         f"/admin/questions/{created.question_id}",
-        headers=auth_header(administrator),
+        headers=question_revision_headers(
+            client,
+            f"/admin/questions/{created.question_id}",
+            auth_header(administrator),
+        ),
         json=revision_payload(category),
     )
     assert response.status_code == 200
@@ -278,7 +290,11 @@ def test_revision_copies_version_pinned_images(
 
     response = client.patch(
         f"/admin/questions/{created.question_id}",
-        headers=auth_header(administrator),
+        headers=question_revision_headers(
+            client,
+            f"/admin/questions/{created.question_id}",
+            auth_header(administrator),
+        ),
         json=revision_payload(category),
     )
     assert response.status_code == 200
@@ -322,7 +338,11 @@ def test_published_revision_cannot_change_parent_scope(
 
     response = client.patch(
         f"/admin/questions/{created.question_id}",
-        headers=auth_header(administrator),
+        headers=question_revision_headers(
+            client,
+            f"/admin/questions/{created.question_id}",
+            auth_header(administrator),
+        ),
         json=payload,
     )
 
@@ -356,7 +376,11 @@ def test_new_revision_is_not_learner_eligible_until_approved(
 
     response = client.patch(
         f"/admin/questions/{created.question_id}",
-        headers=auth_header(administrator),
+        headers=question_revision_headers(
+            client,
+            f"/admin/questions/{created.question_id}",
+            auth_header(administrator),
+        ),
         json=revision_payload(category),
     )
     assert response.status_code == 200

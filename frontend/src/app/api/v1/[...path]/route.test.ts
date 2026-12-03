@@ -112,6 +112,21 @@ describe(
     );
 
 
+    it("forwards the question revision and preserves a conflict response", async () => {
+      const revision = "version-1|2026-11-30T00:00:00.123456Z|pending|draft";
+      const detail = { detail: "This question has changed" };
+      const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(Response.json(detail, { status: 409 }));
+      vi.stubGlobal("fetch", fetchMock);
+      const response = await PATCH(new Request("http://frontend.test/api/v1/admin/questions/q1", {
+        method: "PATCH",
+        headers: { "X-Question-Edit-Revision": revision, "Content-Type": "application/json" },
+        body: JSON.stringify({ question_text: "Updated" }),
+      }), makeContext(["admin", "questions", "q1"]));
+      expect(new Headers(fetchMock.mock.calls[0]?.[1]?.headers).get("X-Question-Edit-Revision")).toBe(revision);
+      expect(response.status).toBe(409);
+      expect(await response.json()).toEqual(detail);
+    });
+
     it(
       "falls back to port 8010 when BACKEND_PROXY_TARGET is unset",
       async () => {

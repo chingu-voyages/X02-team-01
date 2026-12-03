@@ -1,4 +1,4 @@
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -97,6 +97,57 @@ describe("QuestionDetailScreen", () => {
 
   afterEach(() => {
     cleanup();
+  });
+
+  it("does not reuse an old question when returning to its route before refresh completes", async () => {
+    const otherQuestion = {
+      ...writtenQuestion,
+      question_id: "55555555-5555-4555-8555-555555555555",
+      question_version_id: "66666666-6666-4666-8666-666666666666",
+      question_text: "A different question with a late response.",
+    };
+    const updatedQuestion = {
+      ...writtenQuestion,
+      question_text: "Updated question content after concurrent review.",
+    };
+    let resolveOther!: (value: AdminQuestionDetail) => void;
+    let resolveFresh!: (value: AdminQuestionDetail) => void;
+    const other = new Promise<AdminQuestionDetail>((resolve) => {
+      resolveOther = resolve;
+    });
+    const fresh = new Promise<AdminQuestionDetail>((resolve) => {
+      resolveFresh = resolve;
+    });
+    mockedGetQuestion
+      .mockResolvedValueOnce(writtenQuestion)
+      .mockReturnValueOnce(other)
+      .mockReturnValueOnce(fresh);
+
+    const { rerender } = render(<QuestionDetailScreen />);
+    await screen.findByText(writtenQuestion.question_text);
+
+    route.questionId = otherQuestion.question_id;
+    rerender(<QuestionDetailScreen />);
+    await waitFor(() => expect(mockedGetQuestion).toHaveBeenCalledTimes(2));
+    expect(screen.queryByText(writtenQuestion.question_text)).toBeNull();
+
+    route.questionId = writtenQuestion.question_id;
+    rerender(<QuestionDetailScreen />);
+    await waitFor(() => expect(mockedGetQuestion).toHaveBeenCalledTimes(3));
+    expect(screen.queryByText(writtenQuestion.question_text)).toBeNull();
+    expect(screen.getByText("Loading question details...")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Retire" })).toBeNull();
+
+    await act(async () => {
+      resolveFresh(updatedQuestion);
+    });
+    expect(await screen.findByText(updatedQuestion.question_text)).toBeTruthy();
+
+    await act(async () => {
+      resolveOther(otherQuestion);
+    });
+    expect(screen.queryByText(otherQuestion.question_text)).toBeNull();
+    expect(screen.getByText(updatedQuestion.question_text)).toBeTruthy();
   });
 
   it("renders written question details, rubric breakdown, and published status", async () => {

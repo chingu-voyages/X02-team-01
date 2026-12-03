@@ -9,7 +9,11 @@ from types import SimpleNamespace
 from uuid import UUID, uuid4
 
 import pytest
-from admin_auth_fixtures import domain_access_token, make_domain_user
+from admin_auth_fixtures import (
+    domain_access_token,
+    make_domain_user,
+    question_revision_headers,
+)
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from sqlalchemy import event
@@ -294,7 +298,11 @@ def test_question_lifecycle_and_retirement_noop_record_exact_actions(domain):
     response = domain.client.patch(
         f"/api/v1/admin/questions/{question_id}",
         json=edit_payload(domain),
-        headers=domain.headers["contributor"],
+        headers=question_revision_headers(
+            domain.client,
+            f"/api/v1/admin/questions/{question_id}",
+            domain.headers["contributor"],
+        ),
     )
     assert response.status_code == 200, response.text
     assert (
@@ -339,7 +347,11 @@ def test_rejection_remains_terminal_and_note_is_not_in_log(domain):
     response = domain.client.patch(
         f"/api/v1/admin/questions/{question_id}",
         json=edit_payload(domain),
-        headers=domain.headers["contributor"],
+        headers=question_revision_headers(
+            domain.client,
+            f"/api/v1/admin/questions/{question_id}",
+            domain.headers["contributor"],
+        ),
     )
     assert response.status_code == 409
     rows = events(domain)
@@ -355,7 +367,11 @@ def test_published_revision_records_edit_and_preserves_active_version(domain):
     response = domain.client.patch(
         f"/api/v1/admin/questions/{question_id}",
         json=edit_payload(domain),
-        headers=domain.headers["administrator"],
+        headers=question_revision_headers(
+            domain.client,
+            f"/api/v1/admin/questions/{question_id}",
+            domain.headers["administrator"],
+        ),
     )
     assert response.status_code == 200, response.text
     versions = domain.session.exec(

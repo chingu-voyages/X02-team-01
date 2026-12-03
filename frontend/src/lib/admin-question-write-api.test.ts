@@ -8,6 +8,9 @@ import {
 import {
   createManagedQuestion,
   editManagedQuestion,
+  uploadManagedQuestionImage,
+  replaceManagedQuestionImage,
+  removeManagedQuestionImage,
 } from "./admin-question-api";
 
 import type {
@@ -57,6 +60,7 @@ describe("Admin question write API", () => {
       version_number: 1,
       review_status: "pending",
       publication_status: "draft",
+      last_updated: "2026-11-30T00:00:00.123456Z",
     };
 
     const mockFetch = mockResponse(201, created);
@@ -71,6 +75,20 @@ describe("Admin question write API", () => {
       "Bearer admin-token",
     );
     expect(JSON.parse(String(options?.body))).toEqual(payload);
+  });
+
+  it.each(["POST", "PATCH", "DELETE"])("sends the exact media revision with %s", async (method) => {
+    const mockFetch = mockResponse(method === "DELETE" ? 204 : 200, {});
+    const revision = "v-2|2026-11-30T00:00:00.123456Z|pending|draft";
+    const file = new File(["image"], "diagram.png", { type: "image/png" });
+    if (method === "POST") await uploadManagedQuestionImage("token", "question-1", file, "Diagram", revision);
+    else if (method === "PATCH") await replaceManagedQuestionImage("token", "question-1", "image-1", file, "Diagram", revision);
+    else await removeManagedQuestionImage("token", "question-1", "image-1", revision);
+    const [url, options] = mockFetch.mock.calls[0];
+    expect(url).toBe(`/api/v1/admin/questions/question-1/images${method === "POST" ? "" : "/image-1"}`);
+    expect(options?.method).toBe(method);
+    expect(new Headers(options?.headers).get("X-Question-Edit-Revision")).toBe(revision);
+    expect(new Headers(options?.headers).has("Content-Type")).toBe(false);
   });
 
   it("edits an existing question using PATCH", async () => {
@@ -112,13 +130,15 @@ describe("Admin question write API", () => {
       expected_answer: payload.expected_answer,
     });
 
-    await editManagedQuestion("admin-token", questionId, payload);
+    const revision = "version-1|2026-11-10T12:00:00.123456Z|approved|active";
+    await editManagedQuestion("admin-token", questionId, payload, revision);
 
     const [url, options] = mockFetch.mock.calls[0];
     expect(url).toBe(
       `/api/v1/admin/questions/${questionId}`,
     );
     expect(options?.method).toBe("PATCH");
+    expect(new Headers(options?.headers).get("X-Question-Edit-Revision")).toBe(revision);
     expect(JSON.parse(String(options?.body))).toEqual(payload);
   });
 });

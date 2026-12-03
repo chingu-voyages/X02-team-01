@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useParams } from "next/navigation";
-import { useCallback, useEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   AlertCircle,
   Archive,
@@ -149,34 +149,43 @@ export default function QuestionDetailScreen() {
   const isAdministrator = role === "administrator";
   const currentUserId = userIdFromToken(token);
 
-  const [loadedScope, setLoadedScope] = useState<{
-    questionId: string;
-    token: string;
-  } | null>(null);
+  const [reloadKey, setReloadKey] = useState(0);
+  const scope = useMemo(
+    () => ({ questionId, token, ready, reloadKey, handleError }),
+    [questionId, token, ready, reloadKey, handleError],
+  );
+  const activeScope = useRef<typeof scope | null>(null);
+  const [loadedScope, setLoadedScope] = useState<typeof scope | null>(null);
   const [question, setQuestion] = useState<AdminQuestionDetail | null>(null);
   const [loadStatus, setLoadStatus] = useState<LoadStatus>("loading");
   const [loadError, setLoadError] = useState("");
-  const [reloadKey, setReloadKey] = useState(0);
+  useLayoutEffect(() => {
+    activeScope.current = scope;
+    return () => {
+      activeScope.current = null;
+    };
+  }, [scope]);
 
-  const loadQuestion = useCallback(() => {
-    if (!token) return;
+  useEffect(() => {
+    if (!ready || !token) return;
     let cancelled = false;
+    const isCurrent = () => !cancelled && activeScope.current === scope;
 
     getManagedQuestion(token, questionId)
       .then((data) => {
-        if (cancelled) return;
-        setLoadedScope({ questionId, token });
+        if (!isCurrent()) return;
+        setLoadedScope(scope);
         setQuestion(data);
         setLoadStatus("ready");
         setLoadError("");
       })
       .catch((error: unknown) => {
-        if (cancelled) return;
+        if (!isCurrent()) return;
         if (error instanceof ApiError && error.status === 401) {
           handleError(error);
           return;
         }
-        setLoadedScope({ questionId, token });
+        setLoadedScope(scope);
         setLoadStatus("error");
         setLoadError(
           error instanceof ApiError && error.status === 404
@@ -188,12 +197,7 @@ export default function QuestionDetailScreen() {
     return () => {
       cancelled = true;
     };
-  }, [handleError, questionId, token]);
-
-  useEffect(() => {
-    if (!ready || !token) return;
-    return loadQuestion();
-  }, [loadQuestion, ready, reloadKey, token]);
+  }, [scope, ready, token, questionId, handleError]);
 
   if (!ready || !token) {
     return (
@@ -203,11 +207,7 @@ export default function QuestionDetailScreen() {
     );
   }
 
-  if (
-    loadStatus === "loading" ||
-    loadedScope?.questionId !== questionId ||
-    loadedScope?.token !== token
-  ) {
+  if (loadStatus === "loading" || loadedScope !== scope) {
     return (
       <div
         role="status"
@@ -301,9 +301,14 @@ export default function QuestionDetailScreen() {
         role={role}
         userId={currentUserId}
         token={token}
-        onUpdated={setQuestion}
-        onUnauthorized={handleError}
+        onUpdated={(updated) => {
+          if (activeScope.current === scope) setQuestion(updated);
+        }}
+        onUnauthorized={(error) => {
+          if (activeScope.current === scope) handleError(error);
+        }}
         onReload={() => {
+          if (activeScope.current !== scope) return;
           setLoadStatus("loading");
           setReloadKey((value) => value + 1);
         }}

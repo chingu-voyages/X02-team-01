@@ -4,7 +4,11 @@ from uuid import uuid4
 
 import pytest
 import sqlalchemy as sa
-from admin_auth_fixtures import domain_access_token, make_domain_user
+from admin_auth_fixtures import (
+    domain_access_token,
+    make_domain_user,
+    question_revision_headers,
+)
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from sqlalchemy.pool import StaticPool
@@ -182,7 +186,9 @@ def test_contributor_can_edit_owned_draft_in_place(
 
     response = client.patch(
         f"/admin/questions/{created.question_id}",
-        headers=auth_header(contributor),
+        headers=question_revision_headers(
+            client, f"/admin/questions/{created.question_id}", auth_header(contributor)
+        ),
         json=edit_mc_payload(category),
     )
 
@@ -218,7 +224,11 @@ def test_administrator_can_edit_contributor_draft(
 
     response = client.patch(
         f"/admin/questions/{created.question_id}",
-        headers=auth_header(administrator),
+        headers=question_revision_headers(
+            client,
+            f"/admin/questions/{created.question_id}",
+            auth_header(administrator),
+        ),
         json=edit_mc_payload(category),
     )
 
@@ -298,7 +308,9 @@ def test_edit_can_switch_multiple_choice_to_short_answer_atomically(
 
     response = client.patch(
         f"/admin/questions/{created.question_id}",
-        headers=auth_header(contributor),
+        headers=question_revision_headers(
+            client, f"/admin/questions/{created.question_id}", auth_header(contributor)
+        ),
         json={
             "category_id": str(category.id),
             "difficulty": "easy",
@@ -336,7 +348,9 @@ def test_invalid_category_scope_does_not_mutate_draft(
 
     response = client.patch(
         f"/admin/questions/{created.question_id}",
-        headers=auth_header(contributor),
+        headers=question_revision_headers(
+            client, f"/admin/questions/{created.question_id}", auth_header(contributor)
+        ),
         json=edit_mc_payload(other_category),
     )
 
@@ -371,7 +385,9 @@ def test_client_cannot_override_workflow_status_during_edit(
 
     response = client.patch(
         f"/admin/questions/{created.question_id}",
-        headers=auth_header(contributor),
+        headers=question_revision_headers(
+            client, f"/admin/questions/{created.question_id}", auth_header(contributor)
+        ),
         json=payload,
     )
 
@@ -443,3 +459,143 @@ def test_missing_question_returns_not_found(
 
     assert response.status_code == 404
     assert response.json() == {"detail": "Question not found"}
+
+
+def _edit_revision(detail: dict[str, object]) -> str:
+    """Proposed conditional-edit contract, using existing detail fields."""
+    return "|".join(
+        str(detail[field])
+        for field in (
+            "question_version_id",
+            "last_updated",
+            "review_status",
+            "publication_status",
+        )
+    )
+
+
+@pytest.mark.parametrize("published", [False, True], ids=["draft", "published"])
+def test_stale_question_edit_returns_conflict(
+    client: TestClient,
+    session: Session,
+    published: bool,
+):
+    first_admin = create_user(session, UserRole.ADMINISTRATOR)
+    second_admin = create_user(session, UserRole.ADMINISTRATOR)
+    certification, category = seed_scope(session)
+    created = create_mc_draft(
+        session,
+        owner=first_admin,
+        certification=certification,
+        category=category,
+    )
+    path = f"/admin/questions/{created.question_id}"
+    first_headers = auth_header(first_admin)
+    second_headers = auth_header(second_admin)
+
+    if published:
+        publication = client.post(f"{path}/publish", headers=first_headers)
+        assert publication.status_code == 200
+
+    first_read = client.get(path, headers=first_headers)
+    second_read = client.get(path, headers=second_headers)
+    assert first_read.status_code == second_read.status_code == 200
+    original = first_read.json()
+    revision = _edit_revision(original)
+    assert revision == _edit_revision(second_read.json())
+
+    first_payload = edit_mc_payload(category)
+    first_payload["difficulty"] = "medium"
+    first_payload["question_text"] = "First administrator's changes"
+    first_save = client.patch(
+        path,
+        headers={**first_headers, "X-Question-Edit-Revision": revision},
+        json=first_payload,
+    )
+    assert first_save.status_code == 200
+    saved = first_save.json()
+    assert saved["question_text"] == first_payload["question_text"]
+    assert saved["version_number"] == (2 if published else 1)
+    assert _edit_revision(saved) != revision
+
+    stale_payload = edit_mc_payload(category)
+    stale_payload["difficulty"] = "medium"
+    stale_payload["question_text"] = "Second administrator's stale changes"
+    stale_payload["options"] = [
+        {"option_text": "Stale correct", "is_correct": True},
+        {"option_text": "Stale incorrect", "is_correct": False},
+    ]
+    stale_save = client.patch(
+        path,
+        headers={**second_headers, "X-Question-Edit-Revision": revision},
+        json=stale_payload,
+    )
+    current = client.get(path, headers=first_headers)
+    assert current.status_code == 200
+    assert (stale_save.status_code, current.json()) == (409, saved)
+
+    # An intentional retry must use the revision obtained from a fresh read.
+    fresh_save = client.patch(
+        path,
+        headers={
+            **second_headers,
+            "X-Question-Edit-Revision": _edit_revision(current.json()),
+        },
+        json=stale_payload,
+    )
+    assert fresh_save.status_code == 200
+    assert fresh_save.json()["question_text"] == stale_payload["question_text"]
+    assert fresh_save.json()["question_version_id"] == saved["question_version_id"]
+
+    versions = session.exec(
+        select(QuestionVersion)
+        .where(QuestionVersion.question_id == created.question_id)
+        .order_by(QuestionVersion.version_number)
+    ).all()
+    assert len(versions) == (2 if published else 1)
+    if published:
+        assert versions[0].publication_status == "active"
+        assert versions[0].question_text == "Original question"
+
+
+def test_stale_draft_edit_cannot_create_revision_after_publication(
+    client: TestClient,
+    session: Session,
+):
+    editor = create_user(session, UserRole.ADMINISTRATOR)
+    publisher = create_user(session, UserRole.ADMINISTRATOR)
+    certification, category = seed_scope(session)
+    created = create_mc_draft(
+        session,
+        owner=editor,
+        certification=certification,
+        category=category,
+    )
+    path = f"/admin/questions/{created.question_id}"
+    editor_headers = auth_header(editor)
+    snapshot = client.get(path, headers=editor_headers)
+    assert snapshot.status_code == 200
+    revision = _edit_revision(snapshot.json())
+
+    publication = client.post(f"{path}/publish", headers=auth_header(publisher))
+    assert publication.status_code == 200
+    published = publication.json()
+    assert published["publication_status"] == "active"
+    assert _edit_revision(published) != revision
+
+    payload = edit_mc_payload(category)
+    payload["difficulty"] = "medium"
+    stale_save = client.patch(
+        path,
+        headers={**editor_headers, "X-Question-Edit-Revision": revision},
+        json=payload,
+    )
+    current = client.get(path, headers=editor_headers)
+    assert current.status_code == 200
+    assert (stale_save.status_code, current.json()) == (409, published)
+    versions = session.exec(
+        select(QuestionVersion).where(
+            QuestionVersion.question_id == created.question_id
+        )
+    ).all()
+    assert len(versions) == 1

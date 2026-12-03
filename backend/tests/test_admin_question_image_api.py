@@ -4,7 +4,11 @@ from uuid import uuid4
 
 import pytest
 import sqlalchemy as sa
-from admin_auth_fixtures import domain_access_token, make_domain_user
+from admin_auth_fixtures import (
+    domain_access_token,
+    make_domain_user,
+    question_revision_headers,
+)
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from PIL import Image
@@ -275,6 +279,7 @@ def upload_image(
     user: User,
     image_format: str = "PNG",
     alt_text: str = "Example diagram",
+    include_revision: bool = True,
 ):
     extension = {
         "PNG": "png",
@@ -288,9 +293,15 @@ def upload_image(
         "WEBP": "image/webp",
     }[image_format]
 
+    headers = auth_header(user)
+    if include_revision:
+        headers = question_revision_headers(
+            client, f"/admin/questions/{question_id}", headers
+        )
+
     return client.post(
         (f"/admin/questions/{question_id}/images"),
-        headers=auth_header(user),
+        headers=headers,
         files={
             "file": (
                 f"diagram.{extension}",
@@ -432,6 +443,7 @@ def test_contributor_cannot_upload_to_another_contributors_question(
         client,
         question_id=(created.question_id),
         user=contributor,
+        include_revision=False,
     )
 
     assert response.status_code == 404
@@ -469,6 +481,7 @@ def test_learner_cannot_upload_question_image(
         client,
         question_id=(created.question_id),
         user=learner,
+        include_revision=False,
     )
 
     assert response.status_code == 403
@@ -537,7 +550,9 @@ def test_gif_upload_is_rejected(
 
     response = client.post(
         (f"/admin/questions/{created.question_id}/images"),
-        headers=auth_header(contributor),
+        headers=question_revision_headers(
+            client, f"/admin/questions/{created.question_id}", auth_header(contributor)
+        ),
         files={
             "file": (
                 "diagram.gif",
@@ -583,7 +598,9 @@ def test_oversized_image_is_rejected(
 
     response = client.post(
         (f"/admin/questions/{created.question_id}/images"),
-        headers=auth_header(contributor),
+        headers=question_revision_headers(
+            client, f"/admin/questions/{created.question_id}", auth_header(contributor)
+        ),
         files={
             "file": (
                 "large.png",
@@ -622,7 +639,9 @@ def test_blank_alt_text_is_rejected(
 
     response = client.post(
         (f"/admin/questions/{created.question_id}/images"),
-        headers=auth_header(contributor),
+        headers=question_revision_headers(
+            client, f"/admin/questions/{created.question_id}", auth_header(contributor)
+        ),
         files={
             "file": (
                 "diagram.png",
@@ -674,6 +693,7 @@ def test_contributor_cannot_change_image_on_published_question(
         client,
         question_id=(created.question_id),
         user=contributor,
+        include_revision=False,
     )
 
     assert response.status_code == 403
@@ -790,7 +810,9 @@ def test_replace_image_uses_new_immutable_key(
 
     response = client.patch(
         (f"/admin/questions/{created.question_id}/images/{image_id}"),
-        headers=auth_header(contributor),
+        headers=question_revision_headers(
+            client, f"/admin/questions/{created.question_id}", auth_header(contributor)
+        ),
         files={
             "file": (
                 "replacement.jpg",
@@ -866,7 +888,11 @@ def test_replace_published_image_preserves_active_version_asset(
 
     response = client.patch(
         (f"/admin/questions/{created.question_id}/images/{old_image.id}"),
-        headers=auth_header(administrator),
+        headers=question_revision_headers(
+            client,
+            f"/admin/questions/{created.question_id}",
+            auth_header(administrator),
+        ),
         files={
             "file": (
                 "replacement.webp",
@@ -945,7 +971,9 @@ def test_remove_image_deletes_unreferenced_object(
 
     response = client.delete(
         (f"/admin/questions/{created.question_id}/images/{image_id}"),
-        headers=auth_header(contributor),
+        headers=question_revision_headers(
+            client, f"/admin/questions/{created.question_id}", auth_header(contributor)
+        ),
     )
 
     assert response.status_code == 204

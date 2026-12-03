@@ -25,6 +25,7 @@ import {
   shortQuestionId,
 } from "@/lib/question-form-utils";
 import { useQuestionSubmission, type AdminQuestionFormProps } from "./useQuestionSubmission";
+import QuestionEditConflict from "./QuestionEditConflict";
 
 export default function AdminQuestionForm(props: AdminQuestionFormProps) {
   const { mode, categories } = props;
@@ -75,7 +76,9 @@ export default function AdminQuestionForm(props: AdminQuestionFormProps) {
     submitError,
     saving,
     mediaRetryQuestionId,
+    mediaConflictQuestionId,
     submissionComplete,
+    revisionConflict,
     contentLocked,
     submitLabel,
     submit,
@@ -288,6 +291,25 @@ export default function AdminQuestionForm(props: AdminQuestionFormProps) {
         </div>
       )}
 
+      {mediaConflictQuestionId && (
+        <div className="space-y-2 rounded-2xl border border-brand-accent/40 bg-brand-accent-tint/75 p-4 text-sm text-amber-950">
+          <div role="alert">
+            <p className="font-semibold">Question content saved; image operation stopped.</p>
+            <p>
+              The question revision changed or could not be verified. Review the
+              latest question before making another image change. If you selected
+              a file, it remains in this editor; choose it again in a fresh editor.
+            </p>
+          </div>
+          <Link
+            href={`/admin/questions/${encodeURIComponent(mediaConflictQuestionId)}`}
+            className="inline-flex min-h-11 items-center rounded-xl border border-brand-border bg-white px-4 py-2 font-semibold text-brand-primary focus-visible:ring-2 focus-visible:ring-brand-primary"
+          >
+            View saved question
+          </Link>
+        </div>
+      )}
+
       {Object.keys(errors).length > 0 && (
         <div
           role="alert"
@@ -390,7 +412,7 @@ export default function AdminQuestionForm(props: AdminQuestionFormProps) {
               selectedFile={selectedImage}
               altText={imageAltText}
               removeExisting={removeExistingImage}
-              disabled={saving || submissionComplete}
+              disabled={saving || submissionComplete || Boolean(mediaConflictQuestionId)}
               error={errors.image}
               onFileChange={chooseImage}
               onAltTextChange={setImageAltText}
@@ -470,7 +492,21 @@ export default function AdminQuestionForm(props: AdminQuestionFormProps) {
           />
         </div>
 
-        {submitError && (
+        {revisionConflict && initialQuestion && (
+          <QuestionEditConflict
+            token={props.token}
+            questionId={initialQuestion.question_id}
+            message={submitError}
+            latestHref={cancelHref}
+            draft={{ categoryId, difficulty, questionText, questionType,
+              allowsMultipleAnswers, explanation, options, expectedAnswer,
+              rubric, criteriaMarkdown }}
+            categoryName={categories.find((category) => category.id === categoryId)?.name ?? "Not selected"}
+            media={{ selectedImage, existingImage, removeExistingImage, imageAltText }}
+          />
+        )}
+
+        {submitError && !revisionConflict && (
           <div
             role="alert"
             className="flex items-start gap-2.5 rounded-2xl border border-red-200 bg-red-50/90 p-4 text-sm text-red-900"
@@ -493,7 +529,10 @@ export default function AdminQuestionForm(props: AdminQuestionFormProps) {
 
           <button
             type="submit"
-            disabled={saving || submissionComplete || categories.length === 0}
+            disabled={
+              saving || submissionComplete || revisionConflict ||
+              Boolean(mediaConflictQuestionId) || categories.length === 0
+            }
             className="inline-flex min-h-11 cursor-pointer items-center justify-center gap-2 rounded-xl bg-brand-primary px-7 py-2.5 text-sm font-semibold text-white shadow-2xs transition-colors hover:bg-brand-primary-dark disabled:cursor-not-allowed disabled:opacity-50"
           >
             {saving && (

@@ -24,16 +24,25 @@ type CommonProps = {
   onUnauthorized: (error: ApiError) => void;
 };
 
+type QuestionSaveReceipt = Pick<
+  AdminQuestionDetail,
+  | "question_id"
+  | "question_version_id"
+  | "last_updated"
+  | "review_status"
+  | "publication_status"
+>;
+
 type CreateProps = CommonProps & {
   mode: "create";
   initialQuestion?: never;
-  onSubmit: (payload: AdminQuestionDraftCreateRequest) => Promise<string>;
+  onSubmit: (payload: AdminQuestionDraftCreateRequest) => Promise<QuestionSaveReceipt>;
 };
 
 type EditProps = CommonProps & {
   mode: "edit";
   initialQuestion: AdminQuestionDetail;
-  onSubmit: (payload: AdminQuestionDraftEditRequest) => Promise<string>;
+  onSubmit: (payload: AdminQuestionDraftEditRequest) => Promise<QuestionSaveReceipt>;
 };
 
 export type AdminQuestionFormProps = CreateProps | EditProps;
@@ -41,6 +50,8 @@ export type AdminQuestionFormProps = CreateProps | EditProps;
 type SubmissionState =
   | { status: "idle" }
   | { status: "media-retry"; questionId: string }
+  | { status: "media-conflict"; questionId: string }
+  | { status: "conflict" }
   | { status: "complete" };
 
 /** Owns draft persistence, media-only retries and navigation locking. */
@@ -59,6 +70,12 @@ export function useQuestionSubmission(
     status: "idle",
   });
   const submissionLock = useRef(false);
+  // Persist synchronously before React renders a media retry. A stale submit
+  // closure must not create or save content a second time.
+  const savedReceipt = useRef<{
+    questionId: string;
+    editRevision: string | null;
+  } | null>(null);
   const mounted = useRef(true);
 
   useEffect(() => {
@@ -72,27 +89,37 @@ export function useQuestionSubmission(
   const [saving, setSaving] = useState(false);
   const mediaRetryQuestionId =
     submission.status === "media-retry" ? submission.questionId : null;
+  const mediaConflictQuestionId =
+    submission.status === "media-conflict" ? submission.questionId : null;
   const submissionComplete = submission.status === "complete";
-  const contentLocked = saving || submission.status !== "idle";
+  const revisionConflict = submission.status === "conflict";
+  const contentLocked =
+    saving || submissionComplete ||
+    submission.status === "media-retry" || submission.status === "media-conflict";
 
   const selectedCategory = categories.find(
     (category) => category.id === categoryId,
   );
 
-  const submitLabel = submissionComplete
-    ? "Saved"
-    : mediaRetryQuestionId
-      ? selectedImage
-        ? "Retry Image Upload"
-        : removeExistingImage
-          ? "Retry Image Removal"
-          : "Finish Saving"
-      : publishedRevision
-        ? "Save Draft Revision"
-        : "Save Draft";
+  const submitLabel = mediaConflictQuestionId
+    ? "Draft saved — image change stopped"
+    : submissionComplete
+      ? "Saved"
+      : mediaRetryQuestionId
+        ? selectedImage
+          ? "Retry Image Upload"
+          : removeExistingImage
+            ? "Retry Image Removal"
+            : "Finish Saving"
+        : publishedRevision
+          ? "Save Draft Revision"
+          : "Save Draft";
 
   async function submit() {
-    if (submissionLock.current || submissionComplete) return;
+    if (
+      submissionLock.current || submissionComplete || revisionConflict ||
+      mediaConflictQuestionId
+    ) return;
     setSubmitError("");
 
     const validationErrors = validateQuestionDraft(draft, media);
@@ -111,28 +138,53 @@ export function useQuestionSubmission(
 
     submissionLock.current = true;
     setSaving(true);
-    let questionId: string | null = mediaRetryQuestionId;
+    let questionId: string | null = savedReceipt.current?.questionId ?? null;
+    let editRevision = savedReceipt.current?.editRevision ?? null;
     let completed = false;
 
     try {
       if (!questionId) {
-        if (mode === "create") {
-          questionId = await props.onSubmit({
-            ...common,
-            certification_id: selectedCategory!.certification_id,
-          });
-        } else {
-          questionId = await props.onSubmit(common);
+        const receipt = mode === "create"
+          ? await props.onSubmit({
+              ...common,
+              certification_id: selectedCategory!.certification_id,
+            })
+          : await props.onSubmit(common);
+        questionId = receipt.question_id;
+        // Preserve the exact receipt; a fresh GET could adopt another user's revision.
+        if (
+          receipt.question_version_id && receipt.last_updated &&
+          receipt.review_status && receipt.publication_status
+        ) {
+          editRevision = [
+            receipt.question_version_id,
+            receipt.last_updated,
+            receipt.review_status,
+            receipt.publication_status,
+          ].join("|");
         }
+        savedReceipt.current = { questionId, editRevision };
       }
 
       if (!mounted.current) return;
 
       try {
-        await saveQuestionMedia(token, questionId, media);
+        if ((selectedImage || removeExistingImage) && !editRevision) {
+          throw new ApiError(428, "The save response is missing its revision.");
+        }
+        await saveQuestionMedia(token, questionId, media, editRevision ?? "");
       } catch (mediaError: unknown) {
         if (!mounted.current) return;
-        // The draft is already persisted. Retry only its media operation.
+        if (
+          mediaError instanceof ApiError &&
+          (mediaError.status === 409 || mediaError.status === 428)
+        ) {
+          // Content was saved; a new revision must never be adopted automatically.
+          completed = true;
+          setSubmission({ status: "media-conflict", questionId });
+          return;
+        }
+        // The draft is already persisted. Retry media with the original receipt.
         setSubmission({ status: "media-retry", questionId });
         if (mediaError instanceof ApiError && mediaError.status === 401) {
           onUnauthorized(mediaError);
@@ -152,9 +204,17 @@ export function useQuestionSubmission(
         onUnauthorized(error);
         return;
       }
+      if (
+        mode === "edit" && error instanceof ApiError &&
+        (error.status === 409 || error.status === 428)
+      ) {
+        // Do not admit a stale retry before React renders the conflict state.
+        completed = true;
+        setSubmission({ status: "conflict" });
+      }
       setSubmitError(questionErrorMessage(error));
     } finally {
-      // Keep the form locked after success until navigation unmounts it.
+      // Keep the form locked after success or conflict until it unmounts.
       if (!completed) submissionLock.current = false;
       if (mounted.current) setSaving(false);
     }
@@ -166,7 +226,9 @@ export function useQuestionSubmission(
     submitError,
     saving,
     mediaRetryQuestionId,
+    mediaConflictQuestionId,
     submissionComplete,
+    revisionConflict,
     contentLocked,
     submitLabel,
     submit,

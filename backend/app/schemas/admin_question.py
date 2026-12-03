@@ -288,6 +288,7 @@ class QuestionDraftCreated(BaseModel):
     review_status: Literal["pending"]
 
     publication_status: Literal["draft"]
+    last_updated: datetime
 
 
 class QuestionBankItem(BaseModel):

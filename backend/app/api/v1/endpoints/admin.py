@@ -8,6 +8,7 @@ from fastapi import (
     Depends,
     File,
     Form,
+    Header,
     HTTPException,
     Query,
     Response,
@@ -84,6 +85,7 @@ from app.services.admin_question_image_service import (
     QuestionImageLimitError,
     QuestionImageNotFoundError,
     QuestionImagePermissionError,
+    QuestionImagePreconditionRequiredError,
     QuestionImageStateError,
     add_question_image,
     remove_question_image,
@@ -97,6 +99,7 @@ from app.services.admin_question_service import (
     QuestionDraftNotPublishableError,
     QuestionDraftNotRejectableError,
     QuestionDraftScopeError,
+    QuestionEditPreconditionRequiredError,
     QuestionPublishedRevisionForbiddenError,
     QuestionReviewTransitionError,
     create_question_draft,
@@ -224,6 +227,12 @@ def _question_image_http_error(
     ):
         return HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
+            detail=str(exc),
+        )
+
+    if isinstance(exc, QuestionImagePreconditionRequiredError):
+        return HTTPException(
+            status_code=status.HTTP_428_PRECONDITION_REQUIRED,
             detail=str(exc),
         )
 
@@ -687,6 +696,10 @@ async def add_managed_question_image(
         str,
         Form(...),
     ],
+    edit_revision: Annotated[
+        str | None,
+        Header(alias="X-Question-Edit-Revision", max_length=256),
+    ] = None,
 ) -> AdminQuestionImageOut:
     try:
         validated = await _validated_question_image(
@@ -700,6 +713,8 @@ async def add_managed_question_image(
             image=validated,
             actor=current_user,
             storage=storage,
+            edit_revision=edit_revision,
+            require_revision=True,
         )
 
     except (
@@ -746,6 +761,10 @@ async def replace_managed_question_image(
         str,
         Form(...),
     ],
+    edit_revision: Annotated[
+        str | None,
+        Header(alias="X-Question-Edit-Revision", max_length=256),
+    ] = None,
 ) -> AdminQuestionImageOut:
     try:
         validated = await _validated_question_image(
@@ -760,6 +779,8 @@ async def replace_managed_question_image(
             image=validated,
             actor=current_user,
             storage=storage,
+            edit_revision=edit_revision,
+            require_revision=True,
         )
 
     except (
@@ -798,6 +819,10 @@ def remove_managed_question_image(
         R2Storage,
         Depends(get_r2_storage),
     ],
+    edit_revision: Annotated[
+        str | None,
+        Header(alias="X-Question-Edit-Revision", max_length=256),
+    ] = None,
 ) -> Response:
     try:
         remove_question_image(
@@ -806,6 +831,8 @@ def remove_managed_question_image(
             image_id=image_id,
             actor=current_user,
             storage=storage,
+            edit_revision=edit_revision,
+            require_revision=True,
         )
 
     except (
@@ -834,6 +861,10 @@ def edit_managed_question(
         Session,
         Depends(get_session),
     ],
+    edit_revision: Annotated[
+        str | None,
+        Header(alias="X-Question-Edit-Revision", max_length=256),
+    ] = None,
 ) -> QuestionBankDetail:
     try:
         detail = edit_question_draft(
@@ -841,6 +872,8 @@ def edit_managed_question(
             question_id,
             payload,
             actor=current_user,
+            edit_revision=edit_revision,
+            require_revision=True,
         )
 
     except QuestionBankNotFoundError as exc:
@@ -852,6 +885,12 @@ def edit_managed_question(
     except QuestionPublishedRevisionForbiddenError as exc:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
+            detail=str(exc),
+        ) from exc
+
+    except QuestionEditPreconditionRequiredError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_428_PRECONDITION_REQUIRED,
             detail=str(exc),
         ) from exc
 
@@ -1024,6 +1063,7 @@ def create_draft_question(
         version_number=created.version_number,
         review_status=created.review_status,
         publication_status=created.publication_status,
+        last_updated=created.last_updated,
     )
 
 

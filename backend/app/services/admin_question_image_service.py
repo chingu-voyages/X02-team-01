@@ -1,8 +1,10 @@
 """Question-image management for Contributors and Administrators."""
 
 from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
 from uuid import UUID, uuid4
 
+from pydantic import TypeAdapter
 from sqlmodel import Session, select
 
 from app.core.roles import UserRole
@@ -31,6 +33,10 @@ class QuestionImagePermissionError(PermissionError):
 
 class QuestionImageStateError(ValueError):
     """The question cannot accept a media change in its current state."""
+
+
+class QuestionImagePreconditionRequiredError(QuestionImageStateError):
+    """A media mutation requires the revision observed by the caller."""
 
 
 class QuestionImageLimitError(ValueError):
@@ -185,6 +191,8 @@ def _editable_version(
     *,
     question: Question,
     actor: User,
+    edit_revision: str | None,
+    require_revision: bool,
 ) -> QuestionVersion:
     if not _question_visible_to_actor(
         question,
@@ -197,12 +205,38 @@ def _editable_version(
         question.id,
     )
 
-    if version.publication_status == "active":
-        if actor.role != UserRole.ADMINISTRATOR:
-            raise QuestionImagePermissionError(
-                "Only administrators can revise published question images"
+    if version.publication_status == "active" and actor.role != UserRole.ADMINISTRATOR:
+        raise QuestionImagePermissionError(
+            "Only administrators can revise published question images"
+        )
+
+    if version.publication_status not in {"draft", "active"}:
+        raise QuestionImageStateError(
+            "Only draft or active questions can change images"
+        )
+
+    # The caller holds the question lock. Check the observed revision before
+    # cloning a published version or touching either image records or storage.
+    if require_revision and not (edit_revision or "").strip():
+        raise QuestionImagePreconditionRequiredError(
+            "A question edit revision is required. Reload before changing images."
+        )
+    if edit_revision is not None:
+        current_revision = "|".join(
+            (
+                str(version.id),
+                TypeAdapter(datetime).dump_python(version.submitted_at, mode="json"),
+                version.review_status,
+                version.publication_status,
+            )
+        )
+        if edit_revision != current_revision:
+            raise QuestionImageStateError(
+                "This question has changed since you opened it. "
+                "Review the latest version before changing images."
             )
 
+    if version.publication_status == "active":
         return _create_media_revision(
             session,
             question=question,
@@ -210,12 +244,63 @@ def _editable_version(
             actor=actor,
         )
 
-    if version.publication_status != "draft":
-        raise QuestionImageStateError(
-            "Only draft or active questions can change images"
-        )
-
     return version
+
+
+def _touch_media_revision(session: Session, version: QuestionVersion) -> None:
+    """Invalidate content editors in the same transaction as the media change."""
+    previous = version.submitted_at
+    if previous.tzinfo is None:
+        previous = previous.replace(tzinfo=UTC)
+    version.submitted_at = max(datetime.now(UTC), previous + timedelta(microseconds=1))
+    session.add(version)
+
+
+def _resolve_editable_image(
+    session: Session,
+    *,
+    version: QuestionVersion,
+    image_id: UUID,
+    actor: User,
+) -> QuestionImage:
+    record = session.exec(
+        select(QuestionImage).where(
+            QuestionImage.id == image_id,
+            QuestionImage.question_version_id == version.id,
+        )
+    ).first()
+    if record is not None:
+        return record
+
+    # A published content save copies the active image into a new draft.
+    # Only accept that exact source image if its copy is still unchanged.
+    # Never fall back to an arbitrary image just because its position matches.
+    if actor.role == UserRole.ADMINISTRATOR:
+        source = session.exec(
+            select(QuestionImage)
+            .join(
+                QuestionVersion, QuestionImage.question_version_id == QuestionVersion.id
+            )
+            .where(
+                QuestionImage.id == image_id,
+                QuestionVersion.question_id == version.question_id,
+                QuestionVersion.publication_status == "active",
+            )
+        ).first()
+        if source is not None:
+            record = session.exec(
+                select(QuestionImage).where(
+                    QuestionImage.question_version_id == version.id,
+                    QuestionImage.position == source.position,
+                    QuestionImage.storage_key == source.storage_key,
+                    QuestionImage.alt_text == source.alt_text,
+                    QuestionImage.media_type == source.media_type,
+                )
+            ).first()
+            if record is not None:
+                return record
+
+    raise QuestionImageNotFoundError("Question image not found")
 
 
 def _storage_key(
@@ -248,6 +333,8 @@ def add_question_image(
     image: ValidatedQuestionImage,
     actor: User,
     storage: R2Storage,
+    edit_revision: str | None = None,
+    require_revision: bool = False,
 ) -> ManagedQuestionImage:
     question = lock_question(session, question_id)
 
@@ -261,6 +348,8 @@ def add_question_image(
             session,
             question=question,
             actor=actor,
+            edit_revision=edit_revision,
+            require_revision=require_revision,
         )
 
         existing = session.exec(
@@ -292,6 +381,7 @@ def add_question_image(
         )
 
         session.add(record)
+        _touch_media_revision(session, version)
         session.commit()
         session.refresh(record)
 
@@ -326,6 +416,8 @@ def replace_question_image(
     image: ValidatedQuestionImage,
     actor: User,
     storage: R2Storage,
+    edit_revision: str | None = None,
+    require_revision: bool = False,
 ) -> ManagedQuestionImage:
     question = lock_question(session, question_id)
 
@@ -340,29 +432,13 @@ def replace_question_image(
             session,
             question=question,
             actor=actor,
+            edit_revision=edit_revision,
+            require_revision=require_revision,
         )
 
-        record = session.exec(
-            select(QuestionImage).where(
-                QuestionImage.id == image_id,
-                QuestionImage.question_version_id == version.id,
-            )
-        ).first()
-
-        # Published revisions copy the image row
-        # under a new image ID. Allow callers to
-        # identify the image from the previous
-        # active version by matching its position.
-        if record is None:
-            record = session.exec(
-                select(QuestionImage).where(
-                    QuestionImage.question_version_id == version.id,
-                    QuestionImage.position == 1,
-                )
-            ).first()
-
-        if record is None:
-            raise QuestionImageNotFoundError("Question image not found")
+        record = _resolve_editable_image(
+            session, version=version, image_id=image_id, actor=actor
+        )
 
         old_key = record.storage_key
 
@@ -382,6 +458,7 @@ def replace_question_image(
         record.media_type = image.media_type
 
         session.add(record)
+        _touch_media_revision(session, version)
         session.commit()
         session.refresh(record)
 
@@ -432,6 +509,8 @@ def remove_question_image(
     image_id: UUID,
     actor: User,
     storage: R2Storage,
+    edit_revision: str | None = None,
+    require_revision: bool = False,
 ) -> None:
     question = lock_question(session, question_id)
 
@@ -445,29 +524,18 @@ def remove_question_image(
             session,
             question=question,
             actor=actor,
+            edit_revision=edit_revision,
+            require_revision=require_revision,
         )
 
-        record = session.exec(
-            select(QuestionImage).where(
-                QuestionImage.id == image_id,
-                QuestionImage.question_version_id == version.id,
-            )
-        ).first()
-
-        if record is None:
-            record = session.exec(
-                select(QuestionImage).where(
-                    QuestionImage.question_version_id == version.id,
-                    QuestionImage.position == 1,
-                )
-            ).first()
-
-        if record is None:
-            raise QuestionImageNotFoundError("Question image not found")
+        record = _resolve_editable_image(
+            session, version=version, image_id=image_id, actor=actor
+        )
 
         old_key = record.storage_key
 
         session.delete(record)
+        _touch_media_revision(session, version)
         session.commit()
 
     except Exception:

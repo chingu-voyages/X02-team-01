@@ -172,7 +172,7 @@ export default function CreateQuestionScreen() {
 
   async function saveQuestion(payload: AdminQuestionDraftCreateRequest) {
     const created = await createManagedQuestion(token!, payload);
-    return created.question_id;
+    return created;
   }
 
   return (

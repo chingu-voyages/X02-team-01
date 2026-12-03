@@ -10,10 +10,11 @@ export async function saveQuestionMedia(
   token: string,
   questionId: string,
   media: QuestionDraftMedia,
+  editRevision: string,
 ): Promise<void> {
   const { removeExistingImage, existingImage, selectedImage, imageAltText } = media;
   if (removeExistingImage && existingImage) {
-    await removeManagedQuestionImage(token, questionId, existingImage.id);
+    await removeManagedQuestionImage(token, questionId, existingImage.id, editRevision);
     return;
   }
 
@@ -26,6 +27,7 @@ export async function saveQuestionMedia(
       existingImage.id,
       selectedImage,
       imageAltText.trim(),
+      editRevision,
     );
     return;
   }
@@ -35,5 +37,6 @@ export async function saveQuestionMedia(
     questionId,
     selectedImage,
     imageAltText.trim(),
+    editRevision,
   );
 }

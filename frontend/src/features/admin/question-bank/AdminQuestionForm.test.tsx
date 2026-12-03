@@ -4,7 +4,7 @@ import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
 
 import AdminQuestionForm from "./AdminQuestionForm";
-import { uploadManagedQuestionImage } from "@/lib/admin-question-api";
+import { getManagedQuestion, uploadManagedQuestionImage } from "@/lib/admin-question-api";
 import { ApiError } from "@/lib/api-client";
 import type { PracticeCategory } from "@/types/category-api.types";
 import type { AdminQuestionDetail } from "@/types/admin-question-api.types";
@@ -34,6 +34,7 @@ vi.mock("next/link", () => ({
 }));
 
 vi.mock("@/lib/admin-question-api", () => ({
+  getManagedQuestion: vi.fn(),
   uploadManagedQuestionImage: vi.fn(),
   replaceManagedQuestionImage: vi.fn(),
   removeManagedQuestionImage: vi.fn(),
@@ -101,7 +102,7 @@ describe("AdminQuestionForm", () => {
     const user = userEvent.setup();
     const onSubmit = vi
       .fn()
-      .mockResolvedValue("99999999-9999-4999-8999-999999999999");
+      .mockResolvedValue({ question_id: "99999999-9999-4999-8999-999999999999", question_version_id: "v-1", last_updated: "2026-11-30T00:00:00.123456Z", review_status: "pending", publication_status: "draft" });
 
     render(
       <AdminQuestionForm
@@ -170,7 +171,7 @@ describe("AdminQuestionForm", () => {
 
   it("submits a written essay question with rubric points summed into max_points", async () => {
     const user = userEvent.setup();
-    const onSubmit = vi.fn().mockResolvedValue("written-id-1");
+    const onSubmit = vi.fn().mockResolvedValue({ question_id: "written-id-1", question_version_id: "v-1", last_updated: "2026-11-30T00:00:00.123456Z", review_status: "pending", publication_status: "draft" });
 
     render(
       <AdminQuestionForm
@@ -222,7 +223,7 @@ describe("AdminQuestionForm", () => {
 
   it("retains created question ID and allows retrying image upload if media fails", async () => {
     const user = userEvent.setup();
-    const onSubmit = vi.fn().mockResolvedValue("created-q-id");
+    const onSubmit = vi.fn().mockResolvedValue({ question_id: "created-q-id", question_version_id: "v-1", last_updated: "2026-11-30T00:00:00.123456Z", review_status: "pending", publication_status: "draft" });
     mockedUploadImage
       .mockRejectedValueOnce(new ApiError(503, "Storage offline"))
       .mockResolvedValueOnce({
@@ -279,6 +280,7 @@ describe("AdminQuestionForm", () => {
       "created-q-id",
       expect.any(File),
       "Architecture diagram",
+      "v-1|2026-11-30T00:00:00.123456Z|pending|draft",
     );
     expect(mockPush).not.toHaveBeenCalled();
 
@@ -301,7 +303,54 @@ describe("AdminQuestionForm", () => {
       "created-q-id",
       expect.any(File),
       "Architecture diagram",
+      "v-1|2026-11-30T00:00:00.123456Z|pending|draft",
     );
+  });
+
+  it("preserves unsaved text and options after a conflicting save", async () => {
+    const user = userEvent.setup();
+    const onSubmit = vi.fn().mockRejectedValue(new ApiError(409, "Conflict", "Review the latest version."));
+    render(<AdminQuestionForm mode="edit" token="admin-token" categories={categories}
+      initialQuestion={activeQuestion} onUnauthorized={onUnauthorized} onSubmit={onSubmit} />);
+    const prompt = screen.getByPlaceholderText("Enter the question text...");
+    const option = screen.getByPlaceholderText("Option A");
+    await user.clear(prompt);
+    await user.type(prompt, "My unsaved question");
+    await user.clear(option);
+    await user.type(option, "My unsaved answer");
+    const save = screen.getByRole("button", { name: "Save Draft Revision" });
+    await user.click(save);
+    expect(await screen.findByRole("alert")).toHaveTextContent("Your unsaved changes are still in this editor.");
+    expect(prompt).toHaveValue("My unsaved question");
+    expect(option).toHaveValue("My unsaved answer");
+    expect(save).toBeDisabled();
+    await user.click(save);
+    expect(onSubmit).toHaveBeenCalledTimes(1);
+    expect(mockPush).not.toHaveBeenCalled();
+    expect(mockedUploadImage).not.toHaveBeenCalled();
+    const latest = screen.getByRole("link", { name: "View latest version (new tab)" });
+    expect(latest).toHaveAttribute("href", `/admin/questions/${activeQuestion.question_id}`);
+    expect(latest).toHaveAttribute("target", "_blank");
+    const fetchLatest = vi.mocked(getManagedQuestion);
+    fetchLatest.mockReset();
+    fetchLatest.mockRejectedValueOnce(new Error("Network unavailable"))
+      .mockResolvedValueOnce({ ...activeQuestion, question_text: "Other administrator's question",
+        question_version_id: "version-2", version_number: 2 });
+    const compare = screen.getByRole("button", { name: "Compare latest version" });
+    expect(fetchLatest).not.toHaveBeenCalled();
+    await user.click(compare);
+    expect(await screen.findByText("Unable to load the latest version. Try again.")).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: "Compare latest version" }));
+    const saved = await screen.findByLabelText("Latest saved question");
+    expect((saved as HTMLTextAreaElement).value).toContain("Other administrator's question");
+    const unsaved = screen.getByLabelText("Your unsaved changes");
+    expect((unsaved as HTMLTextAreaElement).value).toContain("My unsaved question");
+    expect((unsaved as HTMLTextAreaElement).value).toContain("My unsaved answer");
+    expect(fetchLatest).toHaveBeenCalledTimes(2);
+    expect(fetchLatest).toHaveBeenLastCalledWith("admin-token", activeQuestion.question_id);
+    expect(prompt).toHaveValue("My unsaved question");
+    expect(save).toBeDisabled();
+    expect(onSubmit).toHaveBeenCalledTimes(1);
   });
 
   it("locks category and difficulty when editing an active published question", () => {

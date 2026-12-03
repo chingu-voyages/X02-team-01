@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { AlertCircle, Loader2, Plus, RotateCcw, Upload } from "lucide-react";
 
 import PageHeader from "@/components/layouts/PageHeader";
@@ -30,7 +30,8 @@ import QuestionBankResults from "./QuestionBankResults";
 
 type RequestState<T> = {
   token: string;
-  key: string;
+  // Compare by identity, not by serialized filter values (A → B → A).
+  key: object;
 } & (
   | { status: "ready"; data: T }
   | { status: "error" | "forbidden"; message: string }
@@ -140,7 +141,18 @@ export default function QuestionBankScreen() {
     return () => window.clearTimeout(timeout);
   }, [searchInput, search]);
 
-  const catalogKey = String(catalogReloadKey);
+  const catalogKey = useMemo(
+    () => ({ ready, token, role, catalogReloadKey, handleError }),
+    [ready, token, role, catalogReloadKey, handleError],
+  );
+  const activeCatalogKey = useRef<object | null>(null);
+
+  useLayoutEffect(() => {
+    activeCatalogKey.current = catalogKey;
+    return () => {
+      activeCatalogKey.current = null;
+    };
+  }, [catalogKey]);
   const catalog =
     catalogState?.token === token && catalogState.key === catalogKey
       ? catalogState
@@ -149,10 +161,11 @@ export default function QuestionBankScreen() {
   useEffect(() => {
     if (!ready || !token || role === "learner") return;
     let cancelled = false;
+    const isCurrent = () => !cancelled && activeCatalogKey.current === catalogKey;
 
     Promise.all([getAdminCertifications(token), getAdminCategories(token)])
       .then(([certifications, categories]) => {
-        if (!cancelled) {
+        if (isCurrent()) {
           setCatalogState({
             token,
             key: catalogKey,
@@ -162,7 +175,7 @@ export default function QuestionBankScreen() {
         }
       })
       .catch((error: unknown) => {
-        if (cancelled) return;
+        if (!isCurrent()) return;
         if (error instanceof ApiError && error.status === 401) {
           handleError(error);
           return;
@@ -204,7 +217,18 @@ export default function QuestionBankScreen() {
     [page, search, filters],
   );
 
-  const requestKey = JSON.stringify([reloadKey, query]);
+  const requestKey = useMemo(
+    () => ({ ready, token, role, reloadKey, query, handleError }),
+    [ready, token, role, reloadKey, query, handleError],
+  );
+  const activeRequestKey = useRef<object | null>(null);
+
+  useLayoutEffect(() => {
+    activeRequestKey.current = requestKey;
+    return () => {
+      activeRequestKey.current = null;
+    };
+  }, [requestKey]);
   const bank =
     bankState?.token === token && bankState.key === requestKey
       ? bankState
@@ -213,10 +237,11 @@ export default function QuestionBankScreen() {
   useEffect(() => {
     if (!ready || !token || role === "learner") return;
     let cancelled = false;
+    const isCurrent = () => !cancelled && activeRequestKey.current === requestKey;
 
     getManagedQuestions(token, query)
       .then((response) => {
-        if (cancelled) return;
+        if (!isCurrent()) return;
         const lastPage = Math.max(1, Math.ceil(response.count / pageSize));
         if (page > lastPage) {
           setPage(lastPage);
@@ -230,7 +255,7 @@ export default function QuestionBankScreen() {
         });
       })
       .catch((error: unknown) => {
-        if (cancelled) return;
+        if (!isCurrent()) return;
         if (error instanceof ApiError && error.status === 401) {
           handleError(error);
           return;

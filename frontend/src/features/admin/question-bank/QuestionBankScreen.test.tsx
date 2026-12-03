@@ -1,4 +1,4 @@
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -101,6 +101,55 @@ describe("QuestionBankScreen", () => {
 
   afterEach(() => {
     cleanup();
+  });
+
+  it("does not reuse old results when returning to a filter with a new request pending", async () => {
+    type Response = Awaited<ReturnType<typeof getManagedQuestions>>;
+    let resolveOther!: (value: Response) => void;
+    let resolveFresh!: (value: Response) => void;
+    const other = new Promise<Response>((resolve) => {
+      resolveOther = resolve;
+    });
+    const fresh = new Promise<Response>((resolve) => {
+      resolveFresh = resolve;
+    });
+    const updated = {
+      ...sampleQuestion,
+      question_preview: "Updated question after concurrent review",
+    };
+    const outdated = {
+      ...sampleQuestion,
+      question_preview: "Late results from the other filter",
+    };
+    mockedGetQuestions
+      .mockResolvedValueOnce({ items: [sampleQuestion], count: 1 })
+      .mockReturnValueOnce(other)
+      .mockReturnValueOnce(fresh);
+
+    render(<QuestionBankScreen />);
+    await screen.findByText(sampleQuestion.question_preview);
+    const workflow = screen.getByLabelText("Workflow status");
+
+    // A -> B -> A, with both subsequent requests still pending.
+    fireEvent.change(workflow, { target: { value: "pending" } });
+    await waitFor(() => expect(mockedGetQuestions).toHaveBeenCalledTimes(2));
+    expect(screen.queryByText(sampleQuestion.question_preview)).toBeNull();
+    fireEvent.change(workflow, { target: { value: "all" } });
+    await waitFor(() => expect(mockedGetQuestions).toHaveBeenCalledTimes(3));
+
+    expect(screen.queryByText(sampleQuestion.question_preview)).toBeNull();
+    expect(screen.getByText("Updating questions...")).toBeTruthy();
+
+    await act(async () => {
+      resolveFresh({ items: [updated], count: 1 });
+    });
+    expect(await screen.findByText(updated.question_preview)).toBeTruthy();
+
+    await act(async () => {
+      resolveOther({ items: [outdated], count: 1 });
+    });
+    expect(screen.queryByText(outdated.question_preview)).toBeNull();
+    expect(screen.getByText(updated.question_preview)).toBeTruthy();
   });
 
   it("renders session check status before auth is ready", () => {
