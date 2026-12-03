@@ -336,11 +336,11 @@ def submit_final_grade(
 ) -> dict:
     """AC4/AC5/AC7/AC8: submit the final manual grade.
 
-    Validates the score (integer, 0..rubric max), serializes the grade
-    row with FOR UPDATE, updates it in place (manually_graded + the
-    grader identity/role/timestamp), appends the history row, mirrors
-    graded_at onto the response, and recalculates the attempt's
-    ExamResult so the manual points join the final score.
+    Validates the score (integer, 0..rubric max), serializes writers
+    by attempt before locking the grade row, updates the grade in place
+    (manually_graded + the grader identity/role/timestamp), appends the
+    history row, mirrors graded_at onto the response, and recalculates the
+    attempt's ExamResult so the manual points join the final score.
     """
     version = session.get(QuestionVersion, question_version_id)
     if version is None:
@@ -348,6 +348,18 @@ def submit_final_grade(
 
     response_type = _response_type_of(version)
     _check_permission(actor, response_type, action="grade")
+
+    # JHEP-235: every manual grade changes the same attempt-level result.
+    # Lock the parent before any child grade so concurrent reviewers cannot
+    # calculate an aggregate from different, incomplete transaction snapshots.
+    attempt = session.exec(
+        select(ExamAttempt)
+        .where(ExamAttempt.id == attempt_id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    ).first()
+    if attempt is None:
+        raise ResponseNotFoundError("Response not found")
 
     response = session.exec(
         select(ExamResponse).where(
@@ -380,6 +392,7 @@ def submit_final_grade(
             ExamQuestionGrade.question_version_id == question_version_id,
         )
         .with_for_update()
+        .execution_options(populate_existing=True)
     ).first()
     if locked is None:
         raise ResponseNotFoundError("Grade row not found")
@@ -413,8 +426,8 @@ def submit_final_grade(
     response.graded_at = graded_at
     session.add(response)
 
-    _recalculate_attempt_result(session, attempt_id)
     try:
+        _recalculate_attempt_result(session, attempt_id)
         session.commit()
     except Exception:
         session.rollback()
