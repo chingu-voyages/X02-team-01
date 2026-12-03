@@ -269,7 +269,11 @@ describe("AdminUsersPage", () => {
     expect(updateGradingPermissions).toHaveBeenCalledWith(
       "admin-token",
       "u-2",
-      { grade_short_answers: true, grade_essays: false },
+      {
+        grade_short_answers: true,
+        grade_essays: false,
+        expected_permissions: { grade_short_answers: false, grade_essays: false },
+      },
     );
     expect(
       await screen.findByText(

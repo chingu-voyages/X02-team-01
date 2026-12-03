@@ -42,6 +42,11 @@ export default function RoleChangeDialog({
           ? `${user.fullName} (${user.email}) will gain draft-authoring access.`
           : `${user.fullName} (${user.email}) will lose Contributor access immediately, including in any open session. Their account, history and authored questions stay intact.`}
       </p>
+      <p className="text-sm leading-relaxed text-brand-text/80">
+        {isGranting
+          ? "Grading permissions must be granted separately."
+          : "Existing grading permissions will be revoked and must be granted again if Contributor access is restored."}
+      </p>
       {error && <AccessError message={error} />}
       <div className={accessActions}>
         <button

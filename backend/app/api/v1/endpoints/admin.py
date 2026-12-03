@@ -113,6 +113,7 @@ from app.services.admin_question_service import (
 )
 from app.services.admin_user_service import (
     AdministratorRoleChangeError,
+    GradingPermissionsConflictError,
     NotAContributorError,
     SelfRoleChangeError,
     UserNotFoundError,
@@ -1254,7 +1255,8 @@ def update_grading_permissions_endpoint(
 ) -> GradingPermissionsChangeOut:
     """JHEP-192 AC1/AC5: save a Contributor's written-response grading
     permissions. Administrator-only; contributor-only targets; the
-    audit rows commit atomically; no partial updates."""
+    audit rows commit atomically; stale reviewed states are rejected."""
+    expected = payload.expected_permissions
     try:
         target, changes = update_grading_permissions(
             session,
@@ -1262,6 +1264,11 @@ def update_grading_permissions_endpoint(
             target_id=user_id,
             grade_short_answers=payload.grade_short_answers,
             grade_essays=payload.grade_essays,
+            expected_permissions=(
+                (expected.grade_short_answers, expected.grade_essays)
+                if expected is not None
+                else None
+            ),
         )
     except UserNotFoundError as exc:
         raise HTTPException(
@@ -1272,6 +1279,11 @@ def update_grading_permissions_endpoint(
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail={"code": "NOT_A_CONTRIBUTOR", "message": str(exc)},
+        ) from exc
+    except GradingPermissionsConflictError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail={"code": "GRADING_PERMISSIONS_CONFLICT", "message": str(exc)},
         ) from exc
 
     return GradingPermissionsChangeOut(

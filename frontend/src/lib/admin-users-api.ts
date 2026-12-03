@@ -24,6 +24,7 @@ export interface GradingPermissionsChange {
 export interface GradingPermissionsUpdate {
   grade_short_answers?: boolean | null;
   grade_essays?: boolean | null;
+  expected_permissions: Pick<AdminUserItem, "grade_short_answers" | "grade_essays">;
 }
 
 export interface AdminUsersPage {

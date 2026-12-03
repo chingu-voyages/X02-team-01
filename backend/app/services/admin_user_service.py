@@ -41,6 +41,10 @@ class NotAContributorError(Exception):
     """Grading permissions apply only to Contributor accounts."""
 
 
+class GradingPermissionsConflictError(Exception):
+    """The reviewed grading permissions are missing or no longer current."""
+
+
 class SelfRoleChangeError(Exception):
     """An Administrator cannot change their own role."""
 
@@ -127,6 +131,21 @@ def change_role(
         role_after=new_role,
     )
 
+    # A new Contributor grant must not restore privileges from an earlier
+    # role assignment. Clear and audit stored grading grants on actual role
+    # transitions, under the same user lock and in the same transaction.
+    for permission in ("grade_short_answers", "grade_essays"):
+        if getattr(target, permission):
+            _audit_grading_permission(
+                session,
+                actor=actor,
+                target_id=target.id,
+                permission=permission,
+                previous_value=True,
+                new_value=False,
+            )
+            setattr(target, permission, False)
+
     target.role = new_role
     session.add(target)
     session.add(audit)
@@ -167,6 +186,7 @@ def update_grading_permissions(
     target_id,
     grade_short_answers: bool | None,
     grade_essays: bool | None,
+    expected_permissions: tuple[bool, bool] | None,
 ) -> tuple[User, list]:
     """JHEP-192 AC1/AC5: save a Contributor's written-response grading
     permissions (two independent flags). All refusals raise before any
@@ -187,6 +207,13 @@ def update_grading_permissions(
     if target.role != UserRole.CONTRIBUTOR.value:
         raise NotAContributorError(
             "Grading permissions apply only to Contributor accounts"
+        )
+
+    # Compare the reviewed state only after acquiring and refreshing the row.
+    # No audit row or permission mutation may precede this check.
+    if expected_permissions != (target.grade_short_answers, target.grade_essays):
+        raise GradingPermissionsConflictError(
+            "Grading permissions have changed or were not reviewed."
         )
 
     audits = []

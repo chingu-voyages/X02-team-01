@@ -1562,8 +1562,11 @@ Promotion eligibility is fetched separately for the selected account.
 
 Request: `{"role":"contributor"}` or `{"role":"learner"}` only.
 An actual change preserves identity, content and history and records a
-role-change audit atomically. The current database role determines access
-on the next protected request. A no-op does not create an audit row.
+role-change audit atomically. Actual Learner/Contributor transitions clear
+stored grading grants and audit each revoked flag in the same transaction.
+Restoring Contributor access requires a separate, explicit grading grant.
+The current database role determines access on the next protected request.
+A no-op does not create an audit row or change grading permissions.
 An existing browser session may still display its earlier role until
 the user signs in again. This endpoint cannot grant or remove Administrator
 access; self role changes are refused.
@@ -1574,9 +1577,12 @@ access; self role changes are refused.
 
 Contributor targets only. The independent optional boolean fields
 `grade_short_answers` and `grade_essays` can be changed separately;
-omitted or null fields keep their existing values.
+omitted or null fields keep their existing values. Include
+`expected_permissions` with both boolean values from the reviewed account.
+Missing, null or stale snapshots return HTTP 409 (`GRADING_PERMISSIONS_CONFLICT`);
+incomplete snapshots return HTTP 422. Refresh the account before retrying.
 
-Example: `{"grade_short_answers":true,"grade_essays":false}`.
+Example: `{"grade_short_answers":true,"expected_permissions":{"grade_short_answers":false,"grade_essays":false}}`.
 A successful response includes `user` (the updated account) and `changes`
 (audit metadata for changed flags: `permission`, `action`,
 `previous_value`, `new_value`). Permission changes take effect on the next

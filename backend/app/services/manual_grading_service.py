@@ -397,6 +397,20 @@ def submit_final_grade(
     if locked is None:
         raise ResponseNotFoundError("Grade row not found")
 
+    # A reviewer may have lost access while waiting for the attempt or grade
+    # lock. Refresh the account and hold a shared row lock through commit:
+    # permission/role mutations must serialize with this authorization check.
+    current_actor = session.exec(
+        select(User)
+        .where(User.id == actor.id)
+        .with_for_update(read=True)
+        .execution_options(populate_existing=True)
+    ).first()
+    if current_actor is None:
+        raise GradingPermissionDeniedError("Reviewer account no longer exists")
+    _check_permission(current_actor, response_type, action="grade")
+    actor = current_actor
+
     is_revision = locked.outcome == "manually_graded"
     graded_at = _utcnow()
 

@@ -58,13 +58,23 @@ class UserRoleChangeOut(BaseModel):
     changed_at: datetime
 
 
+class GradingPermissionsSnapshot(BaseModel):
+    """The two permission values the administrator reviewed before saving."""
+
+    grade_short_answers: bool = Field(strict=True)
+    grade_essays: bool = Field(strict=True)
+
+
 class GradingPermissionsUpdateIn(BaseModel):
-    """JHEP-192: the two independent grading-permission flags. Omitted
-    fields keep their current values (a partial save never zeroes the
-    other flag)."""
+    """Change selected flags only if the reviewed permission state still matches.
+
+    Omitted or null change fields keep their current values. Missing snapshots
+    are rejected by the service with a recoverable conflict response.
+    """
 
     grade_short_answers: bool | None = None
     grade_essays: bool | None = None
+    expected_permissions: GradingPermissionsSnapshot | None = None
 
 
 class GradingPermissionsChangeOut(BaseModel):

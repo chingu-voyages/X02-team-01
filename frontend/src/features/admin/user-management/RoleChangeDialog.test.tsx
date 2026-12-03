@@ -82,6 +82,9 @@ describe("RoleChangeDialog", () => {
     expect(
       screen.getByRole("button", { name: "Confirm: revoke Contributor" }),
     ).toBeTruthy();
+    expect(
+      screen.getByText(/Existing grading permissions will be revoked/),
+    ).toBeTruthy();
   });
 
   it("displays an error alert when error is provided", () => {

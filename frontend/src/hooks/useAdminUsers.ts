@@ -187,7 +187,13 @@ export function useAdminUsers(
         const changed = await updateGradingPermissions(
           token,
           dialog.user.id,
-          selection,
+          {
+            ...selection,
+            expected_permissions: {
+              grade_short_answers: dialog.user.grade_short_answers,
+              grade_essays: dialog.user.grade_essays,
+            },
+          },
         );
         if (mounted.current) {
           completeDialog(
