@@ -919,6 +919,11 @@ feedback. Draft edits retain the current feedback and reviewer metadata until
 resubmission, which clears them for the next review round. Rejection instead
 retains an inactive, read-only record and its reason. Editing active content
 is an Administrator-only revision operation, not an in-place overwrite.
+Submitted and in-review drafts reject content and image mutations with HTTP 409,
+even when the caller supplies the current revision. Pending drafts with requested
+changes cannot be published individually or through batch publication until the
+question returns through review. Eligible unreturned drafts retain the existing
+publication behavior.
 
 ## 9.4 Images — CURRENT
 

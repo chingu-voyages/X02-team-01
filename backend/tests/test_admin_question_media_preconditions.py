@@ -54,6 +54,60 @@ def _mutate_media(
     )
 
 
+@pytest.mark.parametrize("operation", ["content", "add", "replace", "remove"])
+@pytest.mark.parametrize("state", ["submitted", "in_review"])
+@pytest.mark.parametrize("role", [UserRole.CONTRIBUTOR, UserRole.ADMINISTRATOR])
+def test_current_revision_cannot_edit_question_during_review(
+    client: TestClient,
+    session: Session,
+    media_storage: FakeR2Storage,
+    operation: str,
+    state: str,
+    role: UserRole,
+):
+    owner = create_user(session, UserRole.CONTRIBUTOR)
+    reviewer = create_user(session, UserRole.ADMINISTRATOR)
+    certification, category = seed_scope(session)
+    created = create_mc_draft(
+        session, owner=owner, certification=certification, category=category
+    )
+    path = f"/admin/questions/{created.question_id}"
+    image_id = None
+    if operation in {"replace", "remove"}:
+        image = add_question_image(
+            session,
+            question_id=created.question_id,
+            image=_image("Original diagram"),
+            actor=owner,
+            storage=media_storage,
+        )
+        image_id = str(image.id)
+
+    response = client.post(f"{path}/submit", headers=auth_header(owner))
+    assert response.status_code == 200, response.text
+    if state == "in_review":
+        response = client.post(f"{path}/start-review", headers=auth_header(reviewer))
+        assert response.status_code == 200, response.text
+
+    actor = owner if role == UserRole.CONTRIBUTOR else reviewer
+    headers = auth_header(actor)
+    saved = _snapshot(client, path, headers)
+    assert saved["review_status"] == state
+    headers = {**headers, "X-Question-Edit-Revision": _edit_revision(saved)}
+    uploads_before = list(media_storage.upload_calls)
+    deletes_before = list(media_storage.delete_calls)
+
+    if operation == "content":
+        response = client.patch(path, headers=headers, json=edit_mc_payload(category))
+    else:
+        response = _mutate_media(client, path, headers, operation, image_id)
+
+    assert response.status_code == 409, response.text
+    assert _snapshot(client, path, headers) == saved
+    assert media_storage.upload_calls == uploads_before
+    assert media_storage.delete_calls == deletes_before
+
+
 @pytest.mark.parametrize("operation", ["add", "replace", "remove"])
 @pytest.mark.parametrize("precondition", ["current", "stale", "missing", "empty"])
 def test_media_mutation_requires_current_revision(

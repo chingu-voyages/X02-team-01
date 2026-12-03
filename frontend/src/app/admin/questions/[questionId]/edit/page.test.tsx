@@ -94,6 +94,19 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe("question editor request isolation", () => {
+  it.each(["submitted", "in_review"] as const)(
+    "does not open an editor directly for a %s question",
+    async (reviewStatus) => {
+      getQuestion.mockResolvedValueOnce({ ...first, review_status: reviewStatus });
+      render(<EditAdminQuestionPage />);
+      expect(await screen.findByText(/read-only in its current workflow state/)).toBeTruthy();
+      expect(screen.queryByRole("button", { name: "Edit First question" })).toBeNull();
+      expect(screen.getByRole("link", { name: "Back to Question" })).toHaveAttribute(
+        "href", `/admin/questions/${first.question_id}`,
+      );
+      expect(editQuestion).not.toHaveBeenCalled();
+    },
+  );
   it("hides the previous editor until the next record loads and saves the correct ID", async () => {
     let resolveSecond!: (value: AdminQuestionDetail) => void;
     const pendingSecond = new Promise<AdminQuestionDetail>((resolve) => {

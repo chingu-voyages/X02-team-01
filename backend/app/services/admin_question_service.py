@@ -399,6 +399,11 @@ def edit_question_draft(
             "Only administrators can revise published questions"
         )
 
+    if version.publication_status == "draft" and version.review_status != "pending":
+        raise QuestionDraftNotEditableError(
+            "Only pending drafts can be edited; wait for review or requested changes"
+        )
+
     # Preserve existing permission/not-editable responses before requiring a
     # precondition. Internal service callers retain their existing contract.
     if (
@@ -775,6 +780,11 @@ def publish_question_draft(
     ):
         raise QuestionDraftNotPublishableError(
             "Only pending draft or in-review questions can be published"
+        )
+
+    if version.review_status == "pending" and (version.review_note or "").strip():
+        raise QuestionDraftNotPublishableError(
+            "Questions with requested changes must be resubmitted before publication"
         )
 
     actor_id = actor.id

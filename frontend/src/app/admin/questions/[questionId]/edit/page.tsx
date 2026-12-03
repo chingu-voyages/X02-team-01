@@ -2,6 +2,7 @@
 
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
+import Link from "next/link";
 import { useParams } from "next/navigation";
 
 import AdminQuestionForm from "@/features/admin/question-bank/AdminQuestionForm";
@@ -144,6 +145,26 @@ export default function EditAdminQuestionPage() {
     return (
       <div className="rounded-md border border-[#cfd2d5] bg-white p-6 text-sm text-[#687178]">
         Retired questions are read-only and cannot be edited.
+      </div>
+    );
+  }
+
+  if (
+    question.publication_status !== "active" &&
+    (question.publication_status !== "draft" || question.review_status !== "pending")
+  ) {
+    return (
+      <div className="space-y-3 rounded-2xl border border-brand-border bg-white p-5 text-sm text-brand-text shadow-2xs sm:p-6">
+        <p role="status" className="font-medium">
+          This question is read-only in its current workflow state.
+        </p>
+        <p>Return to Question Details to see the current status and available actions.</p>
+        <Link
+          href={`/admin/questions/${encodeURIComponent(question.question_id)}`}
+          className="inline-flex min-h-11 items-center rounded-xl border border-brand-border px-4 py-2 font-semibold text-brand-primary hover:bg-brand-surface focus-visible:ring-2 focus-visible:ring-brand-primary"
+        >
+          Back to Question
+        </Link>
       </div>
     );
   }

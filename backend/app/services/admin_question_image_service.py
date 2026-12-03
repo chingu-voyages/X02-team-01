@@ -215,6 +215,11 @@ def _editable_version(
             "Only draft or active questions can change images"
         )
 
+    if version.publication_status == "draft" and version.review_status != "pending":
+        raise QuestionImageStateError(
+            "Only pending drafts can change images; wait for review or requested changes"
+        )
+
     # The caller holds the question lock. Check the observed revision before
     # cloning a published version or touching either image records or storage.
     if require_revision and not (edit_revision or "").strip():

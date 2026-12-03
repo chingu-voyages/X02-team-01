@@ -125,6 +125,12 @@ describe("JHEP-207 role-specific question review actions", () => {
     expect(screen.getByRole("link", { name: "Edit" })).toBeTruthy();
     expect(button("Submit for Review")).toBeTruthy();
   });
+  it("prevents administrators from publishing while changes are outstanding", () => {
+    setup({ ...draft, review_note: "Clarify the explanation." });
+    expect(screen.getByText("Clarify the explanation.")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Approve & Publish" })).toBeNull();
+    expect(screen.getByText(/wait for resubmission before publishing/)).toBeTruthy();
+  });
   it("retains rejected questions as inactive and removes edit/publish/submit actions", async () => {
     vi.mocked(rejectManagedQuestion).mockResolvedValue(rejected);
     const user = setup(reviewing);

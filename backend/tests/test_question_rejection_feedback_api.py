@@ -290,6 +290,12 @@ def test_requested_changes_feedback_persists_until_resubmission(
     assert edited.json()["review_note"] == review_note
 
     path = f"/admin/questions/{question_id}"
+    premature = client.post(f"{path}/publish", headers=auth_header(administrator))
+    assert premature.status_code == 409, premature.text
+    unchanged = client.get(path, headers=auth_header(administrator))
+    assert unchanged.json()["review_note"] == review_note
+    assert unchanged.json()["publication_status"] == "draft"
+
     version_id = UUID(edited.json()["question_version_id"])
     version = session.get(QuestionVersion, version_id)
     assert version is not None
@@ -350,6 +356,20 @@ def test_requested_changes_feedback_persists_until_resubmission(
     )
     assert saved.status_code == 200, saved.text
     assert saved.json()["review_note"] == second_note
+
+    blocked = client.post(f"{path}/publish", headers=auth_header(administrator))
+    assert blocked.status_code == 409, blocked.text
+    submit_and_start_review(
+        client,
+        question_id=question_id,
+        contributor=contributor,
+        administrator=administrator,
+    )
+    published = client.post(f"{path}/publish", headers=auth_header(administrator))
+    assert published.status_code == 200, published.text
+    assert published.json()["review_status"] == "approved"
+    assert published.json()["publication_status"] == "active"
+    assert published.json()["review_note"] is None
 
 
 def test_rejection_feedback_is_visible_but_rejected_question_cannot_be_edited(

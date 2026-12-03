@@ -411,12 +411,13 @@ export default function QuestionReviewActions({
     question.review_status === "in_review";
   const canEdit =
     !rejected && !retired && ((draft && (admin || owner)) || (published && admin));
+  const changesRequested = draft && Boolean(question.review_note?.trim());
 
   const available: Action[] = [];
   if (!rejected && !retired) {
     if (owner && draft) available.push("submit");
     if (admin && submitted) available.push("start");
-    if (admin && (draft || reviewing)) available.push("publish");
+    if (admin && ((draft && !changesRequested) || reviewing)) available.push("publish");
     if (admin && reviewing) available.push("changes", "reject");
     if (admin && published) available.push("retire");
   }
@@ -436,8 +437,10 @@ export default function QuestionReviewActions({
               ? "In Review — approve and publish, request changes, or reject with a reason."
               : "In Review — an administrator is reviewing your submission."
             : draft
-              ? question.review_note
-                ? "Changes requested — review the feedback before editing or resubmitting."
+              ? changesRequested
+                ? admin
+                  ? "Changes requested — wait for resubmission before publishing."
+                  : "Changes requested — review the feedback before editing or resubmitting."
                 : admin
                   ? "Draft — check the question and publish it when ready."
                   : "Draft — save your changes, then submit for administrator review."
