@@ -38,9 +38,22 @@ function getStoredToken(): string | null {
   }
 }
 
-// Undefined means the session has not been read yet. Null means that
-// the browser session was checked and no token exists.
-function getServerToken(): undefined {
+// Snapshot identity is the session generation. Keep it stable between reads,
+// but never reuse it after a successful session transition (even for the same JWT).
+type SessionSnapshot = Readonly<{ token: string | null }>;
+let browserSession: SessionSnapshot | undefined;
+
+function getBrowserSession(): SessionSnapshot {
+  const token = getStoredToken();
+  if (!browserSession || browserSession.token !== token) {
+    browserSession = { token };
+  }
+  return browserSession;
+}
+
+// Undefined means hydration has not read the browser session yet. A snapshot
+// containing a null token means that the browser has no authenticated session.
+function getServerSession(): undefined {
   return undefined;
 }
 
@@ -52,6 +65,8 @@ function subscribe(listener: () => void) {
 }
 
 function notifyTokenChanged() {
+  // Invalidate captured callbacks synchronously, before notifying React.
+  browserSession = { token: getStoredToken() };
   listeners.forEach((listener) => {
     listener();
   });
@@ -141,17 +156,25 @@ export function useAuth(): AuthContextValue {
   // Each consumer must use its own server snapshot during hydration.
   // Reading only the provider's already-restored token can cause a late
   // hydrating route to render authenticated markup against guest HTML.
-  const tokenSnapshot = useSyncExternalStore(
+  const session = useSyncExternalStore(
     subscribe,
-    getStoredToken,
-    getServerToken,
+    getBrowserSession,
+    getServerSession,
   );
 
-  const token = tokenSnapshot ?? null;
+  const token = session?.token ?? null;
+  const setToken = useCallback<AuthActions["setToken"]>(
+    (newToken, redirectPath) => {
+      // Late sign-in completions cannot replace a newer browser session.
+      if (!session || getBrowserSession() !== session) return false;
+      return actions?.setToken(newToken, redirectPath) ?? false;
+    },
+    [actions, session],
+  );
   const logout = useCallback(() => {
-    // A delayed 401 from a previous account must not clear the current session.
-    if (getStoredToken() === token) actions?.logout();
-  }, [actions, token]);
+    // Token equality alone misses sign-in/sign-out/sign-in cycles.
+    if (session && getBrowserSession() === session) actions?.logout();
+  }, [actions, session]);
 
   if (!actions) {
     throw new Error("useAuth must be used within an AuthProvider");
@@ -160,8 +183,8 @@ export function useAuth(): AuthContextValue {
   return {
     token,
     role: roleFromToken(token),
-    ready: tokenSnapshot !== undefined,
-    setToken: actions.setToken,
+    ready: session !== undefined,
+    setToken,
     logout,
   };
 }
