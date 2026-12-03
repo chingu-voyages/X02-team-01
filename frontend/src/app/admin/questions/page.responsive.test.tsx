@@ -113,7 +113,7 @@ describe("Question Bank responsive page and error recovery", () => {
         expect.objectContaining({
           certification_id: certification.id,
           category_id: category.id,
-          review_status: "pending",
+          review_status: "unsubmitted",
           page: 1,
           page_size: 50,
         }),
