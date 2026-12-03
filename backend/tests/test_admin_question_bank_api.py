@@ -1046,7 +1046,6 @@ def test_review_queue_filters_by_review_status_and_author(
     assert learner_response.status_code == 403  # the router guard
 
 
-
 def test_changes_requested_filter_distinguishes_returned_drafts(
     client: TestClient, session: Session
 ):
@@ -1061,11 +1060,20 @@ def test_changes_requested_filter_distinguishes_returned_drafts(
     contributor = create_user(session, UserRole.CONTRIBUTOR)
     other = create_user(session, UserRole.CONTRIBUTOR)
     certification, category = seed_scope(session)
-    draft = create_draft(session, owner=contributor, certification=certification, category=category)
-    returned = create_draft(session, owner=contributor, certification=certification, category=category)
+    draft = create_draft(
+        session, owner=contributor, certification=certification, category=category
+    )
+    returned = create_draft(
+        session, owner=contributor, certification=certification, category=category
+    )
     submit_question_for_review(session, returned.question_id, actor=contributor)
     start_question_review(session, returned.question_id, actor=administrator)
-    request_question_changes(session, returned.question_id, actor=administrator, review_note="Clarify the answer.")
+    request_question_changes(
+        session,
+        returned.question_id,
+        actor=administrator,
+        review_note="Clarify the answer.",
+    )
 
     for actor in (administrator, contributor):
         for status, expected, flag in (
@@ -1084,10 +1092,18 @@ def test_changes_requested_filter_distinguishes_returned_drafts(
             assert body["items"][0]["changes_requested"] is flag
             assert body["items"][0]["review_status"] == "pending"
             assert body["items"][0]["publication_status"] == "draft"
-        legacy = client.get("/admin/questions", params={"review_status": "pending"}, headers=auth_header(actor))
+        legacy = client.get(
+            "/admin/questions",
+            params={"review_status": "pending"},
+            headers=auth_header(actor),
+        )
         assert legacy.status_code == 200
         assert legacy.json()["count"] == 2
 
-    hidden = client.get("/admin/questions", params={"review_status": "changes_requested"}, headers=auth_header(other))
+    hidden = client.get(
+        "/admin/questions",
+        params={"review_status": "changes_requested"},
+        headers=auth_header(other),
+    )
     assert hidden.status_code == 200
     assert hidden.json()["count"] == 0

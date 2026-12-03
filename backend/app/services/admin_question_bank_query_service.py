@@ -186,7 +186,9 @@ def query_question_bank(
             statement = statement.where(
                 QuestionVersion.review_status == "pending",
                 QuestionVersion.publication_status == "draft",
-                feedback_present if review_status == "changes_requested" else ~feedback_present,
+                feedback_present
+                if review_status == "changes_requested"
+                else ~feedback_present,
             )
         else:
             statement = statement.where(QuestionVersion.review_status == review_status)
