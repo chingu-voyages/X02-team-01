@@ -562,7 +562,11 @@ describe("JHEP-89 version-aware autosave", () => {
     expect(result.current.submitError).toContain("another tab");
     expect(result.current.isSubmitted).toBe(false);
     expect(result.current.currentSelected).toEqual(["q1-a"]);
-    expect(getExam).toHaveBeenCalledTimes(1);
+    // Read the authoritative state without replaying or replacing the local answer.
+    expect(getExam).toHaveBeenCalledTimes(2);
+    expect(saveExamDraft).toHaveBeenCalledTimes(1);
+    expect(submitAnswer).toHaveBeenCalledTimes(1);
+    expect(result.current.canRetrySave).toBe(false);
   });
 
   it("uses the loaded revision when finishing an already answered exam", async () => {

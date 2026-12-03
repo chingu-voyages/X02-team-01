@@ -3,6 +3,13 @@ import {
   devices,
 } from "@playwright/test";
 
+// Keep the default CI run Chromium-only. Opt in for recovery QA locally.
+const recoveryMatrix = process.env.JHEP_RECOVERY_MATRIX === "1";
+const recoveryScope = {
+  testMatch: "**/exam-recovery-final.e2e.ts",
+  grep: /JHEP-235 (same-attempt concurrency|network interruption recovery)/,
+};
+
 export default defineConfig({
   testDir: "./e2e",
   testMatch: "**/*.e2e.ts",
@@ -48,6 +55,28 @@ export default defineConfig({
         ],
       },
     },
+    ...(recoveryMatrix ? [
+      {
+        name: "recovery-firefox",
+        ...recoveryScope,
+        use: { ...devices["Desktop Firefox"] },
+      },
+      {
+        name: "recovery-webkit",
+        ...recoveryScope,
+        use: { ...devices["Desktop Safari"] },
+      },
+      {
+        name: "recovery-mobile-chromium",
+        ...recoveryScope,
+        use: { ...devices["Pixel 7"] },
+      },
+      {
+        name: "recovery-mobile-webkit",
+        ...recoveryScope,
+        use: { ...devices["iPhone 13"] },
+      },
+    ] : []),
   ],
 
   webServer: [

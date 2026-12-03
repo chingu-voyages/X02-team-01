@@ -1,9 +1,11 @@
 import { validateEssayResponse } from "@/lib/essay-response";
 import type {
   AnswerSubmission,
+  ExamAttempt,
   ExamQuestion,
   FeedbackEntry,
   QuestionFeedback,
+  ResponseBlock,
 } from "@/types/exam-api.types";
 
 /** One definition shared by submission and the question navigator. */
@@ -60,6 +62,27 @@ export function isMatchingSubmission(
       // Older fixtures omit this; the current API includes it.
       (feedback.attempt_id === undefined || feedback.attempt_id === attemptId),
   );
+}
+
+/** Recover only a matching locked answer at the next acknowledged revision. */
+export function findConfirmedSubmission(
+  latest: ExamAttempt,
+  attemptId: string,
+  questionId: string,
+  expected: number,
+  answer: AnswerSubmission,
+): ResponseBlock | null {
+  if (latest.attempt_id !== attemptId || latest.status !== "in_progress" ||
+      !Number.isSafeInteger(latest.recovery_revision) || latest.recovery_revision !== expected + 1) return null;
+  const saved = latest.questions.find((question) => question.id === questionId)?.response;
+  // The resume endpoint omits null fields from its JSON response.
+  if (saved?.is_submitted !== true || saved.question_version_id !== questionId ||
+      (saved.text_response ?? null) !== (answer.text_response ?? null)) return null;
+  // The API may return a different option order; compare without mutating either array.
+  const actual = [...(saved.selected_option_ids ?? [])].sort();
+  const requested = [...(answer.selected_option_ids ?? [])].sort();
+  return actual.length === requested.length && actual.every((id, index) => id === requested[index])
+    ? saved : null;
 }
 
 export function submissionFeedback(

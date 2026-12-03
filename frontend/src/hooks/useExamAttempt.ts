@@ -9,7 +9,7 @@ import { createExamSaveQueue, type ExamSaveState } from "@/lib/exam-save-queue";
 import { createRecoveryJournal, recoveryAccount, canRestoreRecoveryCopy, type RecoveryCopy } from "@/lib/exam-recovery-journal";
 import { submitExam } from "@/lib/exam-submission";
 import { deriveQuestionStates } from "@/lib/question-states";
-import { answerValidationMessage, buildAnswerSubmission, isMatchingSubmission, isWrittenQuestion, submissionFeedback } from "@/lib/exam-response";
+import { answerValidationMessage, buildAnswerSubmission, findConfirmedSubmission, isMatchingSubmission, isWrittenQuestion, submissionFeedback } from "@/lib/exam-response";
 import { validEssayDraft } from "@/lib/exam-draft-text";
 import type {
   ExamAttempt,
@@ -17,7 +17,7 @@ import type {
   FeedbackEntry,
 } from "@/types/exam-api.types";
 import { useRouter } from "next/navigation";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
 type LoadStatus = "loading" | "ready" | "error";
 type FlagRequest = { attemptId: string; questionId: string };
@@ -79,7 +79,9 @@ export function useExamAttempt(attemptId: string) {
   const [flagErrors, setFlagErrors] = useState<Record<string, string>>({});
   const flagRequestRef = useRef<FlagRequest | null>(null);
 
-  useEffect(() => {
+  // A cached route can retain React state while its effects are disconnected.
+  // Invalidate the loaded snapshot at the same lifecycle boundary as its queue.
+  useLayoutEffect(() => {
     if (!ready || !token) return;
     let cancelled = false;
     let scopedQueue: ScopedQueue | null = null;
@@ -237,6 +239,9 @@ export function useExamAttempt(attemptId: string) {
 
     return () => {
       cancelled = true;
+      // Force the restored route through its loading gate before showing answers
+      // or completion status again. Pending device copies remain in the journal.
+      setLoadedAttempt(null);
       scopedQueue?.queue.dispose();
       if (queueRef.current === scopedQueue) queueRef.current = null;
       if (recoveryRef.current === recovery) recoveryRef.current = null;
@@ -550,7 +555,8 @@ export function useExamAttempt(attemptId: string) {
           handleError(error);
           return;
         }
-        if (isEssay && error instanceof ApiError && error.status === 409) {
+        if (error instanceof ApiError && error.status === 409 &&
+            (isEssay || queueRef.current?.revision.current() !== undefined)) {
           // A lost POST acknowledgement can look like a stale revision. Read the
           // authoritative locked answer; only advance by exactly one confirmed write.
           const revision = queueRef.current?.revision;
@@ -559,17 +565,22 @@ export function useExamAttempt(attemptId: string) {
             const latest = await getExam(attemptId, token);
             if (!stillCurrent(queue)) return;
             if (latest.attempt_id !== attemptId) throw new Error("Unexpected exam response.");
-            const saved = latest.questions.find((question) => question.id === questionId)?.response;
-            if (saved?.is_submitted && saved.question_version_id === questionId &&
-                (expected === undefined || (latest.status === "in_progress" && latest.recovery_revision === expected + 1 && saved.text_response === text))) {
+            // Preserve the legacy unversioned essay behavior. Versioned attempts
+            // require matching content and exactly one confirmed revision advance.
+            const saved = expected === undefined
+              ? latest.questions.find((question) => question.id === questionId)?.response
+              : findConfirmedSubmission(latest, attemptId, questionId, expected, answer);
+            if (saved?.is_submitted && saved.question_version_id === questionId) {
               revision?.confirm(expected, latest.recovery_revision);
               submittedRef.current = { ...submittedRef.current, [questionId]: true };
               setSubmittedMap(submittedRef.current);
-              textRef.current = { ...textRef.current, [questionId]: saved.text_response ?? "" };
-              setTextAnswersMap(textRef.current);
+              if (isTextAnswer) {
+                textRef.current = { ...textRef.current, [questionId]: saved.text_response ?? "" };
+                setTextAnswersMap(textRef.current);
+              }
               setFeedbackMap((previous) => ({ ...previous, [questionId]: submissionFeedback(type) }));
               setSubmissionNotices((previous) => ({ ...previous, [questionId]: "This answer was already submitted. The saved response is shown below." }));
-              if (saved.text_response !== text) setUnsentDrafts((previous) => ({ ...previous, [questionId]: text }));
+              if (isEssay && saved.text_response !== text) setUnsentDrafts((previous) => ({ ...previous, [questionId]: text }));
               if (latest.status === "submitted") setLoadedAttempt({ id: attemptId, token, status: "submitted", reloadKey });
               return;
             }
@@ -580,7 +591,13 @@ export function useExamAttempt(attemptId: string) {
           if (!stillCurrent(queue)) return;
           if (expected !== undefined) {
             queue.retainConflict({ kind: "draft", questionVersionId: questionId,
-              answer: { selected_option_ids: null, text_response: text } },
+              answer: {
+                selected_option_ids: isTextAnswer
+                  ? null
+                  : answer.selected_option_ids ?? null,
+                text_response: isTextAnswer ? text : null,
+              },
+            },
               new ApiError(409, recoveryConflictMessage, { code: "RECOVERY_REVISION_CONFLICT" }));
             setSubmitError(recoveryConflictMessage);
           } else {
@@ -635,10 +652,6 @@ export function useExamAttempt(attemptId: string) {
       if (!stillCurrent(queue)) return;
       if (error instanceof ApiError && error.status === 401) {
         handleError(error);
-        return;
-      }
-      if (isRecoveryRevisionConflict(error) && !questions.some((question) => question.question_type === "essay")) {
-        setFinishError(recoveryConflictMessage);
         return;
       }
       if (error instanceof ApiError && error.status === 409) {

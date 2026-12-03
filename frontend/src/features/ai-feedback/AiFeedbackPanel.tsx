@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useLayoutEffect, useMemo, useState } from "react";
 import {
   AlertCircle,
   ClipboardCheck,
@@ -71,7 +71,9 @@ export default function AiFeedbackPanel({ audience, attemptId, questionId, token
   // Never display a result from a previous question or authentication scope.
   const view = stored?.scope === scope ? stored.view : loading;
 
-  useEffect(() => {
+  // Disconnect and invalidate feedback before a cached route can be revealed.
+  // Matching props alone do not establish that a restored view is authorized.
+  useLayoutEffect(() => {
     let active = true;
     let reads = 0;
     let pollTimer: ReturnType<typeof setTimeout> | undefined;
@@ -112,6 +114,9 @@ export default function AiFeedbackPanel({ audience, attemptId, questionId, token
       clearTimeout(pollTimer);
       clearTimeout(timeout);
       controller?.abort();
+      // A restored panel must wait for a fresh authorized read, even when its
+      // audience, attempt, question and token have not changed.
+      setStored(null);
     };
   }, [scope]);
 
