@@ -46,14 +46,14 @@ export default function AuditLogEventDetails({ event, onFilterActor }: Props) {
             )}
             <p className="text-xs text-brand-text/80">Result: {outcomeLabel(event)}</p>
             <dl className="min-w-0 space-y-3 border-t border-brand-border pt-3">
-              <Reference label="Actor ID" value={event.actor_id} />
+              <Reference label="User ID" value={event.actor_id} />
               <Reference label={`${targetTypeLabel(event.target_type)} ID`} value={event.target_id} />
               <Reference label="Event ID" value={event.id} />
             </dl>
             {event.actor_id && (
               <button type="button" className={auditCompactSecondary}
                 onClick={() => { if (event.actor_id) onFilterActor(event.actor_id); }}>
-                Filter by this actor
+                Filter by this user
               </button>
             )}
           </div>

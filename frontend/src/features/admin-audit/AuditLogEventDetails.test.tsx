@@ -27,7 +27,7 @@ describe("audit event details", () => {
     expect(screen.getByText("actor-id")).toBeTruthy();
     expect(screen.getByText("question-id")).toBeTruthy();
     expect(screen.getByText("Current question type: Short answer")).toBeTruthy();
-    await user.click(screen.getByRole("button", { name: "Filter by this actor" }));
+    await user.click(screen.getByRole("button", { name: "Filter by this user" }));
     expect(filter).toHaveBeenCalledWith("actor-id");
     await user.click(toggle);
     expect(screen.queryByText("actor-id")).toBeNull();
@@ -35,7 +35,7 @@ describe("audit event details", () => {
   it("shows no actor filter for unknown attempts", async () => {
     render(<AuditLogEventDetails event={{ ...event, actor_id: null, target_id: null }} onFilterActor={vi.fn()} />);
     await userEvent.click(screen.getByRole("button", { name: "View details" }));
-    expect(screen.queryByRole("button", { name: "Filter by this actor" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Filter by this user" })).toBeNull();
     expect(screen.getAllByText("Unavailable")).toHaveLength(2);
   });
   it("labels current context and falls back honestly", () => {

@@ -15,10 +15,10 @@ export function validateAuditFilters(value: AuditLogFiltersValue): string | null
     return "Start date must be on or before end date.";
   }
   if (value.actor_search.trim().length > 255) {
-    return "Actor search must be 255 characters or fewer.";
+    return "User search must be 255 characters or fewer.";
   }
   if (value.actor_id.trim() && !uuid.test(value.actor_id.trim())) {
-    return "Enter the administrator's full ID (UUID).";
+    return "Enter the user's full ID (UUID).";
   }
   return null;
 }

@@ -11,7 +11,7 @@ describe("audit filters", () => {
   it("normalizes names, email addresses and pasted exact UUIDs", () => {
     expect(normalizeAuditFilters({ ...emptyAuditFilters, actor_search: "  Name  " }).actor_search).toBe("Name");
     expect(validateAuditFilters({ ...emptyAuditFilters, actor_search: "person@example.test" })).toBeNull();
-    expect(validateAuditFilters({ ...emptyAuditFilters, actor_search: "x".repeat(256) })).toMatch(/255/);
+    expect(validateAuditFilters({ ...emptyAuditFilters, actor_search: "x".repeat(256) })).toBe("User search must be 255 characters or fewer.");
     const id = "00000000-0000-4000-8000-000000000000";
     expect(normalizeAuditFilters({ ...emptyAuditFilters, actor_search: id })).toMatchObject({ actor_id: id, actor_search: "" });
   });
@@ -22,7 +22,7 @@ describe("audit filters", () => {
       .toMatch(/valid start date/);
   });
   it("validates full UUIDs before sending them to the API", () => {
-    expect(validateAuditFilters({ ...emptyAuditFilters, actor_id: "not-an-id" })).toMatch(/full ID/);
+    expect(validateAuditFilters({ ...emptyAuditFilters, actor_id: "not-an-id" })).toBe("Enter the user's full ID (UUID).");
     expect(validateAuditFilters({ ...emptyAuditFilters, actor_id: "00000000-0000-4000-8000-000000000000" })).toBeNull();
   });
 });

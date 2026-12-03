@@ -34,7 +34,7 @@ describe("AuditLogMobileCards", () => {
     const filter = vi.fn();
     render(<AuditLogMobileCards events={[event]} onFilterActor={filter} />);
     await user.click(screen.getByRole("button", { name: "View details" }));
-    await user.click(screen.getByRole("button", { name: "Filter by this actor" }));
+    await user.click(screen.getByRole("button", { name: "Filter by this user" }));
     expect(filter).toHaveBeenCalledWith(event.actor_id);
   });
 });

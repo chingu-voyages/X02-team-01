@@ -54,7 +54,7 @@ export async function checkContributorQueue(
   const item = await readQueue(page, token, target);
   expect(item.ai_suggested_score ?? null).toBeNull();
   await openQueue(page, origin, target);
-  await expect(page.getByText("AI suggested score · Provisional", { exact: true })).toHaveCount(0);
+  await expect(page.getByText("AI suggested score · Not Final", { exact: true })).toHaveCount(0);
 }
 
 export async function checkAdministratorQueue(
@@ -83,7 +83,7 @@ export async function checkAdministratorQueue(
     await openQueue(page, learner.url(), target);
 
     const card = reviewCard(page, target);
-    await expect(card.getByText("AI suggested score · Provisional", { exact: true })).toBeVisible();
+    await expect(card.getByText("AI suggested score · Not Final", { exact: true })).toBeVisible();
     await expect(card.getByText("1 / 2", { exact: true })).toBeVisible();
     await expect(card.getByText("Not an official grade", { exact: true })).toBeVisible();
 

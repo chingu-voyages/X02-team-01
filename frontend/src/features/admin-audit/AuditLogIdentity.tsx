@@ -16,7 +16,7 @@ export default function AuditLogIdentity({ id, displayName, currentRole }: Props
         {actorInitials(name)}
       </span>
       <div className="min-w-0 space-y-0.5 wrap-anywhere">
-        <p className="font-semibold text-brand-text">{name || (id ? "Account unavailable" : "Unknown actor")}</p>
+        <p className="font-semibold text-brand-text">{name || (id ? "Account unavailable" : "Unknown user")}</p>
         {role && <p className="text-xs text-brand-text/70">Current role: {role}</p>}
       </div>
     </div>

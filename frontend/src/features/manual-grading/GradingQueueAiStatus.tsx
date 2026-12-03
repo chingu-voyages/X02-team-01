@@ -26,7 +26,7 @@ export default function GradingQueueAiStatus({ item, canSeeAiScore }: {
       </div>
       {score !== null && (
         <div className="mt-2 border-t border-brand-border pt-2">
-          <p className="text-xs font-medium text-brand-text/80">AI suggested score · Provisional</p>
+          <p className="text-xs font-medium text-brand-text/80">AI suggested score · Not Final</p>
           <p className="text-lg font-semibold tabular-nums text-brand-primary">{score} / {item.max_points}</p>
           <p className="text-xs text-brand-text/75">Not an official grade</p>
         </div>

@@ -62,15 +62,15 @@ export default function AuditLogFilters({ draft, error, onChange, onApply, onCle
         </label>
         <div className="min-w-0 sm:col-span-2">
           <label htmlFor="audit-actor-id" className="mb-1.5 block text-sm font-semibold text-brand-text">
-            Actor
+            User
           </label>
           <input id="audit-actor-id" className={fieldClass} type="search" spellCheck={false} autoComplete="off" maxLength={255}
             placeholder="Search by name or email" aria-describedby="audit-actor-hint"
             value={draft.actor_id || draft.actor_search} onChange={(event) => onChange("actor_search", event.target.value)} />
           <p id="audit-actor-hint" className="mt-1.5 text-xs text-brand-text/70">
             {draft.actor_id
-              ? "Exact actor selected. Edit this field to search for another person."
-              : "Search by name or email, or paste a full actor ID. You can also select an actor from the activity history."}
+              ? "User selected. Edit this field to search for another person."
+              : "Search by name or email, or paste a full user ID. You can also select a user from the activity history."}
           </p>
         </div>
       </div>

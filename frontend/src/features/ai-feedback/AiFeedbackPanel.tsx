@@ -153,7 +153,7 @@ export default function AiFeedbackPanel({ audience, attemptId, questionId, token
           </p>
         </div>
         <span className="rounded-full bg-brand-secondary px-2.5 py-1 text-xs font-bold text-brand-primary-dark">
-          Provisional
+          Not Final
         </span>
       </div>
 

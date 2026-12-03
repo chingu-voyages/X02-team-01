@@ -20,7 +20,7 @@ export default function AuditLogTable({ events, onFilterActor }: Props) {
         <thead className="bg-brand-surface text-xs font-bold uppercase tracking-wide text-brand-text/75">
           <tr>
             <th scope="col" className="w-[19%] px-4 py-3">When (UTC)</th>
-            <th scope="col" className="w-[28%] px-4 py-3">Actor</th>
+            <th scope="col" className="w-[28%] px-4 py-3">User</th>
             <th scope="col" className="w-[35%] px-4 py-3">Activity</th>
             <th scope="col" className="w-[18%] px-4 py-3">Outcome</th>
           </tr>
