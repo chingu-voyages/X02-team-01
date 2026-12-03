@@ -20,6 +20,7 @@ import {
   submitManagedQuestion,
 } from "@/lib/admin-question-api";
 import type { AdminQuestionDetail } from "@/types/admin-question-api.types";
+import { canEditBankQuestion, questionBankStatus } from "@/lib/question-workflow";
 
 type Role = "learner" | "contributor" | "administrator" | null;
 type Action = "submit" | "start" | "publish" | "changes" | "reject" | "retire";
@@ -409,9 +410,8 @@ export default function QuestionReviewActions({
     !rejected &&
     question.publication_status === "draft" &&
     question.review_status === "in_review";
-  const canEdit =
-    !rejected && !retired && ((draft && (admin || owner)) || (published && admin));
-  const changesRequested = draft && Boolean(question.review_note?.trim());
+  const canEdit = canEditBankQuestion(question, role, userId);
+  const changesRequested = questionBankStatus(question) === "Changes Requested";
   const canResubmitAdminDraft =
     admin && changesRequested && Boolean(userId) && userId === question.created_by_id;
 

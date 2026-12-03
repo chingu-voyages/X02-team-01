@@ -171,6 +171,20 @@ describe("QuestionDetailScreen", () => {
     expect(screen.getByText("Current version v2")).toBeTruthy();
   });
 
+  it("uses the same returned status in the question badge and record history", async () => {
+    mockedGetQuestion.mockResolvedValue({
+      ...writtenQuestion,
+      review_status: "pending",
+      publication_status: "draft",
+      review_note: "Clarify the rubric.",
+    });
+    render(<QuestionDetailScreen />);
+    await screen.findByText(writtenQuestion.question_text);
+    expect(screen.getAllByText("Changes Requested", { exact: true })).toHaveLength(3);
+    expect(screen.getByText("Status: Changes Requested")).toBeTruthy();
+    expect(screen.queryByText("pending", { exact: true })).toBeNull();
+  });
+
   it("hides the old question while another question loads", async () => {
     const nextQuestion = {
       ...writtenQuestion,

@@ -23,6 +23,8 @@ import { getManagedQuestion } from "@/lib/admin-question-api";
 import { ApiError } from "@/lib/api-client";
 import type { AdminQuestionDetail } from "@/types/admin-question-api.types";
 import { shortQuestionId } from "@/lib/question-form-utils";
+import { questionBankStatus as publicationLabel, questionReviewLabel } from "@/lib/question-workflow";
+import QuestionWorkflowBadge from "./QuestionWorkflowBadge";
 
 type LoadStatus = "loading" | "ready" | "error";
 type SessionRole = "learner" | "contributor" | "administrator";
@@ -33,62 +35,38 @@ function questionTypeLabel(type: AdminQuestionDetail["question_type"]): string {
   return "Short Answer";
 }
 
-function publicationLabel(question: AdminQuestionDetail): string {
-  if (question.publication_status === "retired") return "Retired";
-  if (question.review_status === "rejected") return "Rejected";
-  if (question.publication_status === "inactive") return "Inactive";
-  if (question.publication_status === "active") return "Published";
-  if (question.review_status === "submitted") return "Submitted";
-  if (question.review_status === "in_review") return "In Review";
-  if (question.review_status === "pending" && question.review_note) {
-    return "Changes Requested";
-  }
-  return "Draft";
-}
-
-function publicationBadgeClasses(question: AdminQuestionDetail): string {
-  if (question.publication_status === "active") {
-    return "border-emerald-200 bg-emerald-50 text-emerald-800";
-  }
-  if (question.review_status === "rejected") {
-    return "border-red-200 bg-red-50 text-red-800";
-  }
-  if (
-    question.publication_status === "retired" ||
-    question.publication_status === "inactive"
-  ) {
-    return "border-brand-border bg-brand-surface/80 text-brand-text/70";
-  }
-  return "border-brand-accent/40 bg-brand-accent-tint text-amber-950";
-}
-
 function statusSpotlightClasses(question: AdminQuestionDetail): {
   card: string;
   dot: string;
   badge: string;
 } {
-  if (question.publication_status === "active") {
+  const status = publicationLabel(question);
+  if (status === "Published") {
     return {
       card: "border-emerald-200 bg-emerald-50/80 text-emerald-950",
       dot: "bg-emerald-600",
       badge: "border-emerald-200 bg-white text-emerald-800",
     };
   }
-  if (question.review_status === "rejected") {
+  if (status === "Rejected") {
     return {
       card: "border-red-200 bg-red-50/85 text-red-950",
       dot: "bg-red-600",
       badge: "border-red-200 bg-white text-red-800",
     };
   }
-  if (
-    question.publication_status === "retired" ||
-    question.publication_status === "inactive"
-  ) {
+  if (status === "Retired" || status === "Inactive" || status === "Draft") {
     return {
       card: "border-brand-border bg-brand-surface/70 text-brand-text",
       dot: "bg-brand-text/45",
       badge: "border-brand-border bg-white text-brand-text/75",
+    };
+  }
+  if (status === "Approved Draft") {
+    return {
+      card: "border-brand-secondary bg-brand-surface text-brand-primary",
+      dot: "bg-brand-primary",
+      badge: "border-brand-secondary bg-white text-brand-primary",
     };
   }
   return {
@@ -322,13 +300,7 @@ export default function QuestionDetailScreen() {
               {retired ? "Status: Retired / Inactive" : "Question"}
             </p>
 
-            <span
-              className={`rounded-full border px-2.5 py-0.5 text-xs font-bold ${publicationBadgeClasses(
-                question,
-              )}`}
-            >
-              {publicationLabel(question)}
-            </span>
+            <QuestionWorkflowBadge status={publicationLabel(question)} />
           </div>
 
           <h2 className="mt-3 text-lg font-bold leading-relaxed text-brand-text sm:text-xl">
@@ -535,8 +507,8 @@ export default function QuestionDetailScreen() {
                 <span>Review status</span>
               </p>
 
-              <p className="mt-1.5 text-sm font-semibold capitalize text-brand-text">
-                {question.review_status.replace(/_/g, " ")}
+              <p className="mt-1.5 text-sm font-semibold text-brand-text">
+                {questionReviewLabel(question)}
               </p>
             </div>
 

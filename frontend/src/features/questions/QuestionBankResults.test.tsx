@@ -33,6 +33,7 @@ const approvedDraft: AdminQuestionBankItem = { ...draft, review_status: "approve
 
 const cases: { label: string; question: AdminQuestionBankItem; admin: boolean; owner: boolean }[] = [
   { label: "Draft", question: draft, admin: true, owner: true },
+  { label: "Changes Requested", question: { ...draft, changes_requested: true }, admin: true, owner: true },
   { label: "Published", question: published, admin: true, owner: false },
   { label: "Submitted", question: submitted, admin: false, owner: false },
   { label: "In Review", question: reviewing, admin: false, owner: false },

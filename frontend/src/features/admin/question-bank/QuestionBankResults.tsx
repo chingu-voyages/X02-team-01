@@ -10,69 +10,10 @@ import {
   Pencil,
 } from "lucide-react";
 import type { AdminQuestionBankItem } from "@/types/admin-question-api.types";
+import { canEditBankQuestion, questionBankStatus } from "@/lib/question-workflow";
+import QuestionWorkflowBadge from "./QuestionWorkflowBadge";
 
-export function questionBankStatus(
-  question: Pick<AdminQuestionBankItem, "publication_status" | "review_status" | "changes_requested">,
-): string {
-  if (question.publication_status === "retired") return "Retired";
-  if (question.review_status === "rejected") return "Rejected";
-  if (question.publication_status === "inactive") return "Inactive";
-  if (question.publication_status === "active") return "Published";
-  if (question.review_status === "submitted") return "Submitted";
-  if (question.review_status === "in_review") return "In Review";
-  if (question.review_status === "approved") return "Approved Draft";
-  if (question.review_status === "pending" && question.changes_requested) {
-    return "Changes Requested";
-  }
-  return "Draft";
-}
-
-// Match the detail page's current lifecycle and ownership affordances.
-// These checks control presentation, never API authorization.
-export function canEditBankQuestion(
-  question: Pick<
-    AdminQuestionBankItem,
-    "publication_status" | "review_status" | "created_by_id"
-  >,
-  role: string | null | undefined,
-  userId: string | null,
-): boolean {
-  if (
-    question.review_status === "rejected" ||
-    question.publication_status === "inactive" ||
-    question.publication_status === "retired"
-  ) {
-    return false;
-  }
-  if (question.publication_status === "active") {
-    return role === "administrator";
-  }
-  return (
-    question.publication_status === "draft" &&
-    question.review_status === "pending" &&
-    (role === "administrator" ||
-      (role === "contributor" &&
-        Boolean(userId) &&
-        question.created_by_id === userId))
-  );
-}
-
-function statusClasses(status: string): string {
-  switch (status) {
-    case "Published":
-      return "border-emerald-200 bg-emerald-50 text-emerald-800";
-    case "Submitted":
-    case "In Review":
-    case "Changes Requested":
-      return "border-brand-accent/40 bg-brand-accent-tint text-amber-950";
-    case "Approved Draft":
-      return "border-brand-secondary bg-brand-surface text-brand-primary";
-    case "Rejected":
-      return "border-red-200 bg-red-50 text-red-800";
-    default:
-      return "border-brand-border bg-brand-surface/70 text-brand-text/85";
-  }
-}
+export { canEditBankQuestion, questionBankStatus };
 
 function dateLabel(value: string): string {
   const date = new Date(value);
@@ -242,13 +183,7 @@ export default function QuestionBankResults({
 
                   <td role="cell" className={cell}>
                     <span className={mobileLabel}>Status</span>
-                    <span
-                      className={`inline-flex max-w-full rounded-full border px-2.5 py-0.5 text-center text-xs font-bold leading-5 ${statusClasses(
-                        status,
-                      )}`}
-                    >
-                      {status}
-                    </span>
+                    <QuestionWorkflowBadge status={status} />
                   </td>
 
                   <td role="cell" className={cell}>
