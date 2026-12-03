@@ -4,9 +4,11 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from hashlib import sha256
 from uuid import UUID
 
 from pydantic import ValidationError
+from sqlalchemy import text
 from sqlmodel import Session, select
 
 from app.core.roles import UserRole
@@ -65,6 +67,7 @@ def commit_question_import_batch(
         select(QuestionImportBatch)
         .where(QuestionImportBatch.id == batch_id)
         .with_for_update()
+        .execution_options(populate_existing=True)
     ).first()
 
     if batch is None or (
@@ -77,6 +80,7 @@ def commit_question_import_batch(
             select(QuestionImportRow)
             .where(QuestionImportRow.batch_id == batch.id)
             .order_by(QuestionImportRow.row_number)
+            .execution_options(populate_existing=True)
         ).all()
     )
 
@@ -122,35 +126,39 @@ def commit_question_import_batch(
             "Import now contains duplicate question identities"
         )
 
-    existing_fingerprints = _existing_question_fingerprints(session)
+    try:
+        _lock_import_fingerprints(session, fingerprints)
 
-    stale_duplicates = [
-        row.row_number
-        for row in rows
-        if row.content_fingerprint in existing_fingerprints
-    ]
+        existing_fingerprints = _existing_question_fingerprints(session)
 
-    if stale_duplicates:
-        joined = ", ".join(str(value) for value in stale_duplicates)
+        stale_duplicates = [
+            row.row_number
+            for row in rows
+            if row.content_fingerprint in existing_fingerprints
+        ]
 
-        raise QuestionImportCommitConflictError(
-            "Question-bank state changed after validation; "
-            f"duplicate rows now exist: {joined}"
+        if stale_duplicates:
+            joined = ", ".join(str(value) for value in stale_duplicates)
+
+            raise QuestionImportCommitConflictError(
+                "Question-bank state changed after validation; "
+                f"duplicate rows now exist: {joined}"
+            )
+
+        assets = list(
+            session.exec(
+                select(QuestionImportAsset).where(
+                    QuestionImportAsset.batch_id == batch.id
+                )
+            ).all()
         )
 
-    assets = list(
-        session.exec(
-            select(QuestionImportAsset).where(QuestionImportAsset.batch_id == batch.id)
-        ).all()
-    )
+        asset_by_id = {asset.id: asset for asset in assets}
 
-    asset_by_id = {asset.id: asset for asset in assets}
+        now = datetime.now(UTC)
+        created_ids: list[UUID] = []
+        used_asset_ids: set[UUID] = set()
 
-    now = datetime.now(UTC)
-    created_ids: list[UUID] = []
-    used_asset_ids: set[UUID] = set()
-
-    try:
         batch.status = "importing"
         session.add(batch)
 
@@ -260,14 +268,41 @@ def commit_question_import_batch(
     )
 
 
+def _lock_import_fingerprints(session: Session, fingerprints: list[str]) -> None:
+    """Serialize overlapping PostgreSQL imports until commit or rollback."""
+    if session.get_bind().dialect.name == "sqlite":
+        # SQLite is used by the sequential API tests; it has no advisory locks.
+        return
+
+    # Namespace the lock keys and sort the actual signed bigint values so
+    # overlapping batches always acquire locks in the same order.
+    keys = {
+        int.from_bytes(
+            sha256(f"jhep:question-import:{fingerprint}".encode()).digest()[:8],
+            byteorder="big",
+            signed=True,
+        )
+        for fingerprint in fingerprints
+    }
+    for key in sorted(keys):
+        session.execute(
+            text("SELECT pg_advisory_xact_lock(CAST(:key AS bigint))"),
+            {"key": key},
+        )
+
+
 def _existing_question_fingerprints(
     session: Session,
 ) -> set[str]:
     rows = session.exec(
         select(
-            Question,
-            QuestionVersion,
-        ).join(
+            Question.certification_id,
+            Question.category_id,
+            QuestionVersion.question_type,
+            QuestionVersion.question_text,
+        )
+        .select_from(Question)
+        .join(
             QuestionVersion,
             QuestionVersion.question_id == Question.id,
         )
@@ -275,13 +310,10 @@ def _existing_question_fingerprints(
 
     return {
         question_content_fingerprint(
-            certification_id=(question.certification_id),
-            category_id=(question.category_id),
-            question_type=(version.question_type),
-            question_text=(version.question_text),
+            certification_id=certification_id,
+            category_id=category_id,
+            question_type=question_type,
+            question_text=question_text,
         )
-        for (
-            question,
-            version,
-        ) in rows
+        for certification_id, category_id, question_type, question_text in rows
     }
