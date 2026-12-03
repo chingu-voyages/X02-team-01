@@ -141,7 +141,14 @@ describe("Users & Access — JHEP-207", () => {
     await user.click(within(dialog).getByRole("checkbox", { name: /Grade short answers/ }));
     await user.click(within(dialog).getByRole("checkbox", { name: /Grade essays/ }));
     await user.click(save);
-    expect(grading).toHaveBeenCalledExactlyOnceWith("admin-token", contributor.id, { grade_short_answers: true, grade_essays: false });
+    expect(grading).toHaveBeenCalledExactlyOnceWith("admin-token", contributor.id, {
+      grade_short_answers: true,
+      grade_essays: false,
+      expected_permissions: {
+        grade_short_answers: false,
+        grade_essays: true,
+      },
+    });
     expect(await screen.findByText(/grading permissions were saved/)).toBeTruthy();
     expect(await screen.findByText("Grades: short answers")).toBeTruthy();
   });
