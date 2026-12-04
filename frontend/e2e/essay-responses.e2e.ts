@@ -44,7 +44,7 @@ async function expectSavedPosition(page: Page, readAttempt: () => Promise<ExamAt
 
 async function openReview(page: Page, attemptId: string) {
   await page.goto(`/exams/${attemptId}/review`);
-  await expect(page.getByRole("heading", { name: "Review answers", exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Question breakdown", exact: true })).toBeVisible();
   return page.getByRole("list", { name: "Completed exam questions", exact: true });
 }
 
@@ -187,7 +187,7 @@ for (const mode of ["immediate", "deferred"] as const) {
     const review = await openReview(page, attempt.attempt_id);
     for (const essay of essays) {
       const row = review.getByRole("listitem").filter({ has: page.getByRole("heading", { name: `Question ${essay.position}`, exact: true }) });
-      await expect(row.getByText("Pending Grading", { exact: true })).toBeVisible();
+      await expect(row.getByText("Awaiting manual review", { exact: true })).toBeVisible();
     }
     await expectNoHorizontalOverflow(page);
     const beforeReview = await readAttempt();
@@ -203,7 +203,7 @@ for (const mode of ["immediate", "deferred"] as const) {
     expect(denied.status()).toBe(404);
     expect(await denied.json()).toEqual({ detail: "Exam attempt not found" });
 
-    await review.getByRole("link", { name: `Review question ${finishOn.position}: Pending Grading`, exact: true }).click();
+    await review.getByRole("link", { name: `Review question ${finishOn.position}`, exact: true }).click();
     await expect(page).toHaveURL(new RegExp(`${detailPath}$`));
     await expectEssayReviewContent(page, finishOn, attempt.questions.length, longText, "Pending Grading");
     await expect(page.getByText(/Your answer is awaiting manual grading/)).toBeVisible();
@@ -228,9 +228,8 @@ for (const mode of ["immediate", "deferred"] as const) {
     expect(responseFor(afterReview, finishOn)).toEqual(responseFor(beforeReview, finishOn));
     expect(await readResults()).toEqual(results);
     await page.getByRole("link", { name: "Back to questions", exact: true }).click();
-    await expect(page.getByRole("heading", { name: "Review answers", exact: true })).toBeVisible();
-    await page.getByRole("link", { name: "Back to Results", exact: true }).click();
-    await expect(page).toHaveURL(new RegExp(`/exams/${attempt.attempt_id}/results$`));
+    await expect(page.getByRole("heading", { name: "Question breakdown", exact: true })).toBeVisible();
+    await expect(page).toHaveURL(new RegExp(`/exams/${attempt.attempt_id}/results/?#question-breakdown$`));
     await testInfo.attach("pending-results", { body: await page.screenshot({ fullPage: true }), contentType: "image/png" });
 
     const queue = await page.request.get(queuePath, { headers: reviewerHeaders });
@@ -251,7 +250,9 @@ for (const mode of ["immediate", "deferred"] as const) {
     await expectNoHorizontalOverflow(page);
     const updatedReview = await openReview(page, attempt.attempt_id);
     const gradedRow = updatedReview.getByRole("listitem").filter({ has: page.getByRole("heading", { name: `Question ${finishOn.position}`, exact: true }) });
-    await expect(gradedRow.getByText("Manually graded", { exact: true })).toBeVisible();
+    await page.getByLabel("Filter by status", { exact: true }).selectOption("manually_graded");
+    await expect(gradedRow.getByText("Partial credit", { exact: true })).toBeVisible();
+    await expect(gradedRow.getByText("Score: 1/2", { exact: true })).toBeVisible();
     const gradedDetail = await readEssayReview(page, detailPath, headers);
     expect(gradedDetail).toMatchObject({
       question_status: "manually_graded",
@@ -259,7 +260,7 @@ for (const mode of ["immediate", "deferred"] as const) {
       grading: { outcome: "manually_graded", points_earned: 1, max_points: 2, feedback: "Clear explanation. Add more detail about recovery." },
     });
     expect(gradedDetail.submitted_response).toEqual(pendingDetail.submitted_response);
-    await gradedRow.getByRole("link", { name: `Review question ${finishOn.position}: Manually graded`, exact: true }).click();
+    await gradedRow.getByRole("link", { name: `Review question ${finishOn.position}`, exact: true }).click();
     await expectEssayReviewContent(page, finishOn, attempt.questions.length, longText, "Manually graded");
     const feedback = page.getByRole("region", { name: "Grader feedback", exact: true });
     await expect(feedback.getByText("Score: 1 / 2", { exact: true })).toBeVisible();

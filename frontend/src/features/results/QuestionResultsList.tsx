@@ -202,7 +202,7 @@ export default function QuestionResultsList({
           </Button>
         </div>
       )}
-      <ul className="min-w-0 space-y-4 p-4 sm:p-6">
+      <ul aria-label="Completed exam questions" className="min-w-0 space-y-4 p-4 sm:p-6">
         {visibleQuestions.map((question) => {
           const tone = getOutcomeTone(question);
           const styles = cardToneStyles[tone];
@@ -226,9 +226,9 @@ export default function QuestionResultsList({
                   <span className="inline-flex size-6 items-center justify-center rounded-full bg-brand-primary text-xs font-bold text-white">
                     {question.position}
                   </span>
-                  <p className="text-sm font-bold text-brand-text">
+                  <h3 className="text-sm font-bold text-brand-text">
                     Question {question.position}
-                  </p>
+                  </h3>
                 </div>
 
                 <div className="flex flex-wrap items-center gap-2">
