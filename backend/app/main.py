@@ -78,7 +78,7 @@ def validate_email_transport() -> None:
 # TOP level as {"code", "message"} — the RegisterForm reads `data.message`
 # (JHEP-99 compatibility). Exam endpoints keep their {"detail": {...}} shape.
 @app.exception_handler(CodedAuthError)
-async def coded_auth_error_handler(request: Request, exc: CodedAuthError):
+async def coded_auth_error_handler(_request: Request, exc: CodedAuthError):
     return JSONResponse(
         status_code=exc.status_code,
         content={"code": exc.code, "message": exc.message},

@@ -120,15 +120,6 @@ def get_registration_service(
     return RegistrationService(session)
 
 
-def get_password_reset_service(
-    session: Annotated[Session, Depends(get_session)],
-) -> None:
-    """The password-reset service functions are module-level; this
-    provider exists so the reset endpoints share the request-scoped
-    session dependency with the rest of the auth surface."""
-    return None
-
-
 def _learner_out(user: User) -> LearnerOut:
     """Confirmed response shape (serialised as `fullName` for the JHEP-99
     form); never any password or hash."""
@@ -368,7 +359,7 @@ def _login_with_capacity(
 
 @router.post("/logout", status_code=status.HTTP_200_OK)
 def logout(
-    subject: Annotated[str, Depends(get_current_subject)],
+    _subject: Annotated[str, Depends(get_current_subject)],
 ) -> dict:
     """AC2: stateless logout — the client discards the token.
 
@@ -437,14 +428,6 @@ def reset_account_password(
         ) from exc
 
     return {"message": "Password updated. Sign in with your new password."}
-
-
-def get_mfa_context(
-    session: Annotated[Session, Depends(get_session)],
-) -> None:
-    """The MFA service functions are module-level; this provider keeps
-    the endpoints on the request-scoped session dependency."""
-    return None
 
 
 @router.post("/mfa/enroll/setup", status_code=status.HTTP_200_OK)
@@ -527,7 +510,6 @@ def mfa_enroll_verify(
 
 @router.post("/mfa/verify", status_code=status.HTTP_200_OK)
 def mfa_verify(
-    request: Request,
     payload: dict,
     session: Annotated[Session, Depends(get_session)],
     credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(bearer_scheme)],
