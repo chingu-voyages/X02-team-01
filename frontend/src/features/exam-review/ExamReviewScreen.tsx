@@ -9,50 +9,24 @@ import { ApiError } from "@/lib/api-client";
 import { getCompletedExamReview } from "@/lib/exam-review";
 import { questionReviewHref } from "@/lib/exam-question-review";
 import QuestionReviewStatus, { statusInfo } from "./QuestionReviewStatus";
+import QuestionReviewControls, { type ReviewStatusFilter } from "./QuestionReviewControls";
 import {
-  reviewStatuses,
   type CompletedExamReview,
   type ReviewQuestion,
-  type ReviewStatus,
 } from "@/types/exam-review.types";
 
 function ReviewQuestions({ questions, attemptId }: { questions: ReviewQuestion[]; attemptId: string }) {
-  const [filter, setFilter] = useState<ReviewStatus | "all">("all");
+  const [filter, setFilter] = useState<ReviewStatusFilter>("all");
   const visible = filter === "all" ? questions : questions.filter((question) => question.status === filter);
 
   return (
     <section aria-labelledby="review-questions-heading" className="min-w-0 space-y-4">
-      <dl className="grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-6">
-        {reviewStatuses.map((status) => (
-          <div key={status} className="min-w-0 rounded-xl border border-brand-border bg-white p-3">
-            <dt className="wrap-break-word text-sm text-brand-text/80">{statusInfo[status].label}</dt>
-            <dd className="mt-1 text-xl font-bold tabular-nums">{questions.filter((question) => question.status === status).length}</dd>
-          </div>
-        ))}
-      </dl>
-
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
-        <div>
-          <h2 id="review-questions-heading" className="text-lg font-bold">Questions</h2>
-          <p role="status" className="mt-1 text-sm text-brand-text/80">
-            Showing {visible.length} of {questions.length} questions
-          </p>
-        </div>
-        <div className="min-w-0 space-y-1">
-          <label htmlFor="review-status-filter" className="block text-sm font-semibold">Filter by status</label>
-          <select
-            id="review-status-filter"
-            value={filter}
-            onChange={(event) => setFilter(event.target.value as ReviewStatus | "all")}
-            className="min-h-11 w-full max-w-full rounded-xl border border-brand-border bg-white px-3 py-2 text-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-primary sm:w-52"
-          >
-            <option value="all">All questions</option>
-            {reviewStatuses.map((status) => (
-              <option key={status} value={status}>{statusInfo[status].label}</option>
-            ))}
-          </select>
-        </div>
-      </div>
+      <QuestionReviewControls
+        questions={questions}
+        filter={filter}
+        onFilterChange={setFilter}
+        headingId="review-questions-heading"
+      />
 
       {visible.length === 0 ? (
         <div className="space-y-3 rounded-2xl border border-brand-border bg-white p-4 sm:p-6">

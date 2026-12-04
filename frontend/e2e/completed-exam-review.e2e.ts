@@ -169,6 +169,10 @@ function questionList(page: Page) {
   return page.getByRole("list", { name: "Completed exam questions", exact: true });
 }
 
+function legacyReviewRegion(page: Page) {
+  return page.getByRole("region", { name: "Questions", exact: true });
+}
+
 function backToResults(page: Page) {
   return page.getByRole("link", { name: "Back to Results", exact: true });
 }
@@ -198,7 +202,7 @@ async function expectReview(page: Page, review: CompletedExamReview) {
     await expect(item.getByText(question.preview, { exact: true })).toBeVisible();
     await expect(item.getByText(labels[question.status], { exact: true })).toBeVisible();
   }
-  await expect(page.getByText(`Showing ${review.questions.length} of ${review.questions.length} questions`, { exact: true })).toBeVisible();
+  await expect(legacyReviewRegion(page).getByText(`Showing ${review.questions.length} of ${review.questions.length} questions`, { exact: true })).toBeVisible();
   await expect(list.getByRole("radio")).toHaveCount(0);
   await expect(list.getByRole("checkbox")).toHaveCount(0);
   await expect(list.getByRole("textbox")).toHaveCount(0);
@@ -223,11 +227,23 @@ async function enterReview(page: Page, attempt: ExamCreatedResponse) {
 
 // Keep one worker (repository config) and use fresh fixtures. Do not use
 // arbitrary timeouts/sleeps, demo-account passwords, or production databases.
-test.describe("JHEP-37 completed exam question review", () => {
+test.describe("JHEP-37 legacy preview-only review compatibility", () => {
   const errors = new WeakMap<Page, string[]>();
 
-  test.beforeEach(({ page }) => {
+  test.beforeEach(async ({ page }) => {
     test.setTimeout(180_000);
+    // Simulate a pre-JHEP-237 backend for the legacy fallback only.
+    // Real results, permissions and review API responses remain unchanged.
+    await page.route("**/api/v1/exams/*/results", async (route) => {
+      const response = await route.fetch();
+      if (!response.ok()) {
+        await route.fulfill({ response });
+        return;
+      }
+      const payload = await response.json();
+      delete payload.review_questions;
+      await route.fulfill({ response, json: payload });
+    });
     const messages: string[] = [];
     errors.set(page, messages);
     page.on("pageerror", (error) => messages.push(error.message));
@@ -240,6 +256,49 @@ test.describe("JHEP-37 completed exam question review", () => {
 
   test.afterEach(({ page }) => {
     expect(errors.get(page) ?? [], "uncaught browser or React hydration errors").toEqual([]);
+  });
+
+  test("JHEP-237 consolidated 40-question list keeps pinned order and filters at mobile widths", async ({ page }) => {
+    await page.unroute("**/api/v1/exams/*/results");
+    await page.setViewportSize({ width: 320, height: 720 });
+    const fixture = seed("deferred");
+    const headers = await login(page, fixture);
+    const attempt = await createAttempt(page, fixture, headers);
+    const ordered = questionsInOrder(attempt);
+    expect(ordered).toHaveLength(40);
+    await submitAnswer(page, attempt, ordered[0], headers, { selected_option_ids: [optionAt(ordered[0], 1)] });
+    await submitAnswer(page, attempt, ordered[1], headers, { selected_option_ids: [optionAt(ordered[1], 2)] });
+    await finishByApi(page, attempt, headers);
+    const before = await snapshot(page, attempt, headers);
+    const writes = trackExamWrites(page);
+    await page.goto(paths(attempt).results);
+    await expect(reviewLink(page)).toHaveAttribute("href", "#question-breakdown");
+    await reviewLink(page).click();
+    await expect(page).toHaveURL(new RegExp(`${paths(attempt).results}/?#question-breakdown$`));
+    const list = questionList(page);
+    await expect(list.getByRole("heading", { level: 3 })).toHaveText(ordered.map((q) => `Question ${q.position}`));
+    const filter = page.getByLabel("Filter by status", { exact: true });
+    for (const width of [320, 375, 768, 1440]) {
+      await page.setViewportSize({ width, height: 800 });
+      await expectNoHorizontalOverflow(page);
+      expect((await filter.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(44);
+      await expect(list.getByRole("listitem")).toHaveCount(40);
+    }
+    await filter.selectOption("unanswered");
+    await expect(list.getByRole("listitem")).toHaveCount(38);
+    await expect(list.getByRole("heading", { level: 3 }).first()).toHaveText("Question 3");
+    await expect(list.getByRole("heading", { level: 3 }).last()).toHaveText("Question 40");
+    await filter.selectOption("pending_manual_grading");
+    await expect(page.getByText("No questions match this status.", { exact: true })).toBeVisible();
+    await page.getByRole("button", { name: "Show all questions", exact: true }).click();
+    await expect(filter).toHaveValue("all");
+    await expect(list.getByRole("listitem")).toHaveCount(40);
+    await page.goto(paths(attempt).review);
+    await expect(page).toHaveURL(new RegExp(`${paths(attempt).results}/?#question-breakdown$`));
+    await expect(list.getByRole("listitem")).toHaveCount(40);
+    await expectNoHorizontalOverflow(page);
+    expect(await snapshot(page, attempt, headers)).toEqual(before);
+    expect(writes).toEqual([]);
   });
 
   test("desktop: finish a real exam, enter review by keyboard, filter, refresh and return without writes", async ({ page }) => {
@@ -279,15 +338,15 @@ test.describe("JHEP-37 completed exam question review", () => {
     await expectReview(page, review);
     await expectNoHorizontalOverflow(page);
 
-    const filter = page.getByLabel("Filter by status", { exact: true });
+    const filter = legacyReviewRegion(page).getByLabel("Filter by status", { exact: true });
     await backToResults(page).focus();
     await page.keyboard.press("Tab");
     await expect(filter).toBeFocused();
     await filter.selectOption("incorrect");
     await expect(questionList(page).getByRole("heading", { level: 3 })).toHaveText(["Question 2"]);
     await filter.selectOption("pending_manual_grading");
-    await expect(page.getByText("No questions match this status.", { exact: true })).toBeVisible();
-    await page.getByRole("button", { name: "Show all questions", exact: true }).click();
+    await expect(legacyReviewRegion(page).getByText("No questions match this status.", { exact: true })).toBeVisible();
+    await legacyReviewRegion(page).getByRole("button", { name: "Show all questions", exact: true }).click();
     await expect(filter).toHaveValue("all");
     await expectReview(page, review);
 
@@ -329,7 +388,7 @@ test.describe("JHEP-37 completed exam question review", () => {
     await expect(page).toHaveURL(new RegExp(`${paths(attempt).review}/?$`));
     await expectReview(page, review);
 
-    const filter = page.getByLabel("Filter by status", { exact: true });
+    const filter = legacyReviewRegion(page).getByLabel("Filter by status", { exact: true });
     for (const width of [320, 375, 768, 1024, 1440]) {
       await page.setViewportSize({ width, height: 800 });
       await expectNoHorizontalOverflow(page);
@@ -396,7 +455,7 @@ test.describe("JHEP-37 completed exam question review", () => {
     // subtree. Assert both list privacy and absence from the visible page.
     await expect(questionList(page).getByText(privateResponse)).toHaveCount(0);
     await expect(page.getByText(privateResponse).filter({ visible: true })).toHaveCount(0);
-    await page.getByLabel("Filter by status", { exact: true }).selectOption("pending_manual_grading");
+    await legacyReviewRegion(page).getByLabel("Filter by status", { exact: true }).selectOption("pending_manual_grading");
     await expect(questionList(page).getByRole("heading", { level: 3 })).toHaveText([`Question ${written.position}`]);
     await expect(questionList(page).getByText("Pending Grading", { exact: true })).toBeVisible();
     await expectNoHorizontalOverflow(page);
@@ -418,10 +477,9 @@ test.describe("JHEP-37 completed exam question review", () => {
     expect(unfinished.status()).toBe(409);
     expect(await unfinished.text()).not.toContain(first.question_text);
     await page.goto(paths(attempt).review);
-    await expectAlert(page, "Finish the practice exam before reviewing its answers.");
+    await expectAlert(page, "Attempt has not been submitted");
     await expect(questionList(page)).toHaveCount(0);
-    await expect(backToResults(page)).toHaveAttribute("href", paths(attempt).results);
-    await backToResults(page).click();
+    await page.goto(paths(attempt).results);
     await expect(page).toHaveURL(new RegExp(`${paths(attempt).results}/?$`));
     await expectAlert(page, "Attempt has not been submitted");
     await expect(reviewLink(page)).toHaveCount(0);
@@ -450,10 +508,9 @@ test.describe("JHEP-37 completed exam question review", () => {
       expect(await denied.json()).toEqual(await unknown.json());
       expect(await denied.text()).not.toContain(first.question_text);
       await other.goto(paths(attempt).review);
-      await expectAlert(other, "This exam review is unavailable.");
+      await expectAlert(other, "Exam attempt not found");
       await expect(questionList(other)).toHaveCount(0);
       await expect(other.getByText(first.question_text, { exact: true })).toHaveCount(0);
-      await expect(backToResults(other)).toBeVisible();
       await expect(other.getByRole("button", { name: "Retry loading review", exact: true })).toHaveCount(0);
     } finally {
       await otherContext.close();

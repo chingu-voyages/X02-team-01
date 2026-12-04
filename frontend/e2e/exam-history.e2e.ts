@@ -216,16 +216,15 @@ test.describe("JHEP-199 learner attempt history", () => {
     await expect(page).toHaveURL(new RegExp(`${resultsPath(first.attempt_id)}/?$`));
     await expect(page.getByRole("heading", { name: "Practice exam complete", exact: true })).toBeVisible();
     const review = page.getByRole("link", { name: "Review Answers", exact: true });
-    await expect(review).toHaveAttribute("href", reviewPath(first.attempt_id));
+    await expect(review).toHaveAttribute("href", "#question-breakdown");
     await review.click();
-    await expect(page).toHaveURL(new RegExp(`${reviewPath(first.attempt_id)}/?$`));
+    await expect(page).toHaveURL(new RegExp(`${resultsPath(first.attempt_id)}/?#question-breakdown$`));
     await expect(page.getByRole("list", { name: "Completed exam questions" }).getByRole("listitem")).toHaveCount(first.question_count);
-    await page.getByRole("link", { name: "Back to Results", exact: true }).click();
     await historyBack(page).click();
     await expectHistoryOrder(page, [retake.attempt_id, first.attempt_id]);
     await resultLinks(page).first().click();
     await expect(page).toHaveURL(new RegExp(`${resultsPath(retake.attempt_id)}/?$`));
-    await expect(page.getByRole("link", { name: "Review Answers", exact: true })).toHaveAttribute("href", reviewPath(retake.attempt_id));
+    await expect(page.getByRole("link", { name: "Review Answers", exact: true })).toHaveAttribute("href", "#question-breakdown");
     await historyBack(page).click();
     await expect(page).toHaveURL(/\/history\/?$/);
     await page.reload();
@@ -290,7 +289,7 @@ test.describe("JHEP-199 learner attempt history", () => {
     const inaccessible = await page.request.get(`${attemptApi(id)}/review/questions/${replacement.replacement_id}`, { headers });
     expect(inaccessible.status()).toBe(404);
     await page.getByRole("link", { name: "Back to questions", exact: true }).click();
-    await page.getByRole("link", { name: "Back to Results", exact: true }).click();
+    await expect(page).toHaveURL(new RegExp(`${resultsPath(id)}/?#question-breakdown$`));
     await historyBack(page).click();
     await expectHistoryOrder(page, [id]);
   });
@@ -331,7 +330,7 @@ test.describe("JHEP-199 learner attempt history", () => {
     await historyBack(page).click();
     await expect(page.getByRole("heading", { name: "No completed exams yet" })).toBeVisible();
     await page.goto(reviewPath(id));
-    await expect(page.getByRole("alert").filter({ hasText: "This exam review is unavailable." })).toBeVisible();
+    await expect(page.getByRole("alert").filter({ hasText: "Exam attempt not found" })).toBeVisible();
     await expect(page.getByRole("list", { name: "Completed exam questions" })).toHaveCount(0);
   });
 

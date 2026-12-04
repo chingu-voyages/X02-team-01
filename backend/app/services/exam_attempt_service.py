@@ -32,6 +32,7 @@ from app.models import (
     TextAnswerKey,
 )
 from app.schemas.exam import MAX_TEXT_ANSWER_LENGTH
+from app.services.exam_review_service import completed_review_payload
 from app.services.grading_service import (
     AttemptNotSubmittedError,
     GradedQuestion,
@@ -704,15 +705,25 @@ class ExamAttemptService:
     # ------------------------------------------------------------------
 
     def results_payload(self, attempt: ExamAttempt) -> dict:
-        """Aggregate the persisted result + per-question rows for HTTP."""
+        """Aggregate persisted grades and pinned review previews for HTTP."""
+        # Manual grading and final submission acquire the exclusive parent
+        # lock before changing grades or the result. A shared lock keeps the
+        # score, feedback and pinned review statuses in the same snapshot.
+        attempt = self._lock_attempt(attempt, shared=True)
+        if attempt.status != "submitted":
+            raise AttemptNotSubmittedError("Attempt must be submitted first")
         result = self._session.exec(
-            select(ExamResult).where(ExamResult.attempt_id == attempt.id)
+            select(ExamResult)
+            .where(ExamResult.attempt_id == attempt.id)
+            .execution_options(populate_existing=True)
         ).first()
         if result is None:
             raise AttemptNotSubmittedError("Attempt must be submitted first")
 
         grades = self._session.exec(
-            select(ExamQuestionGrade).where(ExamQuestionGrade.attempt_id == attempt.id)
+            select(ExamQuestionGrade)
+            .where(ExamQuestionGrade.attempt_id == attempt.id)
+            .execution_options(populate_existing=True)
         ).all()
         counts = defaultdict(int)
         for grade in grades:
@@ -721,7 +732,9 @@ class ExamAttemptService:
         responses = {
             response.question_version_id: response
             for response in self._session.exec(
-                select(ExamResponse).where(ExamResponse.attempt_id == attempt.id)
+                select(ExamResponse)
+                .where(ExamResponse.attempt_id == attempt.id)
+                .execution_options(populate_existing=True)
             ).all()
         }
         pinned_positions = {
@@ -823,6 +836,9 @@ class ExamAttemptService:
             "grading_complete": grading_complete,
             "pending_manual_grading_count": pending_count,
             "questions": sorted(questions, key=lambda item: item["position"]),
+            "review_questions": completed_review_payload(
+                self._session, attempt
+            ).questions,
             "submitted_at": attempt.submitted_at,
             "graded_at": result.graded_at,
         }

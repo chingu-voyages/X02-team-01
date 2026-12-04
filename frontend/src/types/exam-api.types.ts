@@ -68,6 +68,8 @@ export type ExamResultsResponse = {
   grading_complete: boolean;
   pending_manual_grading_count?: number;
   questions?: QuestionResult[];
+  question_count?: number;
+  review_questions?: import("./exam-review.types").ReviewQuestion[] | null;
 };
 
 export type QuestionResult = {

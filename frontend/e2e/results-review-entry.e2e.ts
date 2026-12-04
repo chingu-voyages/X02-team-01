@@ -151,10 +151,6 @@ function secondary(page: Page) {
   return page.getByRole("link", { name: "Back to practice exams", exact: true });
 }
 
-function back(page: Page) {
-  return page.getByRole("link", { name: "Back to Results", exact: true });
-}
-
 function list(page: Page) {
   return page.getByRole("list", { name: "Completed exam questions", exact: true });
 }
@@ -175,16 +171,17 @@ async function expectNoEntry(page: Page) {
 async function expectEntry(page: Page, id: string) {
   await expect(entry(page)).toHaveCount(1);
   await expect(entry(page)).toBeVisible();
-  await expect(entry(page)).toHaveAttribute("href", paths(id).review);
+  await expect(entry(page)).toHaveAttribute("href", "#question-breakdown");
+  await expect(page).toHaveURL(new RegExp(`${paths(id).results}/?(?:#question-breakdown)?$`, "i"));
   await expect(entry(page)).toHaveAccessibleDescription(description);
   await expect(page.getByRole("region", { name: /^next step$/i }).getByText(description, { exact: true })).toBeVisible();
   await expect(secondary(page)).toHaveAttribute("href", "/categories");
 }
 
 async function expectReview(page: Page, id: string, review: CompletedExamReview) {
-  await expect(page).toHaveURL(new RegExp(`${paths(id).review}/?$`));
-  await expect(page.getByRole("heading", { name: "Review answers", exact: true, level: 1 })).toBeVisible();
-  await expect(back(page)).toHaveAttribute("href", paths(id).results);
+  await expect(page).toHaveURL(new RegExp(`${paths(id).results}/?#question-breakdown$`, "i"));
+  await expect(page.getByRole("region", { name: "Question breakdown" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Review answers", exact: true, level: 1 })).toHaveCount(0);
   await expect(list(page).getByRole("listitem")).toHaveCount(review.questions.length);
   await expect(list(page).getByRole("heading", { level: 3 })).toHaveText(review.questions.map((item) => `Question ${item.position}`));
   const links = list(page).getByRole("link");
@@ -288,8 +285,7 @@ test.describe("JHEP-73 results review entry", () => {
     await page.keyboard.press("Enter");
     await expectReview(page, firstId, firstReview);
     await expect(list(page).getByText("Correct", { exact: true })).toHaveCount(firstReview.questions.length);
-    await back(page).focus();
-    await page.keyboard.press("Enter");
+    await page.goto(paths(firstId).results);
     await expect(page).toHaveURL(new RegExp(`${paths(firstId).results}/?$`));
     await expectEntry(page, firstId);
     await expectScore(page, 100);
@@ -303,7 +299,8 @@ test.describe("JHEP-73 results review entry", () => {
     await expectScore(page, 100);
     await entry(page).click();
     await expectReview(page, firstId, firstReview);
-    await back(page).click();
+    await page.goto(paths(firstId).review);
+    await expectReview(page, firstId, firstReview);
     await expectEntry(page, firstId);
 
     await page.goto(paths(secondId).results);
@@ -314,7 +311,8 @@ test.describe("JHEP-73 results review entry", () => {
     await entry(page).click();
     await expectReview(page, secondId, secondReview);
     await expect(list(page).getByText("Incorrect", { exact: true })).toHaveCount(secondReview.questions.length);
-    await back(page).click();
+    await page.goto(paths(secondId).review);
+    await expectReview(page, secondId, secondReview);
     await expectEntry(page, secondId);
     await expectScore(page, 0);
     expect(await snapshot(page, firstId, headers)).toEqual(beforeFirst);
@@ -389,7 +387,7 @@ test.describe("JHEP-73 results review entry", () => {
       // Only the browser's GETs are intercepted. The snapshots and other
       // fixture requests still use the actual authenticated backend.
       let failResults = true;
-      let failReview = true;
+      let reviewRequests = 0;
       await page.route(`**${paths(id).resultsApi}`, async (route) => {
         if (failResults && route.request().method() === "GET") {
           await route.fulfill({ status: 503, json: { detail: "Results temporarily unavailable" } });
@@ -398,7 +396,8 @@ test.describe("JHEP-73 results review entry", () => {
         }
       });
       await page.route(`**${paths(id).reviewApi}`, async (route) => {
-        if (failReview && route.request().method() === "GET") {
+        if (route.request().method() === "GET") {
+          reviewRequests++;
           await route.fulfill({ status: 503, json: { detail: "Review temporarily unavailable" } });
         } else {
           await route.continue();
@@ -413,26 +412,18 @@ test.describe("JHEP-73 results review entry", () => {
       await expectEntry(page, id);
       await expectUsableActions(page, 375);
       await entry(page).tap();
-      await expect(page).toHaveURL(new RegExp(`${paths(id).review}/?$`));
-      await expectAlert(page, "Unable to load exam review. Please try again.");
-      await expect(list(page)).toHaveCount(0);
-      await expect(back(page)).toHaveAttribute("href", paths(id).results);
-      await expect(back(page)).toBeVisible();
-      await expectNoOverflow(page);
-      // The learner can leave the failed review rather than being forced to retry.
-      await back(page).tap();
-      await expect(page).toHaveURL(new RegExp(`${paths(id).results}/?$`));
-      await expectEntry(page, id);
-      await expect(page.getByRole("heading", { name: "Written responses awaiting review", exact: true })).toBeVisible();
-      failReview = false;
-      await entry(page).tap();
+      // A failed legacy review GET must not affect a complete consolidated result.
       await expectReview(page, id, review);
-      await expect(list(page).getByText("Pending Grading", { exact: true })).toHaveCount(1);
+      expect(reviewRequests).toBe(0);
+      await page.goto(paths(id).review);
+      await expectReview(page, id, review);
+      await expect(list(page).getByText("Awaiting manual review", { exact: true })).toHaveCount(1);
+      expect(reviewRequests).toBe(0);
       await expectNoOverflow(page);
       await page.reload();
       await expectReview(page, id, review);
-      await back(page).tap();
       await expectEntry(page, id);
+      expect(reviewRequests).toBe(0);
       expect(await snapshot(page, id, headers)).toEqual(before);
       expect(writes).toEqual([]);
     });

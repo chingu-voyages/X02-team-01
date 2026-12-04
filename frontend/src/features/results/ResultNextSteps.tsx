@@ -49,7 +49,16 @@ export default function ResultNextSteps({
       )}
 
       <div className="mt-5 flex flex-wrap items-center gap-3">
-        {reviewHref ? (
+        {reviewHref === "#question-breakdown" ? (
+          <a
+            href={reviewHref}
+            aria-describedby={descriptionId}
+            className={reviewClassName}
+          >
+            <ClipboardCheck aria-hidden="true" className="size-4 shrink-0" />
+            Review Answers
+          </a>
+        ) : reviewHref ? (
           <Link
             href={reviewHref}
             aria-describedby={descriptionId}

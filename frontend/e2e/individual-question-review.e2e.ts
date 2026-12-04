@@ -196,7 +196,7 @@ async function assertDetail(page: Page, detail: CompletedQuestionReview) {
 }
 
 async function openFromList(page: Page, attempt: ExamCreatedResponse, detail: CompletedQuestionReview, keyboard = false) {
-  const link = list(page).getByRole("link", { name: `Review question ${detail.position}: ${statusLabels[detail.question_status]}`, exact: true });
+  const link = list(page).getByRole("link", { name: `Review question ${detail.position}`, exact: true });
   await expect(link).toHaveAttribute("href", urls(attempt).detail(detail.question_version_id));
   if (keyboard) {
     await link.focus();
@@ -440,7 +440,7 @@ test.describe("JHEP-72 individual completed question review", () => {
       const before = await snapshot(page, attempt, headers);
       const writes = trackWrites(page);
       await page.goto(urls(attempt).list);
-      const question = list(page).getByRole("link", { name: `Review question ${detail.position}: Incorrect`, exact: true });
+      const question = list(page).getByRole("link", { name: `Review question ${detail.position}`, exact: true });
       await expect(question).toBeVisible();
       expect((await question.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(44);
       await question.tap();
@@ -456,8 +456,7 @@ test.describe("JHEP-72 individual completed question review", () => {
       await assertDetail(page, await detailApi(page, attempt, neighbor.id, headers));
       await back(page).tap();
       await expect(list(page).getByRole("listitem")).toHaveCount(6);
-      await page.getByRole("link", { name: "Back to Results", exact: true }).tap();
-      await expect(page).toHaveURL(new RegExp(`${urls(attempt).results}/?$`));
+      await expect(page).toHaveURL(new RegExp(`${urls(attempt).results}/?#question-breakdown$`));
       await expect(page.getByRole("link", { name: "Review Answers", exact: true })).toBeVisible();
       expect(await snapshot(page, attempt, headers)).toEqual(before);
       expect(writes).toEqual([]);

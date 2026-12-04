@@ -1,5 +1,10 @@
+"use client";
+
+import { useEffect, useRef, useState } from "react";
+import Link from "next/link";
 import {
   CheckCircle2,
+  ChevronRight,
   ClipboardCheck,
   Clock,
   Info,
@@ -8,10 +13,19 @@ import {
   XCircle,
 } from "lucide-react";
 
+import { questionReviewHref } from "@/lib/exam-question-review";
+import { reviewUuidPattern } from "@/lib/exam-review";
+import { Button } from "@/components/ui/button";
+import QuestionReviewControls, { type ReviewStatusFilter } from "@/features/exam-review/QuestionReviewControls";
+import type { ReviewQuestion } from "@/types/exam-review.types";
 import type { QuestionResult } from "@/types/exam-api.types";
+import { buildQuestionBreakdown, resultReviewStatus, type BreakdownQuestion } from "./question-breakdown";
 
 interface QuestionResultsListProps {
   questions: QuestionResult[];
+  reviewAttemptId?: string;
+  reviewQuestions?: ReviewQuestion[] | null;
+  questionCount?: number;
 }
 
 type OutcomeTone = "full" | "partial" | "zero" | "pending" | "unavailable";
@@ -24,9 +38,9 @@ const outcomeLabels: Record<OutcomeTone, string> = {
   unavailable: "Not graded",
 };
 
-function getOutcomeTone(question: QuestionResult): OutcomeTone {
+function getOutcomeTone(question: BreakdownQuestion): OutcomeTone {
   if (question.status === "pending_manual_grading") return "pending";
-  if (question.status === "unavailable") return "unavailable";
+  if (question.points_earned === null || question.max_points === null || question.status === "unavailable") return "unavailable";
   if (question.points_earned >= question.max_points && question.max_points > 0) {
     return "full";
   }
@@ -111,14 +125,41 @@ function OutcomeStatusIcon({ tone }: { tone: OutcomeTone }) {
 }
 
 export default function QuestionResultsList({
-  questions,
+  questions: recordedQuestions,
+  reviewAttemptId,
+  reviewQuestions,
+  questionCount,
 }: QuestionResultsListProps) {
-  if (questions.length === 0) return null;
+  const [filter, setFilter] = useState<ReviewStatusFilter>("all");
+  const reviewEnabled = Boolean(reviewAttemptId && reviewUuidPattern.test(reviewAttemptId));
+  const { questions, complete } = buildQuestionBreakdown(recordedQuestions, reviewAttemptId, reviewQuestions, questionCount);
+  const statuses = questions.map((question) => ({ status: resultReviewStatus(question) }));
+  const visibleQuestions = !reviewEnabled || filter === "all"
+    ? questions
+    : questions.filter((question) => resultReviewStatus(question) === filter);
+
+  const breakdownRef = useRef<HTMLElement>(null);
+  const hasQuestions = questions.length > 0;
+
+  // A legacy redirect may reach the results route before its async data.
+  // Restore the fragment target only after the actual section is mounted.
+  useEffect(() => {
+    if (!hasQuestions || window.location.hash !== "#question-breakdown") return;
+    const section = breakdownRef.current;
+    if (!section) return;
+    section.focus({ preventScroll: true });
+    section.scrollIntoView?.({ block: "start" });
+  }, [hasQuestions, reviewAttemptId]);
+
+  if (!hasQuestions) return null;
 
   return (
     <section
+      id="question-breakdown"
+      ref={breakdownRef}
+      tabIndex={-1}
       aria-labelledby="question-results-heading"
-      className="min-w-0 overflow-hidden rounded-2xl border border-brand-border bg-white shadow-2xs"
+      className="min-w-0 scroll-mt-6 overflow-hidden rounded-2xl border border-brand-border bg-white shadow-2xs focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-primary"
     >
       <div className="flex items-center gap-3 border-b border-brand-border bg-brand-surface/55 px-5 py-4 sm:px-6">
         <div className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-brand-primary text-white shadow-2xs">
@@ -137,10 +178,40 @@ export default function QuestionResultsList({
         </div>
       </div>
 
-      <ul className="min-w-0 space-y-4 p-4 sm:p-6">
-        {questions.map((question) => {
+      {reviewEnabled && (
+        <div className="min-w-0 space-y-4 border-b border-brand-border px-4 py-4 sm:px-6">
+          <QuestionReviewControls
+            questions={statuses}
+            filter={filter}
+            onFilterChange={setFilter}
+            headingId="question-results-status-heading"
+            heading="Question statuses"
+          />
+          {!complete && (
+            <p className="text-xs text-brand-text/75">
+              Summary of currently recorded results. Review Answers remains available for the full question list.
+            </p>
+          )}
+        </div>
+      )}
+      {visibleQuestions.length === 0 && (
+        <div className="space-y-3 p-4 sm:p-6">
+          <p className="text-sm text-brand-text">No questions match this status.</p>
+          <Button type="button" variant="outline" className="min-h-11" onClick={() => setFilter("all")}>
+            Show all questions
+          </Button>
+        </div>
+      )}
+      <ul aria-label="Completed exam questions" className="min-w-0 space-y-4 p-4 sm:p-6">
+        {visibleQuestions.map((question) => {
           const tone = getOutcomeTone(question);
           const styles = cardToneStyles[tone];
+          const detailHref = reviewAttemptId &&
+            reviewUuidPattern.test(reviewAttemptId) &&
+            question.attempt_id === reviewAttemptId &&
+            reviewUuidPattern.test(question.question_version_id)
+            ? questionReviewHref(reviewAttemptId, question.question_version_id)
+            : undefined;
 
           return (
             <li
@@ -155,9 +226,9 @@ export default function QuestionResultsList({
                   <span className="inline-flex size-6 items-center justify-center rounded-full bg-brand-primary text-xs font-bold text-white">
                     {question.position}
                   </span>
-                  <p className="text-sm font-bold text-brand-text">
+                  <h3 className="text-sm font-bold text-brand-text">
                     Question {question.position}
-                  </p>
+                  </h3>
                 </div>
 
                 <div className="flex flex-wrap items-center gap-2">
@@ -173,7 +244,7 @@ export default function QuestionResultsList({
                     className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-bold shadow-2xs ${styles.badge}`}
                   >
                     <OutcomeStatusIcon tone={tone} />
-                    <span>{outcomeLabels[tone]}</span>
+                    <span>{reviewEnabled && resultReviewStatus(question) === "unanswered" ? "Unanswered" : outcomeLabels[tone]}</span>
                   </span>
                 </div>
               </div>
@@ -214,8 +285,11 @@ export default function QuestionResultsList({
                       className="mt-0.5 size-4 shrink-0 text-brand-text/60"
                     />
                     <span>
-                      This question has no gradable response and is not counted
-                      as a failure.
+                      {question.points_earned === null
+                        ? "No recorded grade is available. Open the question to review its original details."
+                        : resultReviewStatus(question) === "unanswered"
+                          ? "No submitted answer is recorded for this question."
+                          : "This question has no gradable response and is not counted as a failure."}
                     </span>
                   </p>
                 )}
@@ -233,6 +307,18 @@ export default function QuestionResultsList({
                       {question.feedback}
                     </p>
                   </div>
+                )}
+
+                {detailHref && (
+                  <Link
+                    href={detailHref}
+                    prefetch={false}
+                    aria-label={`Review question ${question.position}`}
+                    className="inline-flex min-h-11 max-w-full items-center gap-1 rounded-lg text-sm font-semibold text-brand-primary hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-primary"
+                  >
+                    Review question
+                    <ChevronRight aria-hidden="true" className="size-4 shrink-0" />
+                  </Link>
                 )}
               </div>
             </li>
