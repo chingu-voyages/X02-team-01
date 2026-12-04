@@ -29,50 +29,67 @@ export default function ManualGradingQueue() {
   } = useManualGradingQueue();
 
   if (!ready) {
-    return <p role="status">Checking session...</p>;
+    return (
+      <p role="status" className="text-sm text-brand-text/70">
+        Checking session...
+      </p>
+    );
   }
 
   if (!canReview) {
     return (
-      <p role="alert">
+      <p
+        role="alert"
+        className="rounded-2xl border border-red-200 bg-red-50 p-5 text-sm font-medium text-red-900"
+      >
         Only administrators and contributors can review written responses.
       </p>
     );
   }
 
   return (
-    <section className="mx-auto max-w-5xl space-y-6">
+    <section className="mx-auto max-w-6xl space-y-6 text-brand-text">
       <PageHeader
+        stepLabel="Admin Console · Grading"
         title="Manual Grading"
         subtitle="Review submitted written responses. Scores are final once recorded; revisions stay in the grading history."
       />
 
-      <div
-        role="group"
-        aria-label="Filter responses by type"
-        className="flex flex-wrap gap-2"
-      >
-        {filters.map((option) => {
-          const disabled =
-            option.value === "short_answer"
-              ? !permissions.short_answer
-              : option.value === "essay"
-                ? !permissions.essay
-                : false;
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div
+          role="group"
+          aria-label="Filter responses by type"
+          className="flex flex-wrap gap-2"
+        >
+          {filters.map((option) => {
+            const disabled =
+              option.value === "short_answer"
+                ? !permissions.short_answer
+                : option.value === "essay"
+                  ? !permissions.essay
+                  : false;
 
-          return (
-            <button
-              key={option.value}
-              type="button"
-              disabled={disabled}
-              aria-pressed={filter === option.value}
-              onClick={() => setFilter(option.value)}
-              className="cursor-pointer rounded-xl border border-brand-border bg-white px-3.5 py-2 text-sm font-semibold text-brand-text transition-colors hover:bg-brand-surface focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-primary disabled:cursor-not-allowed disabled:opacity-50 aria-pressed:border-brand-primary aria-pressed:bg-brand-primary aria-pressed:text-white"
-            >
-              {option.label}
-            </button>
-          );
-        })}
+            return (
+              <button
+                key={option.value}
+                type="button"
+                disabled={disabled}
+                aria-pressed={filter === option.value}
+                onClick={() => setFilter(option.value)}
+                className="cursor-pointer rounded-xl border border-brand-border bg-white px-4 py-2 text-sm font-semibold text-brand-text shadow-2xs transition-colors hover:bg-brand-surface focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-primary disabled:cursor-not-allowed disabled:opacity-50 aria-pressed:border-brand-primary aria-pressed:bg-brand-primary aria-pressed:text-white"
+              >
+                {option.label}
+              </button>
+            );
+          })}
+        </div>
+
+        {status === "ready" && (
+          <p role="status" className="text-sm font-medium text-brand-text/70">
+            {queue.items.length}{" "}
+            {queue.items.length === 1 ? "response" : "responses"} waiting
+          </p>
+        )}
       </div>
 
       {status === "loading" && (
@@ -106,7 +123,7 @@ export default function ManualGradingQueue() {
       )}
 
       {status === "ready" && queue.items.length > 0 && (
-        <ul className="space-y-3">
+        <ul className="grid grid-cols-1 gap-4 md:grid-cols-2">
           {queue.items.map((item) => (
             <GradingQueueCard
               key={`${item.attempt_id}:${item.question_version_id}`}

@@ -4,7 +4,7 @@ import { useMemo, useState } from "react";
 import { AlertCircle } from "lucide-react";
 import PageHeader from "@/components/layouts/PageHeader";
 import { useDemoSession } from "@/features/auth/AuthProvider";
-import { useScopedReport } from "../useScopedReport";
+import { useScopedReport } from "../reports/useScopedReport";
 import {
   type DashboardFilters,
   type DashboardPeriod,
@@ -60,10 +60,15 @@ export default function AdminDashboardScreen() {
       </p>
     );
   }
-  return <DashboardReport key={token} token={token} handleError={handleError} />;
+  return (
+    <DashboardReport key={token} token={token} handleError={handleError} />
+  );
 }
 
-function DashboardReport({ token, handleError }: {
+function DashboardReport({
+  token,
+  handleError,
+}: {
   token: string;
   handleError: ReturnType<typeof useDemoSession>["handleError"];
 }) {
@@ -76,19 +81,29 @@ function DashboardReport({ token, handleError }: {
     period === "custom" &&
     (!(fromDate && toDate) || Boolean(fromDate && toDate && toDate < fromDate));
 
-  const filters = useMemo<DashboardFilters>(() => ({
-    period,
-    from: fromDate || undefined,
-    to: toDate || undefined,
-    exam_id: examFilter || undefined,
-  }), [period, fromDate, toDate, examFilter]);
-  const { status, data: overview, error: loadError, previous, retry: handleRetry } =
-    useScopedReport({
-      token, filters, enabled: !filtersIncomplete,
-      fetchReport: getDashboardOverview,
-      onUnauthorized: handleError,
-      fallbackError: "We couldn't load dashboard data.",
-    });
+  const filters = useMemo<DashboardFilters>(
+    () => ({
+      period,
+      from: fromDate || undefined,
+      to: toDate || undefined,
+      exam_id: examFilter || undefined,
+    }),
+    [period, fromDate, toDate, examFilter],
+  );
+  const {
+    status,
+    data: overview,
+    error: loadError,
+    previous,
+    retry: handleRetry,
+  } = useScopedReport({
+    token,
+    filters,
+    enabled: !filtersIncomplete,
+    fetchReport: getDashboardOverview,
+    onUnauthorized: handleError,
+    fallbackError: "We couldn't load dashboard data.",
+  });
   const showFigures = status === "ready" || status === "error";
 
   if (status === "forbidden") {
@@ -98,7 +113,8 @@ function DashboardReport({ token, handleError }: {
   const isUnavailable = status === "error";
   const examOptions = previous?.data.attempts_by_exam ?? [];
   const selectedExam = examOptions.find((row) => row.exam_id === examFilter);
-  const examLabel = selectedExam?.title ?? (examFilter ? "Selected exam" : "All exams");
+  const examLabel =
+    selectedExam?.title ?? (examFilter ? "Selected exam" : "All exams");
   const dateRangeLabel = formatUtcRange(
     period,
     fromDate,
@@ -110,7 +126,6 @@ function DashboardReport({ token, handleError }: {
   return (
     <section className="mx-auto max-w-6xl space-y-7">
       <PageHeader
-        stepLabel="Admin Console · Overview"
         title="Dashboard Overview"
         subtitle="Monitor activity and manage your practice exams"
       />

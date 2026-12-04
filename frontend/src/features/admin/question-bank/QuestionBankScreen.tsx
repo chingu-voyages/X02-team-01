@@ -1,6 +1,5 @@
 "use client";
 
-import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { AlertCircle, Loader2, Plus, RotateCcw, Upload } from "lucide-react";
@@ -319,36 +318,29 @@ export default function QuestionBankScreen() {
     return <AdminAccessDenied />;
   }
 
-  const headerActions = canManage ? (
-    <div className="grid min-w-0 grid-cols-2 gap-2.5 sm:flex sm:items-center">
-      <Link
-        href="/admin/questions/import"
-        className="inline-flex min-h-11 min-w-0 items-center justify-center gap-2 rounded-xl border border-brand-border bg-white px-4 py-2.5 text-center text-xs font-semibold text-brand-text shadow-2xs transition-colors hover:border-brand-primary/60 hover:bg-brand-surface sm:text-sm"
-      >
-        <Upload
-          aria-hidden="true"
-          className="size-4 shrink-0 text-brand-primary"
-        />
-        <span>Import Questions</span>
-      </Link>
-
-      <Link
-        href="/admin/questions/new"
-        className="inline-flex min-h-11 min-w-0 items-center justify-center gap-2 rounded-xl bg-brand-primary px-4 py-2.5 text-center text-xs font-semibold text-white shadow-2xs transition-colors hover:bg-brand-primary-dark sm:text-sm"
-      >
-        <Plus aria-hidden="true" className="size-4 shrink-0" />
-        <span>Create Question</span>
-      </Link>
-    </div>
-  ) : undefined;
-
   return (
     <section className="@container/bank mx-auto max-w-6xl min-w-0 space-y-6 wrap-anywhere">
       <PageHeader
-        stepLabel="Admin Console · Content Management"
         title="Question Bank"
         subtitle="Search, filter and manage practice questions across the bank."
-        action={headerActions}
+        secondaryAction={
+          canManage
+            ? {
+                label: "Import Questions",
+                href: "/admin/questions/import",
+                icon: <Upload aria-hidden="true" className="size-4 shrink-0" />,
+              }
+            : undefined
+        }
+        primaryAction={
+          canManage
+            ? {
+                label: "Create Question",
+                href: "/admin/questions/new",
+                icon: <Plus aria-hidden="true" className="size-4 shrink-0" />,
+              }
+            : undefined
+        }
       />
 
       <QuestionBankFiltersCard
