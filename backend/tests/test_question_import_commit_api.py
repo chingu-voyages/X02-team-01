@@ -656,10 +656,12 @@ def test_stale_duplicate_is_rejected_before_any_new_question(
     )
     session.commit()
 
+    batch_id = batch.id
+
     response = commit(
         client,
         user=contributor,
-        batch_id=batch.id,
+        batch_id=batch_id,
     )
 
     assert response.status_code == 409
@@ -667,7 +669,14 @@ def test_stale_duplicate_is_rejected_before_any_new_question(
 
     assert len(session.exec(select(Question)).all()) == 1
 
-    session.refresh(batch)
+    # An interrupted audited request may reset its session.
+    # Re-read persisted state rather than refreshing a detached object.
+    batch = session.get(
+        QuestionImportBatch,
+        batch_id,
+        populate_existing=True,
+    )
+    assert batch is not None
     assert batch.status == "ready"
 
 
@@ -704,10 +713,12 @@ def test_invalid_second_row_rolls_back_first_question(
         ],
     )
 
+    batch_id = batch.id
+
     response = commit(
         client,
         user=contributor,
-        batch_id=batch.id,
+        batch_id=batch_id,
     )
 
     assert response.status_code == 409
@@ -721,7 +732,14 @@ def test_invalid_second_row_rolls_back_first_question(
         row.status == "valid" and row.created_question_id is None for row in rows
     )
 
-    session.refresh(batch)
+    # An interrupted audited request may reset its session.
+    # Re-read persisted state rather than refreshing a detached object.
+    batch = session.get(
+        QuestionImportBatch,
+        batch_id,
+        populate_existing=True,
+    )
+    assert batch is not None
     assert batch.status == "ready"
     assert batch.imported_rows == 0
 

@@ -268,6 +268,9 @@ def test_mismatched_result_target_is_rolled_back(
     assert count(transaction_engine, TransactionItem) == 0
 
 
+@pytest.mark.filterwarnings(
+    "error:transaction already deassociated from connection:sqlalchemy.exc.SAWarning"
+)
 def test_rollback_then_new_commit_cannot_escape_atomic_boundary(
     transaction_session, transaction_engine
 ):
@@ -285,6 +288,23 @@ def test_rollback_then_new_commit_cannot_escape_atomic_boundary(
     with pytest.raises(service.AuditUnavailableError, match="interrupted"):
         service.execute_audited_action(transaction_session, current, invalid_workflow)
     assert count(transaction_engine, TransactionItem) == 0
+    assert count(transaction_engine, TransactionEvent) == 0
+    assert not transaction_session.in_transaction()
+    assert not current.commit_attempted
+
+    service.record_failed_attempt(
+        transaction_session,
+        current,
+        AuditResultCode.OPERATION_FAILED,
+    )
+
+    assert current.failure_recorded
+    assert count(transaction_engine, TransactionItem) == 0
+    assert count(transaction_engine, TransactionEvent) == 1
+
+    recorded = transaction_session.get(TransactionEvent, current.id)
+    assert recorded.outcome == "failure"
+    assert recorded.result_code == "operation_failed"
 
 
 @pytest.mark.parametrize("lost_ack", [False, True])

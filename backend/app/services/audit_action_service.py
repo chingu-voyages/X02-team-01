@@ -186,6 +186,7 @@ def execute_audited_action(
         raise AuditUnavailableError("The request transaction has pending changes")
     attempt.session = parent
     original_target = attempt.target_id
+    root_transaction = None
     try:
         connection = parent.connection()
         root_transaction = (
@@ -240,7 +241,16 @@ def execute_audited_action(
         return result
     except Exception:
         try:
-            parent.rollback()
+            if (
+                not attempt.commit_attempted
+                and root_transaction is not None
+                and not root_transaction.is_active
+            ):
+                # A child rollback already ended this transaction.
+                # Reset the parent session for failure recording.
+                parent.reset()
+            else:
+                parent.rollback()
         except SQLAlchemyError:
             raise AuditUnavailableError(
                 "The request transaction is unavailable"
