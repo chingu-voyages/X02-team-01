@@ -17,28 +17,15 @@ import { questionReviewHref } from "@/lib/exam-question-review";
 import { reviewUuidPattern } from "@/lib/exam-review";
 import { Button } from "@/components/ui/button";
 import QuestionReviewControls, { type ReviewStatusFilter } from "@/features/exam-review/QuestionReviewControls";
-import type { ReviewStatus } from "@/types/exam-review.types";
+import type { ReviewQuestion } from "@/types/exam-review.types";
 import type { QuestionResult } from "@/types/exam-api.types";
+import { buildQuestionBreakdown, resultReviewStatus, type BreakdownQuestion } from "./question-breakdown";
 
 interface QuestionResultsListProps {
   questions: QuestionResult[];
   reviewAttemptId?: string;
-}
-
-// Classify the same persisted result rows used by the existing score cards.
-// A missing grade is never inferred to be an incorrect answer.
-function resultReviewStatus(question: QuestionResult): ReviewStatus {
-  if (question.status === "pending_manual_grading") return "pending_manual_grading";
-  if (question.outcome === "unanswered") return "unanswered";
-  if (question.status !== "graded") return "unavailable";
-  switch (question.outcome) {
-    case "correct":
-    case "incorrect":
-    case "manually_graded":
-      return question.outcome;
-    default:
-      return "unavailable";
-  }
+  reviewQuestions?: ReviewQuestion[] | null;
+  questionCount?: number;
 }
 
 type OutcomeTone = "full" | "partial" | "zero" | "pending" | "unavailable";
@@ -51,9 +38,9 @@ const outcomeLabels: Record<OutcomeTone, string> = {
   unavailable: "Not graded",
 };
 
-function getOutcomeTone(question: QuestionResult): OutcomeTone {
+function getOutcomeTone(question: BreakdownQuestion): OutcomeTone {
   if (question.status === "pending_manual_grading") return "pending";
-  if (question.status === "unavailable") return "unavailable";
+  if (question.points_earned === null || question.max_points === null || question.status === "unavailable") return "unavailable";
   if (question.points_earned >= question.max_points && question.max_points > 0) {
     return "full";
   }
@@ -138,11 +125,14 @@ function OutcomeStatusIcon({ tone }: { tone: OutcomeTone }) {
 }
 
 export default function QuestionResultsList({
-  questions,
+  questions: recordedQuestions,
   reviewAttemptId,
+  reviewQuestions,
+  questionCount,
 }: QuestionResultsListProps) {
   const [filter, setFilter] = useState<ReviewStatusFilter>("all");
   const reviewEnabled = Boolean(reviewAttemptId && reviewUuidPattern.test(reviewAttemptId));
+  const { questions, complete } = buildQuestionBreakdown(recordedQuestions, reviewAttemptId, reviewQuestions, questionCount);
   const statuses = questions.map((question) => ({ status: resultReviewStatus(question) }));
   const visibleQuestions = !reviewEnabled || filter === "all"
     ? questions
@@ -181,9 +171,11 @@ export default function QuestionResultsList({
             headingId="question-results-status-heading"
             heading="Question statuses"
           />
-          <p className="text-xs text-brand-text/75">
-            Summary of currently recorded results. Review Answers remains available for the full question list.
-          </p>
+          {!complete && (
+            <p className="text-xs text-brand-text/75">
+              Summary of currently recorded results. Review Answers remains available for the full question list.
+            </p>
+          )}
         </div>
       )}
       {visibleQuestions.length === 0 && (
@@ -236,7 +228,7 @@ export default function QuestionResultsList({
                     className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-bold shadow-2xs ${styles.badge}`}
                   >
                     <OutcomeStatusIcon tone={tone} />
-                    <span>{reviewEnabled && question.outcome === "unanswered" ? "Unanswered" : outcomeLabels[tone]}</span>
+                    <span>{reviewEnabled && resultReviewStatus(question) === "unanswered" ? "Unanswered" : outcomeLabels[tone]}</span>
                   </span>
                 </div>
               </div>
@@ -277,8 +269,11 @@ export default function QuestionResultsList({
                       className="mt-0.5 size-4 shrink-0 text-brand-text/60"
                     />
                     <span>
-                      This question has no gradable response and is not counted
-                      as a failure.
+                      {question.points_earned === null
+                        ? "No recorded grade is available. Open the question to review its original details."
+                        : resultReviewStatus(question) === "unanswered"
+                          ? "No submitted answer is recorded for this question."
+                          : "This question has no gradable response and is not counted as a failure."}
                     </span>
                   </p>
                 )}

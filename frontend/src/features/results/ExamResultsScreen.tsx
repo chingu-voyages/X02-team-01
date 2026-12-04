@@ -139,7 +139,7 @@ export default function ExamResultsScreen({
         passingScorePercent={results.passing_score_percent}
         isGradingComplete={results.grading_complete}
         pendingManualGradingCount={results.pending_manual_grading_count ?? 0}
-        questionCount={questions.length > 0 ? questions.length : undefined}
+        questionCount={results.question_count ?? (questions.length > 0 ? questions.length : undefined)}
         hasManualGrading={questions.some(
           (question) => question.outcome === "manually_graded",
         )}
@@ -147,6 +147,8 @@ export default function ExamResultsScreen({
       <QuestionResultsList
         key={attemptId}
         questions={questions}
+        reviewQuestions={results.review_questions}
+        questionCount={results.question_count}
         reviewAttemptId={completedReviewHref ? attemptId : undefined}
       />
     </div>

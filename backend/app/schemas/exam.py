@@ -6,6 +6,8 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from app.schemas.exam_review import ReviewQuestionOut
+
 # Provisional safety cap; confirm the maximum exam size with product owners.
 MAX_EXAM_QUESTIONS = 100
 MAX_SELECTED_OPTIONS = 10
@@ -265,5 +267,7 @@ class ResultsOut(BaseModel):
     grading_complete: bool
     pending_manual_grading_count: int
     questions: list[QuestionResultOut]
+    # Additive: pinned previews, not additional grades or answer keys.
+    review_questions: list[ReviewQuestionOut] | None = None
     submitted_at: datetime | None
     graded_at: datetime

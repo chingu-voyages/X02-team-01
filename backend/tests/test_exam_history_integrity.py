@@ -13,6 +13,7 @@ from app.models import (
     Certification,
     ExamAttempt,
     ExamAttemptQuestion,
+    ExamQuestionGrade,
     ExamResult,
     PracticeExam,
     Question,
@@ -116,6 +117,42 @@ def _start(session, learner, cert, category, exam):
     attempt = session.get(ExamAttempt, created.attempt_id)
     assert attempt is not None
     return attempt
+
+
+@pytest.mark.parametrize("answered", [True, False])
+def test_results_review_keeps_pinned_question_without_grade(postgres_session, answered):
+    session = postgres_session
+    learner, cert, category, exam, question = _catalog(session, "deferred")
+    version_id, options = _version(session, question, learner, 1)
+    attempt = _start(session, learner, cert, category, exam)
+    service = ExamAttemptService(session)
+    if answered:
+        service.submit_question(
+            attempt, version_id, selected_option_ids=[options[0]], text_response=None
+        )
+    service.final_submit(attempt)
+    grade = session.exec(
+        select(ExamQuestionGrade).where(ExamQuestionGrade.attempt_id == attempt.id)
+    ).one()
+    # Simulate an incomplete historical grading record, not a new grade.
+    session.delete(grade)
+    session.commit()
+    result = service.results_payload(attempt)
+    assert result["questions"] == []
+    assert result["question_count"] == 1
+    preview = result["review_questions"][0]
+    assert preview.question_version_id == version_id
+    assert preview.position == 1
+    assert preview.status == ("unavailable" if answered else "unanswered")
+    assert preview.preview == "Historical question version 1"
+    assert preview == completed_review_payload(session, attempt).questions[0]
+    assert "Historical explanation" not in preview.model_dump_json()
+    assert (
+        session.exec(
+            select(ExamQuestionGrade).where(ExamQuestionGrade.attempt_id == attempt.id)
+        ).first()
+        is None
+    )
 
 
 @pytest.mark.parametrize("mode", ["immediate", "deferred"])
