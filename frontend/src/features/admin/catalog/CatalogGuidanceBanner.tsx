@@ -7,7 +7,7 @@ export default function CatalogGuidanceBanner() {
   return (
     <section
       aria-labelledby="practice-exam-availability-heading"
-      className="flex flex-col gap-4 rounded-2xl border border-brand-secondary bg-brand-surface p-5 shadow-2xs sm:flex-row sm:items-center sm:justify-between"
+      className="flex flex-col gap-4 rounded-2xl border border-brand-secondary bg-[linear-gradient(180deg,#ffd7ae_0%,#ffe7d0_48%,#fff1e3_100%)] p-5 shadow-2xs sm:flex-row sm:items-center sm:justify-between"
     >
       <div className="min-w-0">
         <h2
