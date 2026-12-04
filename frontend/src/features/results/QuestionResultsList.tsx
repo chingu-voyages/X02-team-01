@@ -1,3 +1,6 @@
+"use client";
+
+import { useState } from "react";
 import Link from "next/link";
 import {
   CheckCircle2,
@@ -12,11 +15,30 @@ import {
 
 import { questionReviewHref } from "@/lib/exam-question-review";
 import { reviewUuidPattern } from "@/lib/exam-review";
+import { Button } from "@/components/ui/button";
+import QuestionReviewControls, { type ReviewStatusFilter } from "@/features/exam-review/QuestionReviewControls";
+import type { ReviewStatus } from "@/types/exam-review.types";
 import type { QuestionResult } from "@/types/exam-api.types";
 
 interface QuestionResultsListProps {
   questions: QuestionResult[];
   reviewAttemptId?: string;
+}
+
+// Classify the same persisted result rows used by the existing score cards.
+// A missing grade is never inferred to be an incorrect answer.
+function resultReviewStatus(question: QuestionResult): ReviewStatus {
+  if (question.status === "pending_manual_grading") return "pending_manual_grading";
+  if (question.outcome === "unanswered") return "unanswered";
+  if (question.status !== "graded") return "unavailable";
+  switch (question.outcome) {
+    case "correct":
+    case "incorrect":
+    case "manually_graded":
+      return question.outcome;
+    default:
+      return "unavailable";
+  }
 }
 
 type OutcomeTone = "full" | "partial" | "zero" | "pending" | "unavailable";
@@ -119,6 +141,13 @@ export default function QuestionResultsList({
   questions,
   reviewAttemptId,
 }: QuestionResultsListProps) {
+  const [filter, setFilter] = useState<ReviewStatusFilter>("all");
+  const reviewEnabled = Boolean(reviewAttemptId && reviewUuidPattern.test(reviewAttemptId));
+  const statuses = questions.map((question) => ({ status: resultReviewStatus(question) }));
+  const visibleQuestions = !reviewEnabled || filter === "all"
+    ? questions
+    : questions.filter((question) => resultReviewStatus(question) === filter);
+
   if (questions.length === 0) return null;
 
   return (
@@ -143,8 +172,30 @@ export default function QuestionResultsList({
         </div>
       </div>
 
+      {reviewEnabled && (
+        <div className="min-w-0 space-y-4 border-b border-brand-border px-4 py-4 sm:px-6">
+          <QuestionReviewControls
+            questions={statuses}
+            filter={filter}
+            onFilterChange={setFilter}
+            headingId="question-results-status-heading"
+            heading="Question statuses"
+          />
+          <p className="text-xs text-brand-text/75">
+            Summary of currently recorded results. Review Answers remains available for the full question list.
+          </p>
+        </div>
+      )}
+      {visibleQuestions.length === 0 && (
+        <div className="space-y-3 p-4 sm:p-6">
+          <p className="text-sm text-brand-text">No questions match this status.</p>
+          <Button type="button" variant="outline" className="min-h-11" onClick={() => setFilter("all")}>
+            Show all questions
+          </Button>
+        </div>
+      )}
       <ul className="min-w-0 space-y-4 p-4 sm:p-6">
-        {questions.map((question) => {
+        {visibleQuestions.map((question) => {
           const tone = getOutcomeTone(question);
           const styles = cardToneStyles[tone];
           const detailHref = reviewAttemptId &&
@@ -185,7 +236,7 @@ export default function QuestionResultsList({
                     className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-bold shadow-2xs ${styles.badge}`}
                   >
                     <OutcomeStatusIcon tone={tone} />
-                    <span>{outcomeLabels[tone]}</span>
+                    <span>{reviewEnabled && question.outcome === "unanswered" ? "Unanswered" : outcomeLabels[tone]}</span>
                   </span>
                 </div>
               </div>

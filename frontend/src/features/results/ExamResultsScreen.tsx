@@ -145,6 +145,7 @@ export default function ExamResultsScreen({
         )}
       />
       <QuestionResultsList
+        key={attemptId}
         questions={questions}
         reviewAttemptId={completedReviewHref ? attemptId : undefined}
       />
