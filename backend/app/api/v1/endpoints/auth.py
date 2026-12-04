@@ -178,7 +178,7 @@ def register(
         )
     except WeakPasswordError as exc:
         raise CodedAuthError(
-            status.HTTP_422_UNPROCESSABLE_ENTITY,
+            status.HTTP_422_UNPROCESSABLE_CONTENT,
             "WEAK_PASSWORD",
             str(exc),
         ) from exc
