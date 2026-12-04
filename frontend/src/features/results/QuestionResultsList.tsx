@@ -142,8 +142,10 @@ export default function QuestionResultsList({
 
   return (
     <section
+      id="question-breakdown"
+      tabIndex={-1}
       aria-labelledby="question-results-heading"
-      className="min-w-0 overflow-hidden rounded-2xl border border-brand-border bg-white shadow-2xs"
+      className="min-w-0 scroll-mt-6 overflow-hidden rounded-2xl border border-brand-border bg-white shadow-2xs focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-primary"
     >
       <div className="flex items-center gap-3 border-b border-brand-border bg-brand-surface/55 px-5 py-4 sm:px-6">
         <div className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-brand-primary text-white shadow-2xs">

@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 
 import QuestionResultsList from "./QuestionResultsList";
 import ResultCard from "./ResultCard";
+import { buildQuestionBreakdown } from "./question-breakdown";
 import { Button } from "@/components/ui/button";
 import { getExamResults } from "@/lib/exam-results";
 import { getCompletedReviewHref } from "@/lib/completed-review-entry";
@@ -126,12 +127,24 @@ export default function ExamResultsScreen({
     results,
     reviewHref,
   );
+  // Only replace the legacy list entry when every pinned question is present.
+  // During rolling deploys and for incomplete historical records, keep the
+  // existing review route available rather than silently losing questions.
+  const breakdown = buildQuestionBreakdown(
+    questions,
+    completedReviewHref ? attemptId : undefined,
+    results.review_questions,
+    results.question_count,
+  );
+  const reviewEntryHref = completedReviewHref && breakdown.complete
+    ? "#question-breakdown"
+    : completedReviewHref;
 
   return (
     <div className="space-y-6">
       <ResultCard
         categoryTitle={results.exam_name?.trim() || results.certification_name?.trim()}
-        reviewHref={completedReviewHref}
+        reviewHref={reviewEntryHref}
         scorePercent={results.score_percent}
         correctCount={results.correct_count}
         incorrectCount={results.incorrect_count}
