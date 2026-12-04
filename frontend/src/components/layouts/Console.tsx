@@ -1,6 +1,12 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import {
@@ -16,7 +22,6 @@ import {
   ShieldCheck,
   Menu,
   MessageSquarePlus,
-  Search,
   Shapes,
   TrendingUp,
   UserCircle,
@@ -24,6 +29,7 @@ import {
   X,
   type LucideIcon,
 } from "lucide-react";
+import BrandLogo from "@/components/ui/BrandLogo";
 import { useAuth, type UserRole } from "@/features/auth/AuthProvider";
 import { isEnrollmentOnlyToken } from "@/features/auth/session-scope";
 
@@ -146,7 +152,12 @@ const navSections: NavSection[] = [
   },
 ];
 
-const publicPaths = ["/login", "/register", "/forgot-password", "/reset-password"];
+const publicPaths = [
+  "/login",
+  "/register",
+  "/forgot-password",
+  "/reset-password",
+];
 
 // Use a consistent snapshot during server rendering and initial hydration.
 // The authenticated shell is rendered only after the browser session is ready.
@@ -181,9 +192,12 @@ export default function Console({ children }: { children: React.ReactNode }) {
   // Gate only the console chrome, not the page itself. Protected pages
   // and the backend retain their existing authentication checks.
   const enrollmentOnly = hydrated && ready && isEnrollmentOnlyToken(token);
-  const securityRoute = pathname === "/account/security" || pathname === "/account/security/";
-  const blockedByEnrollment = enrollmentOnly && !isPublicRoute && !securityRoute;
-  const showConsole = hydrated && ready && Boolean(token) && !isPublicRoute && !enrollmentOnly;
+  const securityRoute =
+    pathname === "/account/security" || pathname === "/account/security/";
+  const blockedByEnrollment =
+    enrollmentOnly && !isPublicRoute && !securityRoute;
+  const showConsole =
+    hydrated && ready && Boolean(token) && !isPublicRoute && !enrollmentOnly;
 
   useEffect(() => {
     if (blockedByEnrollment) router.replace("/account/security");
@@ -219,25 +233,15 @@ export default function Console({ children }: { children: React.ReactNode }) {
     .filter((section) => section.items.length > 0);
 
   const sidebarContent = (
-    <div className="flex h-full flex-col bg-brand-primary-dark text-white">
+    <div className="flex h-full flex-col bg-[#14133d] bg-[radial-gradient(circle_at_85%_95%,rgba(108,102,226,0.28),transparent_48%),linear-gradient(180deg,#14133d_0%,#1d1c5e_55%,#282678_100%)] text-white">
       {/* Brand Header */}
       <div className="px-5 pb-6 pt-6">
         <Link
           href="/categories"
           onClick={() => setMobileOpen(false)}
-          className="flex items-center gap-2.5 hover:opacity-90"
+          className="block text-white hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-white rounded"
         >
-          <div className="flex size-8 shrink-0 items-center justify-center rounded-full bg-white text-brand-primary-dark">
-            <Search className="size-4 stroke-[2.5]" aria-hidden="true" />
-          </div>
-          <div>
-            <p className="text-base font-bold leading-none tracking-tight">
-              The Job Hackers
-            </p>
-            <p className="mt-1 text-[9px] font-semibold tracking-[0.14em] text-white/80">
-              PRACTICE EXAM ENGINE
-            </p>
-          </div>
+          <BrandLogo className="h-auto w-full" />
         </Link>
 
         <p className="mt-3 text-[11px] font-semibold uppercase tracking-[0.12em] text-white/75">
@@ -262,7 +266,8 @@ export default function Console({ children }: { children: React.ReactNode }) {
                   !item.disabled &&
                   Boolean(item.href) &&
                   (pathname === item.href ||
-                    (item.href !== "/admin" && pathname.startsWith(`${item.href}/`)));
+                    (item.href !== "/admin" &&
+                      pathname.startsWith(`${item.href}/`)));
 
                 if (item.disabled || !item.href) {
                   return (
@@ -283,7 +288,11 @@ export default function Console({ children }: { children: React.ReactNode }) {
                     key={item.label}
                     href={item.href}
                     aria-current={pathname === item.href ? "page" : undefined}
-                    prefetch={item.href === "/history" || item.href === "/journal" ? false : undefined}
+                    prefetch={
+                      item.href === "/history" || item.href === "/journal"
+                        ? false
+                        : undefined
+                    }
                     onClick={() => setMobileOpen(false)}
                     className={`flex min-h-11 items-center gap-3 rounded-lg px-3 py-2.5 text-sm transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white ${
                       isActive
@@ -347,26 +356,32 @@ export default function Console({ children }: { children: React.ReactNode }) {
   );
 
   return (
-    <div className={showConsole ? "min-h-screen bg-brand-surface text-brand-text" : "contents"}>
+    <div
+      className={
+        showConsole
+          ? "min-h-screen bg-brand-surface text-brand-text"
+          : "contents"
+      }
+    >
       {/* Mobile Top Header */}
       {showConsole && (
         <header className="sticky top-0 z-30 flex items-center justify-between bg-brand-primary-dark px-4 py-3 text-white lg:hidden">
-          <Link href="/categories" className="flex items-center gap-2">
-            <div className="flex size-7 items-center justify-center rounded-full bg-white text-brand-primary-dark">
-              <Search className="size-3.5 stroke-[2.5]" aria-hidden="true" />
-            </div>
-            <div>
-              <p className="text-sm font-bold leading-none">The Job Hackers</p>
-              <p className="mt-0.5 text-[9px] font-semibold uppercase tracking-wider text-white/75">
-                {consoleLabel}
-              </p>
-            </div>
+          <Link
+            href="/categories"
+            className="block text-white hover:opacity-90"
+          >
+            <BrandLogo className="h-4 w-auto" />
+            <p className="mt-1 text-[9px] font-semibold uppercase tracking-wider text-white/75">
+              {consoleLabel}
+            </p>
           </Link>
 
           <button
             type="button"
             ref={menuToggleRef}
-            onClick={() => mobileOpen ? closeMobileMenu() : setMobileOpen(true)}
+            onClick={() =>
+              mobileOpen ? closeMobileMenu() : setMobileOpen(true)
+            }
             aria-expanded={mobileOpen}
             aria-controls={mobileOpen ? "mobile-navigation-drawer" : undefined}
             aria-label={
@@ -374,7 +389,11 @@ export default function Console({ children }: { children: React.ReactNode }) {
             }
             className="flex min-h-11 min-w-11 items-center justify-center rounded-md p-2 text-white hover:bg-white/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
           >
-            {mobileOpen ? <X className="size-5" /> : <Menu className="size-5" />}
+            {mobileOpen ? (
+              <X className="size-5" />
+            ) : (
+              <Menu className="size-5" />
+            )}
           </button>
         </header>
       )}
@@ -387,7 +406,11 @@ export default function Console({ children }: { children: React.ReactNode }) {
             onClick={closeMobileMenu}
             aria-hidden="true"
           />
-          <aside id="mobile-navigation-drawer" aria-label="Mobile navigation" className="relative z-50 flex w-64 max-w-[80vw] flex-col bg-brand-primary-dark text-white">
+          <aside
+            id="mobile-navigation-drawer"
+            aria-label="Mobile navigation"
+            className="relative z-50 flex w-64 max-w-[80vw] flex-col bg-[#14133d] text-white"
+          >
             <div className="flex justify-end px-3 pt-2">
               <button
                 ref={drawerCloseRef}
@@ -421,14 +444,22 @@ export default function Console({ children }: { children: React.ReactNode }) {
 
         <div
           role={showConsole ? "main" : undefined}
-          className={showConsole ? "min-w-0 px-4 py-6 sm:px-6 lg:px-8 lg:py-7" : "contents"}
+          className={
+            showConsole
+              ? "min-w-0 px-4 py-6 sm:px-6 lg:px-8 lg:py-7"
+              : "contents"
+          }
         >
-          <div className={showConsole ? "mx-auto w-full max-w-280" : "contents"}>
+          <div
+            className={showConsole ? "mx-auto w-full max-w-280" : "contents"}
+          >
             {blockedByEnrollment ? (
               <p role="status" className="p-6 text-sm text-brand-text/70">
                 Complete two-factor setup before accessing the workspace.
               </p>
-            ) : children}
+            ) : (
+              children
+            )}
           </div>
         </div>
       </div>

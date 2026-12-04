@@ -46,6 +46,7 @@ function ScopedAnswerJournalScreen({ accessToken, initialOffset = 0 }: Props) {
     <div className="min-w-0">
       <JournalHeader
         headingRef={headingRef}
+        busy={busy}
         refreshDisabled={
           !result || busy || (result.kind === "error" && !result.retryable)
         }

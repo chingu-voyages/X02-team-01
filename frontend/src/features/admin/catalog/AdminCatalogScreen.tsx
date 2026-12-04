@@ -1,11 +1,6 @@
 "use client";
 
-import {
-  useCallback,
-  useEffect,
-  useMemo,
-  useState,
-} from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   AlertCircle,
   CircleAlert,
@@ -17,7 +12,7 @@ import {
 
 import PageHeader from "@/components/layouts/PageHeader";
 import { useDemoSession } from "@/features/auth/AuthProvider";
-import CertificationCard from "@/features/categories/CertificationCard";
+import CertificationCard from "@/features/admin/catalog/CertificationCard";
 import {
   createAdminCategory,
   createAdminCertification,
@@ -57,7 +52,9 @@ function CatalogSession({
   handleError,
 }: ReturnType<typeof useDemoSession>) {
   const operation = useAdminOperation();
-  const [certifications, setCertifications] = useState<AdminCertification[]>([]);
+  const [certifications, setCertifications] = useState<AdminCertification[]>(
+    [],
+  );
   const [categories, setCategories] = useState<AdminCategory[]>([]);
   const [loadStatus, setLoadStatus] = useState<LoadStatus>("loading");
   const [loadError, setLoadError] = useState("");
@@ -345,37 +342,24 @@ function CatalogSession({
     );
   }
 
-  const headerActions = (
-    <div className="grid min-w-0 grid-cols-2 gap-2.5 sm:flex sm:items-center">
-      <button
-        type="button"
-        disabled={mutationBusy || certifications.length === 0 || showCategoryForm}
-        onClick={openCategoryForm}
-        className="inline-flex min-h-11 min-w-0 cursor-pointer items-center justify-center gap-2 rounded-xl border border-brand-border bg-white px-4 py-2.5 text-xs font-semibold text-brand-text shadow-2xs transition-colors hover:border-brand-primary/60 hover:bg-brand-surface disabled:cursor-not-allowed disabled:opacity-45 sm:text-sm"
-      >
-        <Plus aria-hidden="true" className="size-4 shrink-0 text-brand-primary" />
-        <span>Category</span>
-      </button>
-
-      <button
-        type="button"
-        disabled={mutationBusy || showCertificationForm}
-        onClick={openCertificationForm}
-        className="inline-flex min-h-11 min-w-0 cursor-pointer items-center justify-center gap-2 rounded-xl bg-brand-primary px-4 py-2.5 text-xs font-semibold text-white shadow-2xs transition-colors hover:bg-brand-primary-dark disabled:cursor-not-allowed disabled:opacity-45 sm:text-sm"
-      >
-        <Plus aria-hidden="true" className="size-4 shrink-0" />
-        <span>Certification</span>
-      </button>
-    </div>
-  );
-
   return (
     <section className="mx-auto max-w-6xl min-w-0 space-y-6">
       <PageHeader
-        stepLabel="Admin Console · Catalog Management"
         title="Certification & Category Catalog"
         subtitle="Create and publish certifications and categories for use in practice exams."
-        action={headerActions}
+        secondaryAction={{
+          label: "Category",
+          onClick: openCategoryForm,
+          disabled:
+            mutationBusy || certifications.length === 0 || showCategoryForm,
+          icon: <Plus aria-hidden="true" className="size-4 shrink-0" />,
+        }}
+        primaryAction={{
+          label: "Certification",
+          onClick: openCertificationForm,
+          disabled: mutationBusy || showCertificationForm,
+          icon: <Plus aria-hidden="true" className="size-4 shrink-0" />,
+        }}
       />
 
       {role === "administrator" && <CatalogGuidanceBanner />}
@@ -451,9 +435,7 @@ function CatalogSession({
             <CertificationCard
               key={certification.id}
               certification={certification}
-              categories={
-                categoriesByCertification.get(certification.id) ?? []
-              }
+              categories={categoriesByCertification.get(certification.id) ?? []}
               changingPublicationId={changingPublicationId}
               disabled={mutationBusy}
               onToggleCertification={(item) => void toggleCertification(item)}
