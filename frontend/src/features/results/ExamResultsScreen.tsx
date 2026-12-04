@@ -4,6 +4,8 @@ import { useEffect, useState } from "react";
 
 import QuestionResultsList from "./QuestionResultsList";
 import ResultCard from "./ResultCard";
+import LegacyReviewRedirect from "./LegacyReviewRedirect";
+import ExamReviewScreen from "@/features/exam-review/ExamReviewScreen";
 import { buildQuestionBreakdown } from "./question-breakdown";
 import { Button } from "@/components/ui/button";
 import { getExamResults } from "@/lib/exam-results";
@@ -17,6 +19,7 @@ interface ExamResultsScreenProps {
   attemptId: string;
   accessToken: string;
   reviewHref?: string;
+  legacyReviewEntry?: boolean;
 }
 
 type ResultsState =
@@ -34,6 +37,7 @@ export default function ExamResultsScreen({
   attemptId,
   accessToken,
   reviewHref,
+  legacyReviewEntry = false,
 }: ExamResultsScreenProps) {
   const { logout } = useAuth();
 
@@ -139,6 +143,16 @@ export default function ExamResultsScreen({
   const reviewEntryHref = completedReviewHref && breakdown.complete
     ? "#question-breakdown"
     : completedReviewHref;
+
+  // Legacy links and individual-question return navigation enter here.
+  // Only redirect after the authenticated result has proved the list complete.
+  // An older API or historical attempt may still require the existing list.
+  if (legacyReviewEntry && completedReviewHref) {
+    if (breakdown.complete) {
+      return <LegacyReviewRedirect key={attemptId} attemptId={attemptId} />;
+    }
+    return <ExamReviewScreen key={attemptId} attemptId={attemptId} accessToken={accessToken} />;
+  }
 
   return (
     <div className="space-y-6">

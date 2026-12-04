@@ -4,7 +4,7 @@ import { Suspense } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useDemoSession } from "@/features/auth/AuthProvider";
-import ExamReviewScreen from "@/features/exam-review/ExamReviewScreen";
+import ExamResultsScreen from "@/features/results/ExamResultsScreen";
 import { reviewUuidPattern } from "@/lib/exam-review";
 
 function ReviewPageContent() {
@@ -15,7 +15,7 @@ function ReviewPageContent() {
     return <p role="status">Checking session...</p>;
   }
 
-  if (!attemptId || !reviewUuidPattern.test(attemptId)) {
+  if (!attemptId || attemptId.length !== 36 || !reviewUuidPattern.test(attemptId)) {
     return (
       <section className="space-y-4">
         <h1 className="text-2xl font-bold">Exam review unavailable</h1>
@@ -30,7 +30,16 @@ function ReviewPageContent() {
     );
   }
 
-  return <ExamReviewScreen attemptId={attemptId} accessToken={token} />;
+  const canonicalId = attemptId.toLowerCase();
+  return (
+    <ExamResultsScreen
+      key={canonicalId}
+      attemptId={canonicalId}
+      accessToken={token}
+      reviewHref={`/exams/${encodeURIComponent(canonicalId)}/review`}
+      legacyReviewEntry
+    />
+  );
 }
 
 export default function ExamReviewPage() {

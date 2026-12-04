@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import {
   CheckCircle2,
@@ -138,11 +138,25 @@ export default function QuestionResultsList({
     ? questions
     : questions.filter((question) => resultReviewStatus(question) === filter);
 
-  if (questions.length === 0) return null;
+  const breakdownRef = useRef<HTMLElement>(null);
+  const hasQuestions = questions.length > 0;
+
+  // A legacy redirect may reach the results route before its async data.
+  // Restore the fragment target only after the actual section is mounted.
+  useEffect(() => {
+    if (!hasQuestions || window.location.hash !== "#question-breakdown") return;
+    const section = breakdownRef.current;
+    if (!section) return;
+    section.focus({ preventScroll: true });
+    section.scrollIntoView?.({ block: "start" });
+  }, [hasQuestions, reviewAttemptId]);
+
+  if (!hasQuestions) return null;
 
   return (
     <section
       id="question-breakdown"
+      ref={breakdownRef}
       tabIndex={-1}
       aria-labelledby="question-results-heading"
       className="min-w-0 scroll-mt-6 overflow-hidden rounded-2xl border border-brand-border bg-white shadow-2xs focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-primary"
