@@ -1,7 +1,6 @@
 import { expect, type Locator, type Page } from "@playwright/test";
 import type { AuditLogEvent, AuditLogPage, AuditOutcome } from "../src/types/admin-audit-log.types";
 
-const auditPath = "/api/v1/admin/audit-logs";
 export const actorA = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
 const actorB = "dddddddd-dddd-4ddd-8ddd-dddddddddddd";
 

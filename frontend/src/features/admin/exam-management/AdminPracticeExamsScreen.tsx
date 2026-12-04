@@ -56,7 +56,10 @@ export default function AdminPracticeExamsScreen() {
 }
 
 function ExamManagementSession({
-  token, role, ready, handleError,
+  token,
+  role,
+  ready,
+  handleError,
 }: ReturnType<typeof useDemoSession>) {
   const operation = useAdminOperation();
   const [loadState, setLoadState] = useState<LoadState>("loading");
@@ -343,7 +346,8 @@ function ExamManagementSession({
     setDeletionNotice("");
     try {
       const results = await getAdminPracticeExams(token);
-      if (!operation.isActive() || revision !== examListRevisionRef.current) return;
+      if (!operation.isActive() || revision !== examListRevisionRef.current)
+        return;
       setExams(results);
       setSelectedId((current) =>
         current && results.some((exam) => exam.id === current)
@@ -353,7 +357,8 @@ function ExamManagementSession({
       setLoadError("");
       setLoadState("ready");
     } catch (error: unknown) {
-      if (!operation.isActive() || revision !== examListRevisionRef.current) return;
+      if (!operation.isActive() || revision !== examListRevisionRef.current)
+        return;
       if (error instanceof ApiError && error.status === 401) {
         handleError(error);
         return;
@@ -929,36 +934,27 @@ function ExamManagementSession({
     );
   }
 
-  const newExamAction = (
-    <button
-      type="button"
-      onClick={(event) => {
-        returnFocusRef.current = event.currentTarget;
-        clearFormFeedback();
-        setActionError(null);
-        setSuccessMessage(null);
-        setDeletionNotice("");
-        setShowForm(true);
-      }}
-      disabled={controlsLocked}
-      aria-expanded={showForm && !editingExam}
-      aria-controls={
-        showForm && !editingExam ? "create-practice-exam" : undefined
-      }
-      className="inline-flex min-h-11 w-full shrink-0 cursor-pointer items-center justify-center gap-2 rounded-xl bg-brand-primary px-5 py-2.5 text-sm font-semibold text-white shadow-2xs transition-colors hover:bg-brand-primary-dark focus-visible:ring-2 focus-visible:ring-brand-primary focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-45 sm:w-auto"
-    >
-      <Plus className="size-4" aria-hidden="true" />
-      <span>New exam</span>
-    </button>
-  );
-
   return (
     <section className="mx-auto max-w-6xl min-w-0 space-y-6 text-brand-text">
       <PageHeader
-        stepLabel="Admin Console · Exam Management"
         title="Practice exams"
         subtitle="Configure exam availability. Only published exams can be started by learners."
-        action={newExamAction}
+        primaryAction={{
+          label: "New exam",
+          icon: <Plus className="size-4" aria-hidden="true" />,
+          disabled: controlsLocked,
+          ariaExpanded: showForm && !editingExam,
+          ariaControls:
+            showForm && !editingExam ? "create-practice-exam" : undefined,
+          onClick: (event) => {
+            returnFocusRef.current = event.currentTarget;
+            clearFormFeedback();
+            setActionError(null);
+            setSuccessMessage(null);
+            setDeletionNotice("");
+            setShowForm(true);
+          },
+        }}
       />
 
       {showForm && (

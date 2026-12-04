@@ -480,8 +480,13 @@ test.describe("JHEP-107 configurable exam length and responsive UX", () => {
         await expect(page.getByRole("button", { name: "Publish exam", exact: true })).toBeDisabled();
         await expect(page.getByText(/Need 3 eligible published questions/)).toBeVisible();
         // A direct request must also be rejected; UI disabling alone is not security.
+        expect(blocked.configuration_token).toMatch(/^[0-9a-f]{64}$/);
         const rejected = await page.request.patch(`${adminExamPath}/${draft.id}/publication`, {
-          headers: await authHeaders(page), data: { is_published: true },
+          headers: await authHeaders(page),
+          data: {
+            is_published: true,
+            expected_configuration_token: blocked.configuration_token,
+          },
         });
         expect(rejected.status()).toBe(409);
         expect(await rejected.json()).toMatchObject({ detail: { code: "PRACTICE_EXAM_NOT_READY" } });

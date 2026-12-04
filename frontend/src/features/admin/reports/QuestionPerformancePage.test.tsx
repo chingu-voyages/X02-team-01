@@ -3,7 +3,7 @@ import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
 import { fireEvent } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
-import QuestionPerformancePage from "@/features/admin/QuestionPerformancePage";
+import QuestionPerformancePage from "@/features/admin/reports/QuestionPerformancePage";
 import { useDemoSession } from "@/features/auth/AuthProvider";
 import { ApiError } from "@/lib/api-client";
 import { getQuestionAnswerRates } from "@/lib/admin-dashboard-api";
@@ -111,7 +111,10 @@ describe("QuestionPerformancePage (JHEP-117)", () => {
   });
 
   it("shows an empty state when there is no data", async () => {
-    vi.mocked(getQuestionAnswerRates).mockResolvedValue({ items: [], count: 0 });
+    vi.mocked(getQuestionAnswerRates).mockResolvedValue({
+      items: [],
+      count: 0,
+    });
 
     render(<QuestionPerformancePage />);
 
@@ -166,7 +169,9 @@ describe("QuestionPerformancePage (JHEP-117)", () => {
   it("keeps the search mounted and ignores older search results", async () => {
     type Report = Awaited<ReturnType<typeof getQuestionAnswerRates>>;
     let resolveOlder!: (value: Report) => void;
-    const older = new Promise<Report>((resolve) => { resolveOlder = resolve; });
+    const older = new Promise<Report>((resolve) => {
+      resolveOlder = resolve;
+    });
     vi.mocked(getQuestionAnswerRates)
       .mockResolvedValueOnce({ items: sampleRows, count: 2 })
       .mockReturnValueOnce(older)
@@ -179,7 +184,9 @@ describe("QuestionPerformancePage (JHEP-117)", () => {
     expect(screen.queryByText("What is a process?")).toBeNull();
     fireEvent.change(searchInput, { target: { value: "memory" } });
     expect(await screen.findByText("Pick both memory kinds.")).toBeTruthy();
-    await act(async () => { resolveOlder({ items: [sampleRows[0]], count: 1 }); });
+    await act(async () => {
+      resolveOlder({ items: [sampleRows[0]], count: 1 });
+    });
     expect(screen.queryByText("What is a process?")).toBeNull();
     expect(screen.getByText("Pick both memory kinds.")).toBeTruthy();
   });
@@ -189,15 +196,24 @@ describe("QuestionPerformancePage (JHEP-117)", () => {
     let resolveOlder!: (value: Report) => void;
     vi.mocked(getQuestionAnswerRates)
       .mockResolvedValueOnce({ items: sampleRows, count: 2 })
-      .mockReturnValueOnce(new Promise<Report>((resolve) => { resolveOlder = resolve; }));
+      .mockReturnValueOnce(
+        new Promise<Report>((resolve) => {
+          resolveOlder = resolve;
+        }),
+      );
     const user = userEvent.setup();
     render(<QuestionPerformancePage />);
     await screen.findByText("What is a process?");
     await user.selectOptions(screen.getByLabelText("Reporting period"), "7");
-    await user.selectOptions(screen.getByLabelText("Reporting period"), "custom");
+    await user.selectOptions(
+      screen.getByLabelText("Reporting period"),
+      "custom",
+    );
     expect(screen.getByText(/Showing the previous report/)).toBeTruthy();
     expect(getQuestionAnswerRates).toHaveBeenCalledTimes(2);
-    await act(async () => { resolveOlder({ items: [], count: 0 }); });
+    await act(async () => {
+      resolveOlder({ items: [], count: 0 });
+    });
     expect(screen.getByText("What is a process?")).toBeTruthy();
     expect(screen.queryByText(/No multiple-choice responses/)).toBeNull();
   });
@@ -220,7 +236,10 @@ describe("QuestionPerformancePage (JHEP-117)", () => {
       q: undefined,
     });
 
-    await user.selectOptions(screen.getByLabelText("Reporting period"), "custom");
+    await user.selectOptions(
+      screen.getByLabelText("Reporting period"),
+      "custom",
+    );
 
     // Switching periods re-fetches; the date inputs remount after the
     // loading state resolves.
