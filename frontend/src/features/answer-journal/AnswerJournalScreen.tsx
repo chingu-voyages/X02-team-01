@@ -3,13 +3,14 @@
 import { parseJournalOffset } from "@/lib/journal";
 
 import JournalCard from "./JournalCard";
-import JournalHeader from "./JournalHeader";
 import {
   JournalEmptyState,
   JournalErrorState,
   JournalPagination,
 } from "./JournalStates";
 import { useAnswerJournal } from "@/hooks/useAnswerJournal";
+import PageHeader from "@/components/layouts/PageHeader";
+import { RefreshCw } from "lucide-react";
 
 interface Props {
   accessToken: string;
@@ -44,12 +45,22 @@ function ScopedAnswerJournalScreen({ accessToken, initialOffset = 0 }: Props) {
 
   return (
     <div className="min-w-0">
-      <JournalHeader
+      <PageHeader
         headingRef={headingRef}
-        refreshDisabled={
-          !result || busy || (result.kind === "error" && !result.retryable)
-        }
-        onRefresh={() => refresh()}
+        title="Answer Journal"
+        subtitle="Review every question you have answered across practice exams, inspect rationales, and revisit missed items."
+        primaryAction={{
+          label: "Refresh journal",
+          onClick: () => refresh(),
+          disabled:
+            !result || busy || (result.kind === "error" && !result.retryable),
+          icon: (
+            <RefreshCw
+              aria-hidden="true"
+              className={`size-4 ${busy ? "animate-spin" : ""}`}
+            />
+          ),
+        }}
       />
 
       <p
