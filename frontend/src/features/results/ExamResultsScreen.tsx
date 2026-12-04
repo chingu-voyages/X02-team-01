@@ -144,7 +144,10 @@ export default function ExamResultsScreen({
           (question) => question.outcome === "manually_graded",
         )}
       />
-      <QuestionResultsList questions={questions} />
+      <QuestionResultsList
+        questions={questions}
+        reviewAttemptId={completedReviewHref ? attemptId : undefined}
+      />
     </div>
   );
 }

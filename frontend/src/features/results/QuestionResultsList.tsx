@@ -1,5 +1,7 @@
+import Link from "next/link";
 import {
   CheckCircle2,
+  ChevronRight,
   ClipboardCheck,
   Clock,
   Info,
@@ -8,10 +10,13 @@ import {
   XCircle,
 } from "lucide-react";
 
+import { questionReviewHref } from "@/lib/exam-question-review";
+import { reviewUuidPattern } from "@/lib/exam-review";
 import type { QuestionResult } from "@/types/exam-api.types";
 
 interface QuestionResultsListProps {
   questions: QuestionResult[];
+  reviewAttemptId?: string;
 }
 
 type OutcomeTone = "full" | "partial" | "zero" | "pending" | "unavailable";
@@ -112,6 +117,7 @@ function OutcomeStatusIcon({ tone }: { tone: OutcomeTone }) {
 
 export default function QuestionResultsList({
   questions,
+  reviewAttemptId,
 }: QuestionResultsListProps) {
   if (questions.length === 0) return null;
 
@@ -141,6 +147,12 @@ export default function QuestionResultsList({
         {questions.map((question) => {
           const tone = getOutcomeTone(question);
           const styles = cardToneStyles[tone];
+          const detailHref = reviewAttemptId &&
+            reviewUuidPattern.test(reviewAttemptId) &&
+            question.attempt_id === reviewAttemptId &&
+            reviewUuidPattern.test(question.question_version_id)
+            ? questionReviewHref(reviewAttemptId, question.question_version_id)
+            : undefined;
 
           return (
             <li
@@ -233,6 +245,18 @@ export default function QuestionResultsList({
                       {question.feedback}
                     </p>
                   </div>
+                )}
+
+                {detailHref && (
+                  <Link
+                    href={detailHref}
+                    prefetch={false}
+                    aria-label={`Review question ${question.position}`}
+                    className="inline-flex min-h-11 max-w-full items-center gap-1 rounded-lg text-sm font-semibold text-brand-primary hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-primary"
+                  >
+                    Review question
+                    <ChevronRight aria-hidden="true" className="size-4 shrink-0" />
+                  </Link>
                 )}
               </div>
             </li>
