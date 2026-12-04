@@ -50,7 +50,6 @@ export default function ManualGradingQueue() {
   return (
     <section className="mx-auto max-w-6xl space-y-6 text-brand-text">
       <PageHeader
-        stepLabel="Admin Console · Grading"
         title="Manual Grading"
         subtitle="Review submitted written responses. Scores are final once recorded; revisions stay in the grading history."
       />
