@@ -409,6 +409,123 @@ def _validate_row_candidate(
             )
         )
 
+    certification, category = _resolve_row_catalog(
+        normalized,
+        row_number=row_number,
+        issues=issues,
+        certification_by_code=certification_by_code,
+        categories_by_certification=categories_by_certification,
+    )
+
+    difficulty, question_type, question_text, explanation = _validate_question_fields(
+        normalized,
+        row_number=row_number,
+        issues=issues,
+    )
+
+    answer_payload = _answer_payload(
+        normalized,
+        row_number=row_number,
+        issues=issues,
+    )
+
+    matched_asset_id = _validate_image_reference(
+        normalized,
+        row_number=row_number,
+        issues=issues,
+        asset_lookup=(asset_lookup),
+    )
+
+    if (
+        certification is None
+        or difficulty is None
+        or question_type is None
+        or question_text is None
+        or answer_payload is None
+    ):
+        return None
+
+    draft_payload = {
+        "certification_id": (certification.id),
+        "category_id": (category.id if category is not None else None),
+        "difficulty": difficulty,
+        "question_text": (question_text),
+        "question_type": (question_type),
+        "allows_multiple_answers": (normalized.get("allows_multiple_answers")),
+        "explanation": (explanation),
+        "options": (answer_payload["options"]),
+        "expected_answer": (answer_payload["expected_answer"]),
+    }
+
+    try:
+        validated = QuestionDraftCreate.model_validate(draft_payload)
+
+    except ValidationError as exc:
+        for error in exc.errors():
+            location = error.get("loc") or ()
+
+            field = str(location[0]) if location else None
+
+            issues.append(
+                _issue(
+                    row=(row_number),
+                    field=field,
+                    severity=("error"),
+                    code=("QUESTION_VALIDATION_ERROR"),
+                    message=str(
+                        error.get(
+                            "msg",
+                            "Question data is invalid.",
+                        )
+                    ),
+                )
+            )
+
+        return None
+
+    if validated.question_type == "short_answer":
+        issues.append(
+            _issue(
+                row=row_number,
+                field=("expected_answer"),
+                severity=("warning"),
+                code=("SHORT_ANSWER_NOT_AUTO_GRADED"),
+                message=(
+                    "Short-answer grading follows the application's existing "
+                    "manual/non-MCQ grading behavior."
+                ),
+            )
+        )
+
+    normalized_payload = validated.model_dump(mode="json")
+
+    normalized_payload["image_filename"] = normalized.get("image_filename")
+
+    normalized_payload["image_alt_text"] = normalized.get("image_alt_text")
+
+    fingerprint = question_content_fingerprint(
+        certification_id=(certification.id),
+        category_id=(category.id if category is not None else None),
+        question_type=(validated.question_type),
+        question_text=(validated.question_text),
+    )
+
+    return {
+        "normalized_payload": (normalized_payload),
+        "content_fingerprint": (fingerprint),
+        "matched_asset_id": (matched_asset_id),
+    }
+
+
+def _resolve_row_catalog(
+    normalized: dict[str, object],
+    *,
+    row_number: int,
+    issues: list[dict[str, object]],
+    certification_by_code: dict[str, Certification],
+    categories_by_certification: dict[UUID, list[Category]],
+) -> tuple[Certification | None, Category | None]:
+    """Resolve catalog references and report validation issues."""
     certification_code = normalized.get("certification_code")
 
     certification = None
@@ -511,6 +628,16 @@ def _validate_row_candidate(
             )
         )
 
+    return certification, category
+
+
+def _validate_question_fields(
+    normalized: dict[str, object],
+    *,
+    row_number: int,
+    issues: list[dict[str, object]],
+) -> tuple[object, object, object, object]:
+    """Validate required question fields, math and explanation."""
     difficulty = normalized.get("difficulty")
 
     if not difficulty:
@@ -560,98 +687,7 @@ def _validate_row_candidate(
             )
         )
 
-    answer_payload = _answer_payload(
-        normalized,
-        row_number=row_number,
-        issues=issues,
-    )
-
-    matched_asset_id = _validate_image_reference(
-        normalized,
-        row_number=row_number,
-        issues=issues,
-        asset_lookup=(asset_lookup),
-    )
-
-    if (
-        certification is None
-        or difficulty is None
-        or question_type is None
-        or question_text is None
-        or answer_payload is None
-    ):
-        return None
-
-    draft_payload = {
-        "certification_id": (certification.id),
-        "category_id": (category.id if category is not None else None),
-        "difficulty": difficulty,
-        "question_text": (question_text),
-        "question_type": (question_type),
-        "allows_multiple_answers": (normalized.get("allows_multiple_answers")),
-        "explanation": (explanation),
-        "options": (answer_payload["options"]),
-        "expected_answer": (answer_payload["expected_answer"]),
-    }
-
-    try:
-        validated = QuestionDraftCreate.model_validate(draft_payload)
-
-    except ValidationError as exc:
-        for error in exc.errors():
-            location = error.get("loc") or ()
-
-            field = str(location[0]) if location else None
-
-            issues.append(
-                _issue(
-                    row=(row_number),
-                    field=field,
-                    severity=("error"),
-                    code=("QUESTION_VALIDATION_ERROR"),
-                    message=str(
-                        error.get(
-                            "msg",
-                            "Question data is invalid.",
-                        )
-                    ),
-                )
-            )
-
-        return None
-
-    if validated.question_type == "short_answer":
-        issues.append(
-            _issue(
-                row=row_number,
-                field=("expected_answer"),
-                severity=("warning"),
-                code=("SHORT_ANSWER_NOT_AUTO_GRADED"),
-                message=(
-                    "Short-answer grading follows the application's existing "
-                    "manual/non-MCQ grading behavior."
-                ),
-            )
-        )
-
-    normalized_payload = validated.model_dump(mode="json")
-
-    normalized_payload["image_filename"] = normalized.get("image_filename")
-
-    normalized_payload["image_alt_text"] = normalized.get("image_alt_text")
-
-    fingerprint = question_content_fingerprint(
-        certification_id=(certification.id),
-        category_id=(category.id if category is not None else None),
-        question_type=(validated.question_type),
-        question_text=(validated.question_text),
-    )
-
-    return {
-        "normalized_payload": (normalized_payload),
-        "content_fingerprint": (fingerprint),
-        "matched_asset_id": (matched_asset_id),
-    }
+    return difficulty, question_type, question_text, explanation
 
 
 def _answer_payload(
