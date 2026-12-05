@@ -5,7 +5,6 @@ from dataclasses import field as dataclass_field
 from datetime import UTC, datetime
 from uuid import UUID
 
-from pydantic import TypeAdapter
 from sqlalchemy import func
 from sqlmodel import Session, select
 
@@ -410,43 +409,12 @@ def edit_question_draft(
         question.id,
     )
 
-    if version.publication_status == "active" and actor.role != UserRole.ADMINISTRATOR:
-        raise QuestionPublishedRevisionForbiddenError(
-            "Only administrators can revise published questions"
-        )
-
-    if version.publication_status == "draft" and version.review_status != "pending":
-        raise QuestionDraftNotEditableError(
-            "Only pending drafts can be edited; wait for review or requested changes"
-        )
-
-    # Preserve existing permission/not-editable responses before requiring a
-    # precondition. Internal service callers retain their existing contract.
-    if (
-        require_revision
-        and version.publication_status in {"draft", "active"}
-        and not (edit_revision or "").strip()
-    ):
-        raise QuestionEditPreconditionRequiredError(
-            "A question edit revision is required. Reload the question before saving."
-        )
-
-    # Compare only after locking the parent and refreshing the latest version.
-    # Use the same datetime serialization as the management detail response.
-    if edit_revision is not None:
-        current_revision = "|".join(
-            (
-                str(version.id),
-                TypeAdapter(datetime).dump_python(version.submitted_at, mode="json"),
-                version.review_status,
-                version.publication_status,
-            )
-        )
-        if edit_revision != current_revision:
-            raise QuestionDraftNotEditableError(
-                "This question has changed since you opened it. "
-                "Review the latest version before saving your changes."
-            )
+    _validate_edit_preconditions(
+        version,
+        actor=actor,
+        edit_revision=edit_revision,
+        require_revision=require_revision,
+    )
 
     if version.publication_status == "active":
         return _create_published_revision(
@@ -494,34 +462,10 @@ def edit_question_draft(
             version.reviewed_at = None
             version.review_note = None
 
-        existing_options = session.exec(
-            select(AnswerOption).where(AnswerOption.question_version_id == version.id)
-        ).all()
-
-        for option in existing_options:
-            session.delete(option)
-
-        existing_key = session.exec(
-            select(TextAnswerKey).where(TextAnswerKey.question_version_id == version.id)
-        ).first()
-
-        if existing_key is not None:
-            session.delete(existing_key)
-
-        # JHEP-121 AC6: a written-type edit that omits the rubric keeps the
-        # previously authored criteria instead of silently erasing them.
-        existing_criteria = _load_rubric_criteria(session, version.id)
-
-        for criterion in existing_criteria:
-            session.delete(criterion)
-
-        session.flush()
-
-        _persist_answer_payload(
+        _replace_draft_answer_payload(
             session,
-            version.id,
+            version,
             payload,
-            existing_criteria=existing_criteria,
         )
 
         # Materialize our own saved snapshot before releasing the question lock.
@@ -534,6 +478,81 @@ def edit_question_draft(
         raise
 
     return detail
+
+
+def _validate_edit_preconditions(
+    version: QuestionVersion,
+    *,
+    actor: User,
+    edit_revision: str | None,
+    require_revision: bool,
+) -> None:
+    """Validate edit permissions and revision under the question lock."""
+    if version.publication_status == "active" and actor.role != UserRole.ADMINISTRATOR:
+        raise QuestionPublishedRevisionForbiddenError(
+            "Only administrators can revise published questions"
+        )
+
+    if version.publication_status == "draft" and version.review_status != "pending":
+        raise QuestionDraftNotEditableError(
+            "Only pending drafts can be edited; wait for review or requested changes"
+        )
+
+    # Preserve existing permission/not-editable responses before requiring a
+    # precondition. Internal service callers retain their existing contract.
+    if (
+        require_revision
+        and version.publication_status in {"draft", "active"}
+        and not (edit_revision or "").strip()
+    ):
+        raise QuestionEditPreconditionRequiredError(
+            "A question edit revision is required. Reload the question before saving."
+        )
+
+    # Compare only after locking the parent and refreshing the latest version.
+    # Use the same datetime serialization as the management detail response.
+    if not question_revision_matches(version, edit_revision):
+        raise QuestionDraftNotEditableError(
+            "This question has changed since you opened it. "
+            "Review the latest version before saving your changes."
+        )
+
+
+def _replace_draft_answer_payload(
+    session: Session,
+    version: QuestionVersion,
+    payload: QuestionDraftEdit,
+) -> None:
+    """Replace answer records within the caller's transaction."""
+    existing_options = session.exec(
+        select(AnswerOption).where(AnswerOption.question_version_id == version.id)
+    ).all()
+
+    for option in existing_options:
+        session.delete(option)
+
+    existing_key = session.exec(
+        select(TextAnswerKey).where(TextAnswerKey.question_version_id == version.id)
+    ).first()
+
+    if existing_key is not None:
+        session.delete(existing_key)
+
+    # JHEP-121 AC6: a written-type edit that omits the rubric keeps the
+    # previously authored criteria instead of silently erasing them.
+    existing_criteria = _load_rubric_criteria(session, version.id)
+
+    for criterion in existing_criteria:
+        session.delete(criterion)
+
+    session.flush()
+
+    _persist_answer_payload(
+        session,
+        version.id,
+        payload,
+        existing_criteria=existing_criteria,
+    )
 
 
 def _create_published_revision(
