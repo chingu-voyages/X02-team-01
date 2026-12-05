@@ -24,7 +24,7 @@ case "$SCENARIO" in
   smoke)
     ;;
 
-  learner-catalog|learner-exam)
+  learner-catalog|learner-exam|learner-contention)
     COUNT="${2:-1}"
     FIXTURE="${3:-}"
 
