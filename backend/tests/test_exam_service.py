@@ -517,3 +517,30 @@ def test_allows_start_again_after_previous_attempt_was_submitted():
     assert session.rollbacks == 0
     attempt = session.added[0]
     assert attempt.id == result.attempt_id
+
+
+def test_rejects_duplicate_question_version_ids():
+    session = RecordingSession(uuid4(), uuid4())
+
+    version_id = uuid4()
+
+    selector = FixedSelector(
+        [
+            ExamQuestionSelection(uuid4(), version_id),
+            ExamQuestionSelection(uuid4(), version_id),
+        ]
+    )
+
+    with pytest.raises(
+        InvalidQuestionSelectionError,
+        match="duplicates or an invalid size",
+    ):
+        ExamService(session, selector).create_exam(
+            learner_id=session.learner_id,
+            certification_id=session.certification_id,
+            question_count=2,
+        )
+
+    assert session.added == []
+    assert session.commits == 0
+    assert session.rollbacks == 1

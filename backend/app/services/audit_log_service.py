@@ -32,7 +32,9 @@ def record_audit_event(session: Session, event: AuditEventInput) -> AuditLogEven
     """
     if not isinstance(event, AuditEventInput):
         raise TypeError("AuditEventInput is required")
-    validated = AuditEventInput.model_validate(event.model_dump())
+    # Revalidate raw fields before serialization; copied models
+    # can contain values that bypassed Pydantic validation.
+    validated = AuditEventInput.model_validate(dict(event))
     record = AuditLogEvent.model_validate(validated.model_dump())
     try:
         session.add(record)

@@ -5,6 +5,7 @@ instead of creating another, so duplicate submissions stay consistent.
 """
 
 from datetime import UTC, datetime
+from decimal import Decimal
 from uuid import UUID, uuid4
 
 from sqlalchemy import (
@@ -55,7 +56,7 @@ class ExamResult(SQLModel, table=True):
     points_earned: int = Field(nullable=False)
     points_possible: int = Field(nullable=False)
 
-    score_pct: float = Field(
+    score_pct: Decimal = Field(
         sa_type=Numeric(precision=7, scale=4),
         nullable=False,
     )

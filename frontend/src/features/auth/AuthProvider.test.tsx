@@ -29,6 +29,24 @@ describe("authentication session isolation", () => {
     vi.unstubAllGlobals();
   });
 
+  it("does not log raw storage exceptions during logout", () => {
+    const { result } = renderHook(() => useAuth(), { wrapper: Wrapper });
+    const log = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const remove = vi.spyOn(Storage.prototype, "removeItem").mockImplementation(() => {
+      throw new Error("private-storage-value=secret");
+    });
+    try {
+      act(() => { result.current.logout(); });
+      expect(log).toHaveBeenCalledWith("Failed to clear sessionStorage");
+      expect(JSON.stringify(log.mock.calls)).not.toContain("private-storage-value=secret");
+      expect(router.replace).toHaveBeenCalledWith("/login");
+      expect(fetch).toHaveBeenCalledTimes(1);
+    } finally {
+      remove.mockRestore();
+      log.mockRestore();
+    }
+  });
+
   it("ignores an old session's logout and unauthorized response after account switching", () => {
     const { result } = renderHook(() => ({
       auth: useAuth(), session: useDemoSession(),

@@ -1,5 +1,6 @@
 """Question-image management for Contributors and Administrators."""
 
+import logging
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from uuid import UUID, uuid4
@@ -399,7 +400,9 @@ def add_question_image(
                     key=uploaded_key,
                 )
             except Exception:
-                pass
+                logging.getLogger(__name__).warning(
+                    "Question image rollback cleanup failed"
+                )
 
         raise
 
@@ -476,7 +479,9 @@ def replace_question_image(
                     key=new_key,
                 )
             except Exception:
-                pass
+                logging.getLogger(__name__).warning(
+                    "Question image rollback cleanup failed"
+                )
 
         raise
 
@@ -495,7 +500,9 @@ def replace_question_image(
         except Exception:
             # The DB now points safely at the new image.
             # Orphan cleanup can retry later.
-            pass
+            logging.getLogger(__name__).warning(
+                "Previous question image cleanup failed after replacement"
+            )
 
     return ManagedQuestionImage(
         id=record.id,
@@ -556,4 +563,6 @@ def remove_question_image(
                 key=old_key,
             )
         except Exception:
-            pass
+            logging.getLogger(__name__).warning(
+                "Question image cleanup failed after removal"
+            )

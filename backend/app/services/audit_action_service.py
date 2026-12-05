@@ -6,6 +6,7 @@ commit the outer transaction. Only this boundary commits the business change and
 its success record together. No engine/global Session hooks are installed.
 """
 
+import logging
 from collections.abc import Callable
 from contextvars import ContextVar
 from dataclasses import dataclass, field
@@ -186,6 +187,7 @@ def execute_audited_action(
         raise AuditUnavailableError("The request transaction has pending changes")
     attempt.session = parent
     original_target = attempt.target_id
+    root_transaction = None
     try:
         connection = parent.connection()
         root_transaction = (
@@ -233,6 +235,9 @@ def execute_audited_action(
         except Exception:
             # Do not expose driver text or claim that the action was rolled back:
             # the database may have committed before the connection was lost.
+            logging.getLogger(__name__).error(
+                "Audited action commit outcome is uncertain"
+            )
             raise AuditCommitUncertainError(
                 "Action completion could not be confirmed"
             ) from None
@@ -240,8 +245,20 @@ def execute_audited_action(
         return result
     except Exception:
         try:
-            parent.rollback()
+            if (
+                not attempt.commit_attempted
+                and root_transaction is not None
+                and not root_transaction.is_active
+            ):
+                # A child rollback already ended this transaction.
+                # Reset the parent session for failure recording.
+                parent.reset()
+            else:
+                parent.rollback()
         except SQLAlchemyError:
+            logging.getLogger(__name__).error(
+                "Audited action transaction recovery failed"
+            )
             raise AuditUnavailableError(
                 "The request transaction is unavailable"
             ) from None
@@ -270,10 +287,15 @@ def record_failed_attempt(
         session.commit()
         attempt.failure_recorded = True
     except Exception:
+        logging.getLogger(__name__).error(
+            "Required audit failure recording is unavailable"
+        )
         try:
             session.rollback()
         except SQLAlchemyError:
-            pass
+            logging.getLogger(__name__).error(
+                "Audit failure recording transaction recovery failed"
+            )
         raise AuditUnavailableError(
             "Required failure recording is unavailable"
         ) from None

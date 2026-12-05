@@ -420,3 +420,71 @@ def test_learner_question_contract_never_carries_rubric_fields() -> None:
     assert "max_points" not in field_names
     assert "criteria_markdown" not in field_names
     assert "rubric" not in field_names
+
+
+def test_invalid_rubric_edit_preserves_original_answer(
+    session: Session,
+) -> None:
+    actor, certification, category = seed_contributor(session)
+
+    created = create_question_draft(
+        session,
+        short_answer_payload(
+            certification.id,
+            category.id,
+            rubric=[{"name": "Accuracy", "points": 2}],
+        ),
+        actor_id=actor.id,
+    )
+
+    question_id = created.question_id
+    version_id = created.question_version_id
+
+    original = session.get(QuestionVersion, version_id)
+    original_text = original.question_text
+
+    original_key = session.exec(
+        select(TextAnswerKey).where(TextAnswerKey.question_version_id == version_id)
+    ).one()
+
+    original_answer = original_key.expected_answer
+
+    invalid_edit = QuestionDraftCreate.model_validate(
+        {
+            "certification_id": certification.id,
+            "category_id": category.id,
+            "difficulty": "medium",
+            "question_text": "This edit must not persist.",
+            "question_type": "short_answer",
+            "expected_answer": "This answer must not persist.",
+            "rubric": [{"name": "Replacement criterion", "points": 3}],
+            "max_points": 5,
+        }
+    )
+
+    with pytest.raises(
+        QuestionDraftScopeError,
+        match="must equal the sum",
+    ):
+        edit_question_draft(
+            session,
+            question_id,
+            invalid_edit,
+            actor=actor,
+        )
+
+    session.expire_all()
+
+    version = session.get(QuestionVersion, version_id)
+
+    key = session.exec(
+        select(TextAnswerKey).where(TextAnswerKey.question_version_id == version_id)
+    ).one()
+
+    criteria = rubric_rows(session, version_id)
+
+    assert version.question_text == original_text
+    assert key.expected_answer == original_answer
+    assert key.max_points == 2
+
+    assert [(row.name, row.points) for row in criteria] == [("Accuracy", 2)]

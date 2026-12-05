@@ -13,7 +13,6 @@ from sqlmodel import Session
 
 from app.api.deps import require_administrator
 from app.db.session import get_session
-from app.models.user import User
 from app.schemas.admin_dashboard import (
     DashboardOverviewOut,
     ExamPerformanceOut,
@@ -34,10 +33,6 @@ router = APIRouter(
 
 @router.get("/overview", response_model=DashboardOverviewOut)
 def dashboard_overview_endpoint(
-    actor: Annotated[
-        User,
-        Depends(require_administrator),
-    ],
     session: Annotated[Session, Depends(get_session)],
     period: str = Query(default="30"),
     from_date: str | None = Query(default=None, alias="from"),
@@ -76,10 +71,6 @@ def dashboard_overview_endpoint(
 
 @router.get("/question-rates", response_model=QuestionAnswerRateList)
 def question_answer_rates_endpoint(
-    actor: Annotated[
-        User,
-        Depends(require_administrator),
-    ],
     session: Annotated[Session, Depends(get_session)],
     period: str = Query(default="30"),
     from_date: str | None = Query(default=None, alias="from"),
@@ -124,10 +115,6 @@ def question_answer_rates_endpoint(
 
 @router.get("/exam-performance", response_model=ExamPerformanceOut)
 def exam_performance_endpoint(
-    actor: Annotated[
-        User,
-        Depends(require_administrator),
-    ],
     session: Annotated[Session, Depends(get_session)],
     period: str = Query(default="30"),
     from_date: str | None = Query(default=None, alias="from"),

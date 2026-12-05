@@ -936,10 +936,14 @@ def test_replace_published_image_preserves_active_version_asset(
     assert active_image.storage_key not in storage.delete_calls
 
 
+@pytest.mark.parametrize("cleanup_fails", [False, True])
 def test_remove_image_deletes_unreferenced_object(
     client: TestClient,
     session: Session,
     storage: FakeR2Storage,
+    cleanup_fails: bool,
+    monkeypatch,
+    caplog,
 ):
     contributor = create_user(
         session,
@@ -969,6 +973,14 @@ def test_remove_image_deletes_unreferenced_object(
 
     old_key = record.storage_key
 
+    if cleanup_fails:
+
+        def fail_delete(*, key: str) -> None:
+            storage.delete_calls.append(key)
+            raise R2StorageError("private-storage-value=secret")
+
+        monkeypatch.setattr(storage, "delete", fail_delete)
+
     response = client.delete(
         (f"/admin/questions/{created.question_id}/images/{image_id}"),
         headers=question_revision_headers(
@@ -981,6 +993,15 @@ def test_remove_image_deletes_unreferenced_object(
     assert session.exec(select(QuestionImage)).all() == []
 
     assert old_key in storage.delete_calls
+    message = "Question image cleanup failed after removal"
+    assert (message in caplog.text) is cleanup_fails
+    assert "private-storage-value=secret" not in caplog.text
+    assert old_key not in caplog.text
+    assert all(
+        record.exc_info is None
+        for record in caplog.records
+        if record.name.startswith("app.services.")
+    )
 
 
 def test_storage_failure_does_not_create_database_image(

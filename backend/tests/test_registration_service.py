@@ -29,7 +29,7 @@ def sqlite_session(monkeypatch):
     metadata = MetaData()
     for table in SQLModel.metadata.sorted_tables:
         if table.name in ("users", "email_verification_tokens"):
-            table.tometadata(metadata)
+            table.to_metadata(metadata)
     SQLModel.metadata.create_all(engine, tables=list(metadata.tables.values()))
     # Deterministic email capture: the verification link's token is parsed
     # from the body, so the tests exercise the ACTUAL activation semantics.

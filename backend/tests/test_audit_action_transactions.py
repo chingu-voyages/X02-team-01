@@ -268,6 +268,9 @@ def test_mismatched_result_target_is_rolled_back(
     assert count(transaction_engine, TransactionItem) == 0
 
 
+@pytest.mark.filterwarnings(
+    "error:transaction already deassociated from connection:sqlalchemy.exc.SAWarning"
+)
 def test_rollback_then_new_commit_cannot_escape_atomic_boundary(
     transaction_session, transaction_engine
 ):
@@ -285,11 +288,28 @@ def test_rollback_then_new_commit_cannot_escape_atomic_boundary(
     with pytest.raises(service.AuditUnavailableError, match="interrupted"):
         service.execute_audited_action(transaction_session, current, invalid_workflow)
     assert count(transaction_engine, TransactionItem) == 0
+    assert count(transaction_engine, TransactionEvent) == 0
+    assert not transaction_session.in_transaction()
+    assert not current.commit_attempted
+
+    service.record_failed_attempt(
+        transaction_session,
+        current,
+        AuditResultCode.OPERATION_FAILED,
+    )
+
+    assert current.failure_recorded
+    assert count(transaction_engine, TransactionItem) == 0
+    assert count(transaction_engine, TransactionEvent) == 1
+
+    recorded = transaction_session.get(TransactionEvent, current.id)
+    assert recorded.outcome == "failure"
+    assert recorded.result_code == "operation_failed"
 
 
 @pytest.mark.parametrize("lost_ack", [False, True])
 def test_commit_uncertainty_never_fabricates_failure_or_claims_no_change(
-    transaction_session, transaction_engine, monkeypatch, lost_ack
+    transaction_session, transaction_engine, monkeypatch, lost_ack, caplog
 ):
     current = attempt(target_id=uuid4())
     actual_commit = transaction_session.commit
@@ -309,6 +329,13 @@ def test_commit_uncertainty_never_fabricates_failure_or_claims_no_change(
     with pytest.raises(service.AuditCommitUncertainError) as error:
         service.execute_audited_action(transaction_session, current, change)
     assert "credential" not in str(error.value)
+    assert "Audited action commit outcome is uncertain" in caplog.text
+    assert "credential and SQL parameter" not in caplog.text
+    assert all(
+        record.exc_info is None
+        for record in caplog.records
+        if record.name.startswith("app.services.")
+    )
     assert current.commit_attempted
     service.record_failed_attempt(
         transaction_session, current, AuditResultCode.OPERATION_FAILED
@@ -322,7 +349,7 @@ def test_commit_uncertainty_never_fabricates_failure_or_claims_no_change(
 
 
 def test_failure_writer_unavailable_is_not_silently_ignored(
-    transaction_session, monkeypatch
+    transaction_session, monkeypatch, caplog
 ):
     current = attempt(target_id=uuid4())
 
@@ -335,6 +362,13 @@ def test_failure_writer_unavailable_is_not_silently_ignored(
             transaction_session, current, AuditResultCode.FORBIDDEN
         )
     assert "secret" not in str(error.value)
+    assert "Required audit failure recording is unavailable" in caplog.text
+    assert "password=secret" not in caplog.text
+    assert all(
+        record.exc_info is None
+        for record in caplog.records
+        if record.name.startswith("app.services.")
+    )
     assert not current.failure_recorded
 
 

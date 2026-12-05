@@ -161,6 +161,7 @@ render.yaml  Render deployment blueprint (dev + production services)
 
 Curated starting points — the full index lives in [docs/](./docs):
 
+- [Developer handoff guide](./docs/developer-handoff.md) — architecture, maintenance, testing and release readiness
 - [API contract](./docs/CONTRACT_API_JSON.md) — every route, schema and rule
 - [Configuration reference](./docs/configuration.md) — all env variables
 - [Grading](./docs/grading.md) — scoring, feedback modes, rubrics

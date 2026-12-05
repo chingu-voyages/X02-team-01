@@ -3,18 +3,7 @@
 from typing import Annotated, Literal
 from uuid import UUID
 
-from fastapi import (
-    APIRouter,
-    Depends,
-    File,
-    Form,
-    Header,
-    HTTPException,
-    Query,
-    Response,
-    UploadFile,
-    status,
-)
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, status
 from sqlmodel import Session
 
 from app.api.audit_route import AuditedAdminRoute
@@ -23,21 +12,59 @@ from app.api.deps import (
     require_administrator,
     require_contributor_or_administrator,
 )
-from app.core.config import settings
+from app.api.v1.endpoints.admin_catalog import (
+    _category_response as _category_response,
+)
+from app.api.v1.endpoints.admin_catalog import (
+    _certification_response as _certification_response,
+)
+from app.api.v1.endpoints.admin_catalog import (
+    create_managed_category as create_managed_category,
+)
+from app.api.v1.endpoints.admin_catalog import (
+    create_managed_certification as create_managed_certification,
+)
+from app.api.v1.endpoints.admin_catalog import (
+    list_managed_categories as list_managed_categories,
+)
+from app.api.v1.endpoints.admin_catalog import (
+    list_managed_certifications as list_managed_certifications,
+)
+from app.api.v1.endpoints.admin_catalog import (
+    register_catalog_routes,
+)
+from app.api.v1.endpoints.admin_catalog import (
+    update_category_publication as update_category_publication,
+)
+from app.api.v1.endpoints.admin_catalog import (
+    update_certification_publication as update_certification_publication,
+)
+from app.api.v1.endpoints.admin_question_media import (
+    _question_image_http_error as _question_image_http_error,
+)
+from app.api.v1.endpoints.admin_question_media import (
+    _question_image_response as _question_image_response,
+)
+from app.api.v1.endpoints.admin_question_media import (
+    _validated_question_image as _validated_question_image,
+)
+from app.api.v1.endpoints.admin_question_media import (
+    add_managed_question_image as add_managed_question_image,
+)
+from app.api.v1.endpoints.admin_question_media import (
+    get_r2_storage as get_r2_storage,
+)
+from app.api.v1.endpoints.admin_question_media import (
+    register_question_media_routes,
+)
+from app.api.v1.endpoints.admin_question_media import (
+    remove_managed_question_image as remove_managed_question_image,
+)
+from app.api.v1.endpoints.admin_question_media import (
+    replace_managed_question_image as replace_managed_question_image,
+)
 from app.db.session import get_session
 from app.models.user import User
-from app.schemas.admin_category import (
-    AdminCategoryList,
-    AdminCategoryOut,
-    CategoryCreate,
-    CategoryPublicationUpdate,
-)
-from app.schemas.admin_certification import (
-    CertificationCreate,
-    CertificationList,
-    CertificationOut,
-    CertificationPublicationUpdate,
-)
 from app.schemas.admin_question import (
     AdminAnswerOptionOut,
     AdminQuestionImageOut,
@@ -62,35 +89,7 @@ from app.schemas.question_retirement import (
     QuestionRetirementRequest,
     QuestionRetirementResponse,
 )
-from app.services.admin_category_service import (
-    AdminCategoryNotFoundError,
-    CategoryCertificationNotFoundError,
-    CategoryNameConflictError,
-    create_category,
-    list_categories,
-    set_category_publication,
-)
-from app.services.admin_certification_service import (
-    CertificationCodeConflictError,
-    CertificationNotFoundError,
-    create_certification,
-    list_certifications,
-    set_certification_publication,
-)
-from app.services.admin_question_bank_query_service import (
-    query_question_bank,
-)
-from app.services.admin_question_image_service import (
-    ManagedQuestionImage,
-    QuestionImageLimitError,
-    QuestionImageNotFoundError,
-    QuestionImagePermissionError,
-    QuestionImagePreconditionRequiredError,
-    QuestionImageStateError,
-    add_question_image,
-    remove_question_image,
-    replace_question_image,
-)
+from app.services.admin_question_bank_query_service import query_question_bank
 from app.services.admin_question_service import (
     QuestionBankDetails,
     QuestionBankNotAuthorizedError,
@@ -121,187 +120,16 @@ from app.services.admin_user_service import (
     list_users,
     update_grading_permissions,
 )
-from app.services.media_url import resolve_media_url
-from app.services.question_image_validation import (
-    QuestionImageAltTextError,
-    QuestionImageDimensionsError,
-    QuestionImageInvalidContentError,
-    QuestionImageTooLargeError,
-    QuestionImageUnsupportedTypeError,
-    validate_question_image,
-)
 from app.services.question_retirement_service import (
     QuestionNotRetirableError,
     QuestionRetirementNotFoundError,
     retire_question,
-)
-from app.services.r2_storage import (
-    R2ConfigurationError,
-    R2Storage,
-    R2StorageError,
 )
 
 router = APIRouter(
     route_class=AuditedAdminRoute,
     dependencies=[Depends(require_contributor_or_administrator)],
 )
-
-
-def get_r2_storage() -> R2Storage:
-    """Resolve backend-only question-image storage."""
-
-    try:
-        return R2Storage()
-
-    except R2ConfigurationError as exc:
-        raise HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="Question image storage is unavailable",
-        ) from exc
-
-
-async def _validated_question_image(
-    *,
-    file: UploadFile,
-    alt_text: str,
-):
-    """Read and validate one uploaded question image."""
-
-    try:
-        content = await file.read(settings.max_question_image_bytes + 1)
-
-    finally:
-        await file.close()
-
-    return validate_question_image(
-        content=content,
-        alt_text=alt_text,
-    )
-
-
-def _question_image_http_error(
-    exc: Exception,
-) -> HTTPException:
-    if isinstance(
-        exc,
-        QuestionImageTooLargeError,
-    ):
-        return HTTPException(
-            status_code=413,
-            detail=str(exc),
-        )
-
-    if isinstance(
-        exc,
-        QuestionImageUnsupportedTypeError,
-    ):
-        return HTTPException(
-            status_code=status.HTTP_415_UNSUPPORTED_MEDIA_TYPE,
-            detail=str(exc),
-        )
-
-    if isinstance(
-        exc,
-        (
-            QuestionImageInvalidContentError,
-            QuestionImageDimensionsError,
-            QuestionImageAltTextError,
-        ),
-    ):
-        return HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
-            detail=str(exc),
-        )
-
-    if isinstance(
-        exc,
-        QuestionImageNotFoundError,
-    ):
-        return HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail=str(exc),
-        )
-
-    if isinstance(
-        exc,
-        QuestionImagePermissionError,
-    ):
-        return HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail=str(exc),
-        )
-
-    if isinstance(exc, QuestionImagePreconditionRequiredError):
-        return HTTPException(
-            status_code=status.HTTP_428_PRECONDITION_REQUIRED,
-            detail=str(exc),
-        )
-
-    if isinstance(
-        exc,
-        (
-            QuestionImageLimitError,
-            QuestionImageStateError,
-        ),
-    ):
-        return HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail=str(exc),
-        )
-
-    if isinstance(
-        exc,
-        R2StorageError,
-    ):
-        return HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="Question image storage is unavailable",
-        )
-
-    return HTTPException(
-        status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-        detail="Unable to manage question image",
-    )
-
-
-def _question_image_response(
-    image: ManagedQuestionImage,
-) -> AdminQuestionImageOut:
-    """Return safe management metadata without exposing storage keys."""
-
-    return AdminQuestionImageOut(
-        id=image.id,
-        question_version_id=image.question_version_id,
-        position=image.position,
-        alt_text=image.alt_text,
-        media_type=image.media_type,
-        url=resolve_media_url(image.storage_key),
-    )
-
-
-def _category_response(
-    category,
-) -> AdminCategoryOut:
-    return AdminCategoryOut(
-        id=category.id,
-        certification_id=category.certification_id,
-        certification_name=category.certification_name,
-        name=category.name,
-        is_published=category.is_published,
-    )
-
-
-def _certification_response(
-    certification,
-) -> CertificationOut:
-    return CertificationOut(
-        id=certification.id,
-        name=certification.name,
-        code=certification.code,
-        passing_threshold_pct=(certification.passing_threshold_pct),
-        feedback_mode=certification.feedback_mode,
-        is_published=certification.is_published,
-    )
 
 
 def _question_detail_response(
@@ -360,182 +188,7 @@ def _question_detail_response(
     )
 
 
-@router.get(
-    "/certifications",
-    response_model=CertificationList,
-)
-def list_managed_certifications(
-    session: Annotated[
-        Session,
-        Depends(get_session),
-    ],
-) -> CertificationList:
-    records = list_certifications(session)
-
-    return CertificationList(
-        items=[_certification_response(item) for item in records],
-        count=len(records),
-    )
-
-
-@router.post(
-    "/certifications",
-    response_model=CertificationOut,
-    status_code=status.HTTP_201_CREATED,
-)
-def create_managed_certification(
-    payload: CertificationCreate,
-    _administrator: Annotated[
-        User,
-        Depends(require_administrator),
-    ],
-    session: Annotated[
-        Session,
-        Depends(get_session),
-    ],
-) -> CertificationOut:
-    try:
-        certification = create_certification(
-            session,
-            payload,
-        )
-
-    except CertificationCodeConflictError as exc:
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail=str(exc),
-        ) from exc
-
-    return _certification_response(certification)
-
-
-@router.patch(
-    "/certifications/{certification_id}/publication",
-    response_model=CertificationOut,
-)
-def update_certification_publication(
-    certification_id: UUID,
-    payload: CertificationPublicationUpdate,
-    _administrator: Annotated[
-        User,
-        Depends(require_administrator),
-    ],
-    session: Annotated[
-        Session,
-        Depends(get_session),
-    ],
-) -> CertificationOut:
-    try:
-        certification = set_certification_publication(
-            session,
-            certification_id,
-            is_published=payload.is_published,
-        )
-
-    except CertificationNotFoundError as exc:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Certification not found",
-        ) from exc
-
-    return _certification_response(certification)
-
-
-@router.get(
-    "/categories",
-    response_model=AdminCategoryList,
-)
-def list_managed_categories(
-    session: Annotated[
-        Session,
-        Depends(get_session),
-    ],
-    certification_id: UUID | None = None,
-) -> AdminCategoryList:
-    records = list_categories(
-        session,
-        certification_id=certification_id,
-    )
-
-    return AdminCategoryList(
-        items=[_category_response(item) for item in records],
-        count=len(records),
-    )
-
-
-@router.post(
-    "/categories",
-    response_model=AdminCategoryOut,
-    status_code=status.HTTP_201_CREATED,
-)
-def create_managed_category(
-    payload: CategoryCreate,
-    _administrator: Annotated[
-        User,
-        Depends(require_administrator),
-    ],
-    session: Annotated[
-        Session,
-        Depends(get_session),
-    ],
-) -> AdminCategoryOut:
-    try:
-        category = create_category(
-            session,
-            payload,
-        )
-
-    except CategoryCertificationNotFoundError as exc:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Certification not found",
-        ) from exc
-
-    except CategoryNameConflictError as exc:
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail=str(exc),
-        ) from exc
-
-    return _category_response(category)
-
-
-@router.patch(
-    "/categories/{category_id}/publication",
-    response_model=AdminCategoryOut,
-)
-def update_category_publication(
-    category_id: UUID,
-    payload: CategoryPublicationUpdate,
-    _administrator: Annotated[
-        User,
-        Depends(require_administrator),
-    ],
-    session: Annotated[
-        Session,
-        Depends(get_session),
-    ],
-) -> AdminCategoryOut:
-    try:
-        category = set_category_publication(
-            session,
-            category_id,
-            is_published=payload.is_published,
-        )
-
-    except AdminCategoryNotFoundError as exc:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Category not found",
-        ) from exc
-
-    except CategoryCertificationNotFoundError as exc:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Certification not found",
-        ) from exc
-
-    return _category_response(category)
+register_catalog_routes(router)
 
 
 @router.get(
@@ -673,181 +326,7 @@ def get_managed_question(
     return _question_detail_response(detail)
 
 
-@router.post(
-    "/questions/{question_id}/images",
-    response_model=AdminQuestionImageOut,
-    status_code=status.HTTP_201_CREATED,
-)
-async def add_managed_question_image(
-    question_id: UUID,
-    current_user: Annotated[
-        User,
-        Depends(get_current_user),
-    ],
-    session: Annotated[
-        Session,
-        Depends(get_session),
-    ],
-    storage: Annotated[
-        R2Storage,
-        Depends(get_r2_storage),
-    ],
-    file: Annotated[
-        UploadFile,
-        File(...),
-    ],
-    alt_text: Annotated[
-        str,
-        Form(...),
-    ],
-    edit_revision: Annotated[
-        str | None,
-        Header(alias="X-Question-Edit-Revision", max_length=256),
-    ] = None,
-) -> AdminQuestionImageOut:
-    try:
-        validated = await _validated_question_image(
-            file=file,
-            alt_text=alt_text,
-        )
-
-        image = add_question_image(
-            session,
-            question_id=question_id,
-            image=validated,
-            actor=current_user,
-            storage=storage,
-            edit_revision=edit_revision,
-            require_revision=True,
-        )
-
-    except (
-        QuestionImageTooLargeError,
-        QuestionImageUnsupportedTypeError,
-        QuestionImageInvalidContentError,
-        QuestionImageDimensionsError,
-        QuestionImageAltTextError,
-        QuestionImageNotFoundError,
-        QuestionImagePermissionError,
-        QuestionImageLimitError,
-        QuestionImageStateError,
-        R2StorageError,
-    ) as exc:
-        raise _question_image_http_error(exc) from exc
-
-    return _question_image_response(image)
-
-
-@router.patch(
-    "/questions/{question_id}/images/{image_id}",
-    response_model=AdminQuestionImageOut,
-)
-async def replace_managed_question_image(
-    question_id: UUID,
-    image_id: UUID,
-    current_user: Annotated[
-        User,
-        Depends(get_current_user),
-    ],
-    session: Annotated[
-        Session,
-        Depends(get_session),
-    ],
-    storage: Annotated[
-        R2Storage,
-        Depends(get_r2_storage),
-    ],
-    file: Annotated[
-        UploadFile,
-        File(...),
-    ],
-    alt_text: Annotated[
-        str,
-        Form(...),
-    ],
-    edit_revision: Annotated[
-        str | None,
-        Header(alias="X-Question-Edit-Revision", max_length=256),
-    ] = None,
-) -> AdminQuestionImageOut:
-    try:
-        validated = await _validated_question_image(
-            file=file,
-            alt_text=alt_text,
-        )
-
-        image = replace_question_image(
-            session,
-            question_id=question_id,
-            image_id=image_id,
-            image=validated,
-            actor=current_user,
-            storage=storage,
-            edit_revision=edit_revision,
-            require_revision=True,
-        )
-
-    except (
-        QuestionImageTooLargeError,
-        QuestionImageUnsupportedTypeError,
-        QuestionImageInvalidContentError,
-        QuestionImageDimensionsError,
-        QuestionImageAltTextError,
-        QuestionImageNotFoundError,
-        QuestionImagePermissionError,
-        QuestionImageLimitError,
-        QuestionImageStateError,
-        R2StorageError,
-    ) as exc:
-        raise _question_image_http_error(exc) from exc
-
-    return _question_image_response(image)
-
-
-@router.delete(
-    "/questions/{question_id}/images/{image_id}",
-    status_code=status.HTTP_204_NO_CONTENT,
-)
-def remove_managed_question_image(
-    question_id: UUID,
-    image_id: UUID,
-    current_user: Annotated[
-        User,
-        Depends(get_current_user),
-    ],
-    session: Annotated[
-        Session,
-        Depends(get_session),
-    ],
-    storage: Annotated[
-        R2Storage,
-        Depends(get_r2_storage),
-    ],
-    edit_revision: Annotated[
-        str | None,
-        Header(alias="X-Question-Edit-Revision", max_length=256),
-    ] = None,
-) -> Response:
-    try:
-        remove_question_image(
-            session,
-            question_id=question_id,
-            image_id=image_id,
-            actor=current_user,
-            storage=storage,
-            edit_revision=edit_revision,
-            require_revision=True,
-        )
-
-    except (
-        QuestionImageNotFoundError,
-        QuestionImagePermissionError,
-        QuestionImageStateError,
-        R2StorageError,
-    ) as exc:
-        raise _question_image_http_error(exc) from exc
-
-    return Response(status_code=status.HTTP_204_NO_CONTENT)
+register_question_media_routes(router)
 
 
 @router.patch(
