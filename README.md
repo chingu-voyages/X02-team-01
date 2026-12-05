@@ -12,6 +12,8 @@ authoring → review → publication → reporting.
 Built by a **Chingu Voyage XP** team for The Job Hackers.
 
 🌐 **Live (dev deployment):** [https://jhep-frontend-dev.onrender.com](https://jhep-frontend-dev.onrender.com)
+— this is the historically published development URL. Confirm the current workspace and
+production URL in the [handover environments guide](./docs/handover/environments.md) before relying on it.
 
 ---
 
@@ -152,7 +154,7 @@ npm run dev -- --port 3030
 backend/    FastAPI application, services, models, migrations, tests
 frontend/   Next.js app, features, components, e2e suites
 docs/       Product, API-contract, configuration and feature documents
-render.yaml  Render deployment blueprint (dev + production services)
+render.yaml  Render blueprint/template — verify against the live workspace
 ```
 
 ---
@@ -161,8 +163,16 @@ render.yaml  Render deployment blueprint (dev + production services)
 
 Curated starting points — the full index lives in [docs/](./docs):
 
-- [Developer handoff guide](./docs/developer-handoff.md) — architecture, maintenance, testing and release readiness
-- [API contract](./docs/CONTRACT_API_JSON.md) — every route, schema and rule
+- [Project handover](./docs/HANDOVER.md) — start here for running, changing and verifying the system
+- [Developer onboarding](./docs/handover/developer-onboarding.md) — local setup, first verification, quality gates and troubleshooting
+- [Wiring and integrations](./docs/handover/wiring-and-integrations.md) — request path, auth, database, email, R2, AI and audit
+- [Change cookbook](./docs/handover/change-cookbook.md) — common implementation recipes and definition of done
+- [Implementation reference](./docs/developer-handoff.md) — code map, critical invariants and known follow-ups
+- [API reference](./docs/handover/api-reference.md) — OpenAPI snapshot, auth and route groups
+- [API contract](./docs/CONTRACT_API_JSON.md) — route inventory, schemas and error shapes
+- [Handover environments](./docs/handover/environments.md) — deployment facts, variables and verification
+- [Operations runbook](./docs/handover/operations-runbook.md) — deploy, rollback, backup/restore, rotation and incidents
+- [Feature inventory](./docs/handover/feature-inventory.md) — features mapped to tickets, code, docs and tests
 - [Configuration reference](./docs/configuration.md) — all env variables
 - [Grading](./docs/grading.md) — scoring, feedback modes, rubrics
 - [Frontend architecture](./docs/frontend-architecture.md)
@@ -219,11 +229,19 @@ feature/*  --PR-->  dev  --release PR-->  main  --CD--> production
 
 ## Deployment
 
-Render hosts the dev and production environments as Docker services:
-web (Next.js), API (FastAPI), PostgreSQL, and the email/worker support
-services. Blueprint config lives in [render.yaml](./render.yaml);
+The repository is set up for Render to host Docker services for the web
+app, API, PostgreSQL and the optional AI worker, with GitHub Actions
+providing CI/CD. The checked-in
+[render.yaml](./render.yaml) is a **template**, not proof of the live
+workspace; service names, URLs, IDs and plans must be verified by the
+deployment owner. Start with the [handover environments guide](./docs/handover/environments.md)
+and use the [operations runbook](./docs/handover/operations-runbook.md)
+for deploy, rollback and incident procedures.
+
 `cd-publish.yml` builds production images only from `main`, and
-`cd-deployment-status.yml` reports deployment events to the team board.
+`cd-deployment-status.yml` verifies live Render deployments and reports
+them to the team board. That workflow contains hard-coded service IDs/URLs
+which may be stale if the workspace moved.
 
 ---
 
