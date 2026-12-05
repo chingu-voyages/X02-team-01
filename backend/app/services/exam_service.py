@@ -24,7 +24,10 @@ from app.models import (
     User,
 )
 from app.repositories.exam_question_mix_repository import select_question_mix
-from app.repositories.question_repository import ExamQuestionSelector
+from app.repositories.question_repository import (
+    ExamQuestionSelection,
+    ExamQuestionSelector,
+)
 from app.repositories.sqlmodel_repository import SQLModelQuestionRepository
 from app.services.media_url import resolve_media_url
 
@@ -209,19 +212,10 @@ class ExamService:
 
             feedback_mode = certification.feedback_mode
 
-            if category_id is not None:
-                category = self._session.get(
-                    Category,
-                    category_id,
-                )
-
-                if category is None or category.certification_id != certification_id:
-                    raise InvalidCategoryError(
-                        "Category is not part of this certification"
-                    )
-
-                if not category.is_published:
-                    raise CategoryUnavailableError("Category is not available")
+            self._validate_category(
+                certification_id=certification_id,
+                category_id=category_id,
+            )
 
             # A published exam owns its attempt scope, even when multiple
             # exams share the same certification, category, and length.
@@ -242,45 +236,12 @@ class ExamService:
             if existing_active is not None:
                 raise AttemptInProgressError(existing_active.id)
 
-            if question_mix is not None:
-                selected = select_question_mix(
-                    self._session,
-                    certification_id,
-                    category_id,
-                    question_mix,
-                    question_count,
-                )
-            elif category_id is None:
-                selected = self._selector.select_random_eligible(
-                    certification_id=(certification_id),
-                    question_count=(question_count),
-                )
-
-            else:
-                selected = self._selector.select_random_eligible(
-                    certification_id=(certification_id),
-                    question_count=(question_count),
-                    category_id=(category_id),
-                )
-
-            if len(selected) < question_count:
-                raise InsufficientQuestionsError(
-                    requested=question_count,
-                    available=len(selected),
-                )
-
-            question_ids = {item.question_id for item in selected}
-
-            version_ids = {item.question_version_id for item in selected}
-
-            if (
-                len(selected) != question_count
-                or len(question_ids) != question_count
-                or len(version_ids) != question_count
-            ):
-                raise InvalidQuestionSelectionError(
-                    "Question selection contains duplicates or an invalid size"
-                )
+            selected = self._select_exam_questions(
+                certification_id=certification_id,
+                category_id=category_id,
+                question_count=question_count,
+                question_mix=question_mix,
+            )
 
             # PublishedExamService already holds a shared lock on this
             # configuration until the attempt is committed.
@@ -332,6 +293,76 @@ class ExamService:
             certification_id=(certification_id),
             question_count=question_count,
         )
+
+    def _validate_category(
+        self,
+        *,
+        certification_id: UUID,
+        category_id: UUID | None,
+    ) -> None:
+        """Validate an optional published category in the requested scope."""
+        if category_id is not None:
+            category = self._session.get(
+                Category,
+                category_id,
+            )
+
+            if category is None or category.certification_id != certification_id:
+                raise InvalidCategoryError("Category is not part of this certification")
+
+            if not category.is_published:
+                raise CategoryUnavailableError("Category is not available")
+
+    def _select_exam_questions(
+        self,
+        *,
+        certification_id: UUID,
+        category_id: UUID | None,
+        question_count: int,
+        question_mix: dict[str, int] | None,
+    ) -> list[ExamQuestionSelection]:
+        """Select eligible questions and validate assignment integrity."""
+        if question_mix is not None:
+            selected = select_question_mix(
+                self._session,
+                certification_id,
+                category_id,
+                question_mix,
+                question_count,
+            )
+        elif category_id is None:
+            selected = self._selector.select_random_eligible(
+                certification_id=(certification_id),
+                question_count=(question_count),
+            )
+
+        else:
+            selected = self._selector.select_random_eligible(
+                certification_id=(certification_id),
+                question_count=(question_count),
+                category_id=(category_id),
+            )
+
+        if len(selected) < question_count:
+            raise InsufficientQuestionsError(
+                requested=question_count,
+                available=len(selected),
+            )
+
+        question_ids = {item.question_id for item in selected}
+
+        version_ids = {item.question_version_id for item in selected}
+
+        if (
+            len(selected) != question_count
+            or len(question_ids) != question_count
+            or len(version_ids) != question_count
+        ):
+            raise InvalidQuestionSelectionError(
+                "Question selection contains duplicates or an invalid size"
+            )
+
+        return selected
 
     def get_owned_attempt(
         self,
