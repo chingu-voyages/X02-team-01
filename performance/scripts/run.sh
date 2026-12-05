@@ -9,9 +9,38 @@ BACKEND="jhep249-backend"
 
 SCENARIO="${1:-smoke}"
 
+EXTRA_ARGS=()
+
 case "$SCENARIO" in
   smoke)
     ;;
+
+  learner-catalog|learner-exam)
+    COUNT="${2:-1}"
+    FIXTURE="${3:-}"
+
+    if [[ ! "$COUNT" =~ ^(1|5|10)$ ]]; then
+      echo "Supported user counts: 1, 5, 10." >&2
+      exit 1
+    fi
+
+    if [[ ! "$FIXTURE" =~ ^learners-[0-9]+-[0-9]{8}T[0-9]{6}Z\.json$ ]]; then
+      echo "A valid fixture filename is required." >&2
+      exit 1
+    fi
+
+    if [[ ! -f "$PERF_DIR/credentials/$FIXTURE" ]]; then
+      echo "Learner fixture does not exist." >&2
+      exit 1
+    fi
+
+    EXTRA_ARGS+=(
+      --user "$(id -u):$(id -g)"
+      -e "TEST_VUS=$COUNT"
+      -e "FIXTURE_FILE=$FIXTURE"
+    )
+    ;;
+
   *)
     echo "Unsupported scenario: $SCENARIO" >&2
     exit 1
@@ -47,6 +76,7 @@ echo "Results: $RESULT"
 
 docker run --rm \
   --network "$NETWORK" \
+  "${EXTRA_ARGS[@]}" \
   -e BASE_URL=http://jhep249-backend:8000 \
   -v "$PERF_DIR:/performance:ro,Z" \
   "$K6_IMAGE" \
