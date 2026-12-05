@@ -10,6 +10,15 @@ BACKEND="jhep249-backend"
 SCENARIO="${1:-smoke}"
 
 EXTRA_ARGS=()
+SESSION_FILE=""
+
+cleanup() {
+  if [[ -n "$SESSION_FILE" ]]; then
+    rm -f -- "$SESSION_FILE"
+  fi
+}
+
+trap cleanup EXIT
 
 case "$SCENARIO" in
   smoke)
@@ -25,7 +34,7 @@ case "$SCENARIO" in
     fi
 
     if [[ ! "$FIXTURE" =~ ^learners-[0-9]+-[0-9]{8}T[0-9]{6}Z\.json$ ]]; then
-      echo "A valid fixture filename is required." >&2
+      echo "A valid learner fixture filename is required." >&2
       exit 1
     fi
 
@@ -39,6 +48,26 @@ case "$SCENARIO" in
       -e "TEST_VUS=$COUNT"
       -e "FIXTURE_FILE=$FIXTURE"
     )
+    ;;
+
+  administrator)
+    COUNT="${2:-1}"
+    FIXTURE="${3:-}"
+
+    if [[ ! "$COUNT" =~ ^(1|5)$ ]]; then
+      echo "Supported administrator counts: 1, 5." >&2
+      exit 1
+    fi
+
+    if [[ ! "$FIXTURE" =~ ^admins-[0-9]+-[0-9]{8}T[0-9]{6}Z\.json$ ]]; then
+      echo "A valid administrator fixture is required." >&2
+      exit 1
+    fi
+
+    if [[ ! -f "$PERF_DIR/credentials/$FIXTURE" ]]; then
+      echo "Administrator fixture does not exist." >&2
+      exit 1
+    fi
     ;;
 
   *)
@@ -63,6 +92,30 @@ if [[ "$(docker inspect -f '{{.State.Running}}' \
     "$BACKEND" 2>/dev/null)" != "true" ]]; then
   echo "Performance backend is not running." >&2
   exit 1
+fi
+
+if [[ "$SCENARIO" == "administrator" ]]; then
+  if ! docker port "$BACKEND" 8000/tcp |
+      grep -qx '127.0.0.1:8049'; then
+    echo "Unexpected performance backend port." >&2
+    exit 1
+  fi
+
+  umask 077
+
+  SESSION_FILE="$(mktemp \
+    "$PERF_DIR/credentials/admin-session-XXXXXXXX.local.json")"
+
+  python "$PERF_DIR/scripts/admin-session.py" \
+    "$PERF_DIR/credentials/$FIXTURE" \
+    "$SESSION_FILE" \
+    "$COUNT"
+
+  EXTRA_ARGS+=(
+    --user "$(id -u):$(id -g)"
+    -e "TEST_VUS=$COUNT"
+    -e "SESSION_FILE=$(basename "$SESSION_FILE")"
+  )
 fi
 
 mkdir -p "$PERF_DIR/results"
