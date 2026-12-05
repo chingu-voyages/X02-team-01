@@ -8,7 +8,6 @@ from app.api.deps import (
 from app.api.v1.endpoints import admin, admin_question_media
 from app.services.audit_action_service import ACTION_SPECS
 
-
 MOVED_ROUTES = {
     ("GET", "/certifications"),
     ("POST", "/certifications"),
