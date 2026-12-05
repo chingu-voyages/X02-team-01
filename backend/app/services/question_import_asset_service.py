@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from hashlib import sha256
@@ -158,7 +159,9 @@ def stage_question_import_asset(
                     key=uploaded_key,
                 )
             except Exception:
-                pass
+                logging.getLogger(__name__).warning(
+                    "Question import asset rollback cleanup failed"
+                )
 
         raise
 

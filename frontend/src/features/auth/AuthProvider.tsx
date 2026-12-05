@@ -128,8 +128,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     try {
       sessionStorage.removeItem(tokenStorageKey);
       notifyTokenChanged();
-    } catch (error) {
-      console.error("Failed to clear sessionStorage", error);
+    } catch {
+      console.error("Failed to clear sessionStorage");
     }
 
     if (stored) {
