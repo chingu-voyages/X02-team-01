@@ -938,3 +938,91 @@ def test_jhep235_noop_role_change_preserves_active_grading_grants():
             assert reader.exec(select(RoleChangeAudit)).all() == []
     finally:
         harness.close()
+
+
+@pytest.mark.parametrize("user_count", [1, 25, 100])
+def test_user_listing_has_bounded_query_count(user_count):
+    from app.services.admin_user_service import list_users
+
+    harness = UsersHarness()
+
+    try:
+        admin_id = harness.admin.id
+
+        harness.session.add_all(
+            [
+                User(
+                    email=f"performance-{index:03d}@example.test",
+                    full_name=f"Performance User {index:03d}",
+                    role="learner",
+                    is_verified=True,
+                )
+                for index in range(user_count)
+            ]
+        )
+        harness.session.commit()
+
+        statements = []
+
+        def capture(conn, cursor, statement, parameters, context, executemany):
+            compiled = context.compiled
+            if compiled is not None and getattr(compiled.statement, "is_select", False):
+                statements.append(statement)
+
+        with Session(harness.engine) as session:
+            actor = session.get(User, admin_id)
+            assert actor is not None
+
+            sa.event.listen(harness.engine, "before_cursor_execute", capture)
+
+            try:
+                users, total = list_users(
+                    session,
+                    actor=actor,
+                    q="performance-",
+                    limit=10,
+                    offset=0,
+                )
+
+                first_page_queries = len(statements)
+                statements.clear()
+
+                next_users, next_total = list_users(
+                    session,
+                    actor=actor,
+                    q="performance-",
+                    limit=10,
+                    offset=10,
+                )
+
+                second_page_queries = len(statements)
+
+            finally:
+                sa.event.remove(
+                    harness.engine,
+                    "before_cursor_execute",
+                    capture,
+                )
+
+            assert total == next_total == user_count
+            assert len(users) == min(user_count, 10)
+            assert len(next_users) == min(max(user_count - 10, 0), 10)
+
+            assert {user.id for user in users}.isdisjoint(
+                {user.id for user in next_users}
+            )
+
+            emails = [user.email for user in users]
+            assert emails == sorted(emails)
+
+        print(
+            f"\nUsers: {user_count}, "
+            f"first page={first_page_queries}, "
+            f"second page={second_page_queries}"
+        )
+
+        assert first_page_queries == 2
+        assert second_page_queries == 2
+
+    finally:
+        harness.close()
