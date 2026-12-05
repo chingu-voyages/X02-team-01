@@ -23,6 +23,12 @@ class Settings(BaseSettings):
     postgres_host: str = "127.0.0.1"
     postgres_port: int = 5432
 
+    # Database connection limits apply per application process.
+    # Tune deployment values against the database connection budget.
+    db_pool_size: int = Field(default=5, ge=1, le=100)
+    db_max_overflow: int = Field(default=10, ge=0, le=100)
+    db_pool_timeout: float = Field(default=30, ge=0.1, le=120)
+
     # JWT Authentication
     jwt_secret_key: str
     jwt_algorithm: Literal["HS256"] = "HS256"
