@@ -46,6 +46,12 @@ class ExamAttempt(SQLModel, table=True):
             name="fk_exam_attempts_practice_exam_id",
         ),
         Index(
+            "ix_exam_attempts_submitted_at",
+            "submitted_at",
+            postgresql_where=text("status = 'submitted'"),
+            sqlite_where=text("status = 'submitted'"),
+        ),
+        Index(
             "uq_exam_attempts_active_practice_exam",
             "user_id",
             "practice_exam_id",
