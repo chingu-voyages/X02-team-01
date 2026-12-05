@@ -2,6 +2,7 @@
 import exec from "k6/execution";
 import { sleep } from "k6";
 import { Counter } from "k6/metrics";
+import { SharedArray } from "k6/data";
 
 import { getBaseUrl } from "../lib/safety.js";
 import { loginLearner } from "../lib/auth.js";
@@ -12,8 +13,8 @@ const API = `${BASE_URL}/api/v1`;
 
 const VUS = Number(__ENV.TEST_VUS || "1");
 
-if (![1, 5, 10].includes(VUS)) {
-  throw new Error("Supported virtual user counts: 1, 5, 10.");
+if (![1, 5, 10, 50, 100, 200, 500, 1000].includes(VUS)) {
+  throw new Error("Supported virtual user counts: 1, 5, 10, 50, 100, 200, 500, 1000.");
 }
 
 const fixtureName = __ENV.FIXTURE_FILE || "";
@@ -22,13 +23,23 @@ if (!/^learners-\d+-\d{8}T\d{6}Z\.json$/.test(fixtureName)) {
   throw new Error("A valid learner fixture filename is required.");
 }
 
-const fixture = JSON.parse(
-  open(`../credentials/${fixtureName}`)
+const learners = new SharedArray("performance learners", () =>
+  JSON.parse(open(`../credentials/${fixtureName}`)).learners
 );
+
+const fixture = new SharedArray("performance exam metadata", () => {
+  const data = JSON.parse(
+    open(`../credentials/${fixtureName}`)
+  );
+
+  delete data.learners;
+
+  return [data];
+})[0];
 
 if (
   fixture.database !== "jhep249_perf" ||
-  fixture.learners.length < VUS ||
+  learners.length < VUS ||
   fixture.exams.length === 0
 ) {
   throw new Error("Invalid or insufficient learner fixtures.");
@@ -39,14 +50,14 @@ const savedAnswers = new Counter("saved_answers");
 const submittedAnswers = new Counter("submitted_answers");
 
 export const options = {
-  setupTimeout: "2m",
+  setupTimeout: "5m",
 
   scenarios: {
     learner_exam: {
       executor: "per-vu-iterations",
       vus: VUS,
       iterations: 1,
-      maxDuration: "5m",
+      maxDuration: "10m",
     },
   },
 
@@ -92,7 +103,7 @@ export function setup() {
 
   for (let index = 0; index < VUS; index++) {
     tokens.push(
-      loginLearner(BASE_URL, fixture.learners[index])
+      loginLearner(BASE_URL, learners[index])
     );
   }
 

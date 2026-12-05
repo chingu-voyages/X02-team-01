@@ -1,4 +1,3 @@
-
 #!/usr/bin/env bash
 
 set -euo pipefail
@@ -28,7 +27,12 @@ case "$SCENARIO" in
     COUNT="${2:-1}"
     FIXTURE="${3:-}"
 
-    if [[ ! "$COUNT" =~ ^(1|5|10)$ ]]; then
+    if [[ "$SCENARIO" == "learner-exam" ]]; then
+      if [[ ! "$COUNT" =~ ^(1|5|10|50|100|200|500|1000)$ ]]; then
+        echo "Supported exam user counts: 1, 5, 10, 50, 100, 200, 500, 1000." >&2
+        exit 1
+      fi
+    elif [[ ! "$COUNT" =~ ^(1|5|10)$ ]]; then
       echo "Supported user counts: 1, 5, 10." >&2
       exit 1
     fi
@@ -121,7 +125,7 @@ fi
 mkdir -p "$PERF_DIR/results"
 
 TIMESTAMP="$(date -u +%Y%m%dT%H%M%SZ)"
-RESULT="$PERF_DIR/results/${SCENARIO}-${TIMESTAMP}.log"
+RESULT="$PERF_DIR/results/${SCENARIO}-${COUNT:-1}vu-${TIMESTAMP}.log"
 
 echo "Scenario: $SCENARIO"
 echo "Network: $NETWORK"
