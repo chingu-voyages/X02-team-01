@@ -480,3 +480,175 @@ def test_worker_query_budget_with_pending_backlog(isolated_engine, backlog_size)
             ) != oldest
 
         assert session.exec(select(ExamQuestionGrade)).all() == []
+
+
+@pytest.mark.parametrize(
+    "interrupted",
+    [False, True],
+    ids=["successful", "interrupted"],
+)
+def test_eight_competing_workers_preserve_dispatch_integrity(
+    isolated_engine, interrupted
+):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Event
+
+    db = isolated_engine
+    now = datetime.now(UTC)
+
+    first = seed(
+        db,
+        attempt_status="submitted",
+        submitted_at=now - timedelta(seconds=2),
+    )
+
+    second = seed(
+        db,
+        attempt_status="submitted",
+        submitted_at=now - timedelta(seconds=1),
+    )
+
+    entered_provider = Event()
+    release_provider = Event()
+    provider_calls = []
+
+    def provider(request):
+        provider_calls.append(request)
+
+        entered_provider.set()
+
+        assert release_provider.wait(30), "Provider was not released"
+
+        if interrupted:
+            raise RuntimeError("Synthetic worker interruption")
+
+        return httpx.Response(200, json=envelope())
+
+    with ThreadPoolExecutor(max_workers=8) as workers:
+        owner = workers.submit(run, db, provider)
+
+        try:
+            assert entered_provider.wait(10), "Worker did not reach the provider"
+
+            competitors = [workers.submit(run, db, forbidden) for _ in range(7)]
+
+            outcomes = [future.result(timeout=10) for future in competitors]
+
+            assert outcomes == ["busy"] * 7
+            assert len(provider_calls) == 1
+
+            # The claim and reservation must already be
+            # committed while the provider call is in progress.
+            with Session(db) as session:
+                evaluations = session.exec(select(ShortAnswerAiEvaluation)).all()
+
+                dispatches = session.exec(select(ShortAnswerAiDispatch)).all()
+
+                assert len(evaluations) == 1
+                assert len(dispatches) == 1
+
+                evaluation = evaluations[0]
+                dispatch = dispatches[0]
+
+                assert evaluation.status == "processing"
+
+                assert (
+                    evaluation.attempt_id,
+                    evaluation.question_version_id,
+                ) == first[:2]
+
+                assert (
+                    dispatch.attempt_id,
+                    dispatch.question_version_id,
+                ) == first[:2]
+
+                assert dispatch.reserved_microusd == RESERVATION_MICRO_USD
+
+                assert session.exec(select(ExamQuestionGrade)).all() == []
+
+        finally:
+            release_provider.set()
+
+        if interrupted:
+            with pytest.raises(
+                RuntimeError,
+                match="Synthetic worker interruption",
+            ):
+                owner.result(timeout=15)
+        else:
+            assert owner.result(timeout=15) == "ready"
+
+    assert len(provider_calls) == 1
+
+    # A subsequent worker must acquire the released lock,
+    # recover any interrupted claim and process the next
+    # eligible response without retrying the first response.
+    def next_provider(request):
+        provider_calls.append(request)
+        return httpx.Response(200, json=envelope())
+
+    assert run(db, next_provider) == "ready"
+    assert run(db, forbidden) == "idle"
+
+    assert len(provider_calls) == 2
+
+    with Session(db) as session:
+        evaluations = session.exec(select(ShortAnswerAiEvaluation)).all()
+
+        dispatches = session.exec(select(ShortAnswerAiDispatch)).all()
+
+        assert len(evaluations) == 2
+        assert len(dispatches) == 2
+
+        by_key = {(row.attempt_id, row.question_version_id): row for row in evaluations}
+
+        assert set(by_key) == {first[:2], second[:2]}
+
+        first_result = by_key[first[:2]]
+        second_result = by_key[second[:2]]
+
+        if interrupted:
+            assert first_result.status == "unavailable"
+            assert first_result.provisional_score is None
+        else:
+            assert first_result.status == "ready"
+            assert first_result.provisional_score == 1
+
+        assert second_result.status == "ready"
+        assert second_result.provisional_score == 1
+
+        assert all(row.claim_token is None for row in evaluations)
+
+        assert {(row.attempt_id, row.question_version_id) for row in dispatches} == {
+            first[:2],
+            second[:2],
+        }
+
+        assert (
+            sum(row.reserved_microusd for row in dispatches)
+            == 2 * RESERVATION_MICRO_USD
+        )
+
+        responses = session.exec(select(ExamResponse)).all()
+
+        assert len(responses) == 2
+
+        assert all(
+            row.is_submitted is True
+            and row.is_correct is None
+            and row.text_response == "Protects information in transit."
+            for row in responses
+        )
+
+        # AI evaluation must not create authoritative grades.
+        assert session.exec(select(ExamQuestionGrade)).all() == []
+
+    assert db.pool.checkedout() == 0
+
+    print(
+        f"\nInterrupted={interrupted}: "
+        "7 competing workers rejected, "
+        "2 unique provider calls, "
+        "2 evaluations, 2 spending reservations, "
+        "no duplicate dispatches"
+    )
