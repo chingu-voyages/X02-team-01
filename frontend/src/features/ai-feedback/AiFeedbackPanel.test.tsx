@@ -148,3 +148,133 @@ describe("AiFeedbackPanel", () => {
     expect(screen.queryByRole("textbox")).toBeNull();
   });
 });
+
+
+describe("AiFeedbackPanel request lifecycle (JHEP-248)", () => {
+  it("times out a stalled request and ignores its late result after retry", async () => {
+    vi.useFakeTimers();
+
+    let resolveOlder!: (value: AiFeedback) => void;
+
+    load.mockImplementationOnce(
+      () => new Promise<AiFeedback>((resolve) => {
+        resolveOlder = resolve;
+      }),
+    );
+
+    load.mockResolvedValueOnce({
+      state: "ready",
+      improvements: "Recovered feedback",
+    });
+
+    render(<AiFeedbackPanel {...props} />);
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0);
+    });
+
+    expect(load).toHaveBeenCalledTimes(1);
+
+    const originalSignal = load.mock.calls[0][4];
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(8000);
+    });
+
+    expect(originalSignal.aborted).toBe(true);
+
+    expect(
+      screen.getByRole("heading", {
+        name: "Feedback unavailable",
+      }),
+    ).toBeTruthy();
+
+    await act(async () => {
+      screen.getByRole("button", {
+        name: "Check feedback again",
+      }).click();
+
+      await vi.advanceTimersByTimeAsync(0);
+    });
+
+    expect(load).toHaveBeenCalledTimes(2);
+    expect(screen.getByText("Recovered feedback")).toBeTruthy();
+
+    await act(async () => {
+      resolveOlder({
+        state: "ready",
+        improvements: "Obsolete feedback",
+      });
+    });
+
+    expect(screen.queryByText("Obsolete feedback")).toBeNull();
+    expect(screen.getByText("Recovered feedback")).toBeTruthy();
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(60000);
+    });
+
+    expect(load).toHaveBeenCalledTimes(2);
+  });
+
+  it("cancels scheduled polling when the panel unmounts", async () => {
+    vi.useFakeTimers();
+
+    load.mockResolvedValue({ state: "processing" });
+
+    const view = render(<AiFeedbackPanel {...props} />);
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0);
+    });
+
+    expect(load).toHaveBeenCalledTimes(1);
+
+    expect(
+      screen.getByRole("heading", {
+        name: "Generating feedback",
+      }),
+    ).toBeTruthy();
+
+    view.unmount();
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(60000);
+    });
+
+    expect(load).toHaveBeenCalledTimes(1);
+  });
+
+  it("aborts an in-flight request when the panel unmounts", async () => {
+    vi.useFakeTimers();
+
+    let resolvePending!: (value: AiFeedback) => void;
+
+    load.mockImplementationOnce(
+      () => new Promise<AiFeedback>((resolve) => {
+        resolvePending = resolve;
+      }),
+    );
+
+    const view = render(<AiFeedbackPanel {...props} />);
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0);
+    });
+
+    expect(load).toHaveBeenCalledTimes(1);
+
+    const signal = load.mock.calls[0][4];
+
+    view.unmount();
+
+    expect(signal.aborted).toBe(true);
+
+    await act(async () => {
+      resolvePending({ state: "processing" });
+      await vi.advanceTimersByTimeAsync(60000);
+    });
+
+    expect(load).toHaveBeenCalledTimes(1);
+  });
+});
