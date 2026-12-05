@@ -140,6 +140,43 @@ def _persist_written_answer_key(
     session.flush()
 
 
+def _persist_answer_payload(
+    session: Session,
+    version_id: UUID,
+    payload: QuestionDraftCreate | QuestionDraftEdit,
+    *,
+    existing_criteria: list[RubricCriterion] | None = None,
+) -> None:
+    """Stage answer records without owning the transaction."""
+    if payload.question_type == "multiple_choice":
+        for position, option in enumerate(payload.options, start=1):
+            session.add(
+                AnswerOption(
+                    question_version_id=version_id,
+                    option_text=option.option_text,
+                    is_correct=option.is_correct,
+                    position=position,
+                )
+            )
+        return
+
+    assert payload.expected_answer is not None
+
+    criteria, max_points, criteria_markdown = _resolved_rubric(
+        payload,
+        existing_criteria=existing_criteria,
+    )
+
+    _persist_written_answer_key(
+        session,
+        version_id,
+        payload.expected_answer,
+        criteria,
+        max_points,
+        criteria_markdown,
+    )
+
+
 def _load_rubric_criteria(
     session: Session,
     version_id: UUID,
@@ -295,33 +332,11 @@ def add_question_draft(
     session.add(version)
     session.flush()
 
-    if payload.question_type == "multiple_choice":
-        for position, option in enumerate(
-            payload.options,
-            start=1,
-        ):
-            session.add(
-                AnswerOption(
-                    question_version_id=(version.id),
-                    option_text=(option.option_text),
-                    is_correct=(option.is_correct),
-                    position=position,
-                )
-            )
-
-    else:
-        assert payload.expected_answer is not None
-
-        criteria, max_points, criteria_markdown = _resolved_rubric(payload)
-
-        _persist_written_answer_key(
-            session,
-            version.id,
-            payload.expected_answer,
-            criteria,
-            max_points,
-            criteria_markdown,
-        )
+    _persist_answer_payload(
+        session,
+        version.id,
+        payload,
+    )
 
     # Surface child-record constraints while remaining transaction-neutral.
     session.flush()
@@ -502,38 +517,12 @@ def edit_question_draft(
 
         session.flush()
 
-        if payload.question_type == "multiple_choice":
-            for position, option in enumerate(
-                payload.options,
-                start=1,
-            ):
-                session.add(
-                    AnswerOption(
-                        question_version_id=(version.id),
-                        option_text=(option.option_text),
-                        is_correct=(option.is_correct),
-                        position=position,
-                    )
-                )
-
-        else:
-            assert payload.expected_answer is not None
-
-            carried_criteria = None if payload.rubric is not None else existing_criteria
-
-            criteria, max_points, criteria_markdown = _resolved_rubric(
-                payload,
-                existing_criteria=carried_criteria,
-            )
-
-            _persist_written_answer_key(
-                session,
-                version.id,
-                payload.expected_answer,
-                criteria,
-                max_points,
-                criteria_markdown,
-            )
+        _persist_answer_payload(
+            session,
+            version.id,
+            payload,
+            existing_criteria=existing_criteria,
+        )
 
         # Materialize our own saved snapshot before releasing the question lock.
         session.flush()
@@ -582,42 +571,18 @@ def _create_published_revision(
         session.add(revision)
         session.flush()
 
-        if payload.question_type == "multiple_choice":
-            for position, option in enumerate(
-                payload.options,
-                start=1,
-            ):
-                session.add(
-                    AnswerOption(
-                        question_version_id=(revision.id),
-                        option_text=(option.option_text),
-                        is_correct=(option.is_correct),
-                        position=position,
-                    )
-                )
+        carried_criteria = (
+            _load_rubric_criteria(session, active_version.id)
+            if payload.question_type != "multiple_choice" and payload.rubric is None
+            else None
+        )
 
-        else:
-            assert payload.expected_answer is not None
-
-            carried_criteria = (
-                None
-                if payload.rubric is not None
-                else (_load_rubric_criteria(session, active_version.id))
-            )
-
-            criteria, max_points, criteria_markdown = _resolved_rubric(
-                payload,
-                existing_criteria=carried_criteria,
-            )
-
-            _persist_written_answer_key(
-                session,
-                revision.id,
-                payload.expected_answer,
-                criteria,
-                max_points,
-                criteria_markdown,
-            )
+        _persist_answer_payload(
+            session,
+            revision.id,
+            payload,
+            existing_criteria=carried_criteria,
+        )
 
         images = session.exec(
             select(QuestionImage)
