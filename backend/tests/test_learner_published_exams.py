@@ -403,3 +403,51 @@ def test_two_differently_named_exams_can_share_a_category(environment):
     started = _start(client, learner, cert, category, count=1, exam_id=first["id"])
     assert started.status_code == 201
     assert started.json()["question_count"] == 1
+
+
+@pytest.mark.parametrize("exam_count", [1, 25, 100])
+def test_catalog_query_count_is_constant(environment, exam_count):
+    from app.repositories.practice_exam_catalog_repository import (
+        SQLModelPracticeExamCatalogRepository,
+    )
+
+    _, session = environment
+    admin = _user(session, "administrator")
+    cert, category = _seed_bank(session, admin)
+
+    certification_id = cert.id
+    category_id = category.id
+
+    session.add_all(
+        [
+            PracticeExam(
+                certification_id=certification_id,
+                category_id=category_id,
+                name=f"Catalog performance {index:03d}",
+                question_count=2,
+                status="published",
+            )
+            for index in range(exam_count)
+        ]
+    )
+    session.commit()
+
+    engine = session.get_bind()
+    statements = []
+
+    def capture(conn, cursor, statement, parameters, context, executemany):
+        statements.append(statement)
+
+    event.listen(engine, "before_cursor_execute", capture)
+    try:
+        with Session(engine) as read_session:
+            items = SQLModelPracticeExamCatalogRepository(read_session).list_available()
+    finally:
+        event.remove(engine, "before_cursor_execute", capture)
+
+    print(f"\nCatalog: {exam_count} exams, {len(statements)} SQL statements")
+
+    assert len(items) == exam_count
+    assert len(statements) == 1
+    assert all(item.available_question_count == 2 for item in items)
+    assert len({item.id for item in items}) == exam_count

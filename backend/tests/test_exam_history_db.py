@@ -210,3 +210,95 @@ def test_completed_history_is_owner_scoped_distinct_and_newest_first(postgres_se
     assert updated[0].score_percent == 50.0
     assert updated[0].passed is True
     assert updated[1:] == history[1:]
+
+
+@pytest.mark.parametrize("attempt_count", [1, 25, 100])
+def test_learner_listing_query_counts_are_constant(postgres_session, attempt_count):
+    from sqlalchemy import event
+
+    from app.repositories.unfinished_exam_repository import (
+        list_unfinished_exams,
+    )
+
+    session = postgres_session
+
+    learner = User(email=f"{uuid4().hex}@example.test")
+    cert = Certification(
+        name="Performance regression",
+        code=uuid4().hex,
+        passing_threshold_pct=70,
+        is_published=True,
+    )
+    session.add_all([learner, cert])
+    session.flush()
+
+    learner_id = learner.id
+    certification_id = cert.id
+
+    for _ in range(attempt_count):
+        active = ExamAttempt(
+            user_id=learner_id,
+            certification_id=certification_id,
+            question_count=1,
+            status="in_progress",
+        )
+        completed = ExamAttempt(
+            user_id=learner_id,
+            certification_id=certification_id,
+            question_count=1,
+            status="submitted",
+            submitted_at=datetime.now(UTC),
+            passing_threshold_pct=70,
+        )
+        session.add_all([active, completed])
+        session.flush()
+
+        session.add(
+            ExamResult(
+                attempt_id=completed.id,
+                points_earned=1,
+                points_possible=1,
+                score_pct=100,
+                threshold_pct=70,
+                passed=True,
+            )
+        )
+
+    session.flush()
+
+    connection = session.connection()
+    statements = []
+
+    def capture(conn, cursor, statement, parameters, context, executemany):
+        statements.append(statement)
+
+    event.listen(connection, "before_cursor_execute", capture)
+    try:
+        unfinished = list_unfinished_exams(session, learner_id)
+        unfinished_queries = len(statements)
+
+        statements.clear()
+
+        history = list_completed_exams(session, learner_id)
+        history_queries = len(statements)
+    finally:
+        event.remove(connection, "before_cursor_execute", capture)
+
+    print(
+        f"\n{attempt_count} attempts per listing: "
+        f"unfinished={unfinished_queries}, history={history_queries}"
+    )
+
+    assert len(unfinished) == attempt_count
+    assert len(history) == attempt_count
+
+    assert unfinished_queries == 1
+    assert history_queries == 1
+
+    assert all(item.submitted_count == 0 for item in unfinished)
+    assert all(item.result_status == "finalized" for item in history)
+    assert all(item.score_percent == 100 for item in history)
+    assert all(item.passed is True for item in history)
+
+    assert len({item.attempt_id for item in unfinished}) == attempt_count
+    assert len({item.attempt_id for item in history}) == attempt_count
