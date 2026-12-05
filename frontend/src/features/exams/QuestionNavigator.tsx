@@ -48,7 +48,10 @@ export default function QuestionNavigator({
   // Reset the anchor so returning to an earlier question cannot restore
   // a stale manually browsed page.
   if (pageState.anchorIndex !== currentQuestionIndex) {
-    setPageState({ anchorIndex: currentQuestionIndex, page: currentQuestionPage });
+    setPageState({
+      anchorIndex: currentQuestionIndex,
+      page: currentQuestionPage,
+    });
   }
 
   const flaggedSet = new Set(flaggedQuestionIndices);
@@ -60,7 +63,8 @@ export default function QuestionNavigator({
       .length ?? 0;
   const flaggedCount = questionStates
     ? questionStates.filter((state) => state.isFlagged).length
-    : [...flaggedSet].filter((index) => index >= 0 && index < questionCount).length;
+    : [...flaggedSet].filter((index) => index >= 0 && index < questionCount)
+        .length;
   const remainingCount = Math.max(0, questionCount - submittedCount);
   const unansweredCount = Math.max(0, remainingCount - draftCount);
 
@@ -76,10 +80,18 @@ export default function QuestionNavigator({
             Question navigation
           </h2>
         )}
-        <div aria-live="polite" className="space-y-1 text-xs font-medium text-brand-text/70">
-          <p>Submitted answers: {submittedCount} / {questionCount}</p>
+        <div
+          aria-live="polite"
+          className="space-y-1 text-xs font-medium text-brand-text/70"
+        >
+          <p>
+            Submitted answers: {submittedCount} / {questionCount}
+          </p>
           <p>Remaining: {remainingCount}</p>
-          <p>Draft: {draftCount} · Unanswered: {unansweredCount} · Flagged: {flaggedCount}</p>
+          <p>
+            Draft: {draftCount} · Unanswered: {unansweredCount} · Bookmarked:{" "}
+            {flaggedCount}
+          </p>
         </div>
       </div>
 
@@ -87,7 +99,10 @@ export default function QuestionNavigator({
 
       <div className="border-t border-brand-border" />
 
-      <ol aria-label="Question numbers" className="grid grid-cols-5 justify-items-center gap-2.5">
+      <ol
+        aria-label="Question numbers"
+        className="grid grid-cols-5 justify-items-center gap-2.5"
+      >
         {Array.from({ length: visibleCount }, (_, offset) => {
           const index = startIndex + offset;
           const state = questionStates?.[index];

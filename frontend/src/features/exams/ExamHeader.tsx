@@ -1,10 +1,7 @@
 "use client";
 
-import { Flag } from "lucide-react";
 import { useEffect, useId, useRef } from "react";
-
 import PageHeader from "@/components/layouts/PageHeader";
-import { Button } from "@/components/ui/button";
 
 interface ExamHeaderProps {
   categoryTitle?: string;
@@ -12,12 +9,6 @@ interface ExamHeaderProps {
   questionIndex: number;
   totalQuestions: number;
   submittedCount: number;
-  isFlagged?: boolean;
-  isSavingFlag?: boolean;
-  canToggleFlag?: boolean;
-  disabled?: boolean;
-  flagError?: string;
-  onToggleFlag?: () => void;
 }
 
 export default function ExamHeader({
@@ -26,17 +17,9 @@ export default function ExamHeader({
   questionIndex,
   totalQuestions,
   submittedCount,
-  isFlagged = false,
-  isSavingFlag = false,
-  canToggleFlag = false,
-  disabled = false,
-  flagError = "",
-  onToggleFlag,
 }: ExamHeaderProps) {
   const headingRef = useRef<HTMLHeadingElement>(null);
   const hasMountedRef = useRef(false);
-  const flagStatusId = useId();
-  const flagErrorId = useId();
   const progressLabelId = useId();
 
   useEffect(() => {
@@ -66,52 +49,11 @@ export default function ExamHeader({
   const title = (
     <>
       <span>Question {questionIndex + 1}</span>{" "}
-      <span className="font-medium text-brand-text/60">
+      <span className="font-medium text-white">
         of {totalQuestions}
       </span>
     </>
   );
-
-  const flagAction = onToggleFlag ? (
-    <div className="flex flex-col gap-1 md:items-end">
-      <Button
-        type="button"
-        variant="outline"
-        aria-pressed={isFlagged}
-        onClick={onToggleFlag}
-        disabled={!canToggleFlag || isSavingFlag || disabled}
-        aria-describedby={
-          flagError ? `${flagStatusId} ${flagErrorId}` : flagStatusId
-        }
-        className={`min-h-11 w-full cursor-pointer rounded-xl border-2 px-4 text-sm font-semibold text-brand-text shadow-xs transition-colors md:w-auto ${
-          isFlagged
-            ? "border-brand-accent bg-brand-accent/25 hover:bg-brand-accent/35"
-            : "border-brand-accent bg-brand-accent-tint hover:bg-brand-accent/25"
-        }`}
-      >
-        <Flag
-          aria-hidden="true"
-          className="size-4 text-brand-primary"
-          fill={isFlagged ? "currentColor" : "none"}
-        />
-        {isFlagged ? "Flagged for Review" : "Flag for Review"}
-      </Button>
-
-      <span id={flagStatusId} role="status" className="sr-only">
-        {isSavingFlag
-          ? "Saving review flag..."
-          : isFlagged
-            ? "Flagged for review"
-            : "Not flagged"}
-      </span>
-
-      {flagError && (
-        <p id={flagErrorId} role="alert" className="text-xs text-red-700">
-          {flagError}
-        </p>
-      )}
-    </div>
-  ) : undefined;
 
   return (
     <div className="my-6 space-y-4">
@@ -119,7 +61,6 @@ export default function ExamHeader({
         stepLabel={stepLabel}
         title={title}
         headingRef={headingRef}
-        action={flagAction}
       />
 
       <div className="space-y-2">
