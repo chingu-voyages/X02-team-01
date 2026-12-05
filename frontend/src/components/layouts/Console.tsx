@@ -157,6 +157,7 @@ const publicPaths = [
   "/register",
   "/forgot-password",
   "/reset-password",
+  "/landing"
 ];
 
 // Use a consistent snapshot during server rendering and initial hydration.
