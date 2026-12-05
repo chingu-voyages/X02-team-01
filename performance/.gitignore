@@ -1,0 +1,6 @@
+results/
+credentials/
+*.local.json
+.env
+.env.*
+!.env.example

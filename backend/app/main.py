@@ -2,13 +2,14 @@ import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI, Request
+from fastapi import Depends, FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
 from app.api.v1.endpoints.auth import CodedAuthError
 from app.api.v1.router import api_router
 from app.core.config import settings
+from app.core.request_admission import admit_api_request
 
 
 def validate_email_transport() -> None:
@@ -80,7 +81,11 @@ async def security_hardening(request: Request, call_next):
     return response
 
 
-app.include_router(api_router, prefix="/api/v1")
+app.include_router(
+    api_router,
+    prefix="/api/v1",
+    dependencies=[Depends(admit_api_request)],
+)
 
 
 # Auth-family error rendering (JHEP-24): CodedAuthError bodies land at the
