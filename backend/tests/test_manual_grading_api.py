@@ -805,3 +805,133 @@ def test_completed_review_handles_no_pinned_questions() -> None:
         }
     finally:
         harness.close()
+
+
+@pytest.mark.parametrize("response_count", [1, 25, 100])
+def test_pending_grading_queue_has_bounded_query_count(monkeypatch, response_count):
+    from app.services.manual_grading_service import pending_responses
+
+    monkeypatch.setenv("AI_SHORT_ANSWER_ENABLED", "true")
+    monkeypatch.setenv("AI_SHORT_ANSWER_START_AT", "2020-01-01T00:00:00Z")
+
+    harness = GradingHarness("short_answer")
+
+    try:
+        session = harness.session
+        admin_id = harness.admin.id
+        contributor_id = harness.contributor.id
+
+        original = session.get(ExamAttempt, harness.attempt_id)
+        version = session.get(QuestionVersion, harness.version_id)
+
+        assert original is not None
+        assert version is not None
+
+        version.review_status = "approved"
+        version.reviewed_by_id = admin_id
+        version.reviewed_at = datetime.now(UTC)
+        session.add(version)
+
+        learner_id = original.user_id
+        certification_id = original.certification_id
+
+        for _ in range(response_count - 1):
+            attempt = ExamAttempt(
+                user_id=learner_id,
+                certification_id=certification_id,
+                status="submitted",
+                question_count=1,
+                passing_threshold_pct=70,
+                submitted_at=datetime.now(UTC),
+            )
+
+            session.add(attempt)
+            session.flush()
+
+            session.add_all(
+                [
+                    ExamAttemptQuestion(
+                        attempt_id=attempt.id,
+                        question_id=harness.question_id,
+                        question_version_id=harness.version_id,
+                        position=1,
+                    ),
+                    ExamResponse(
+                        attempt_id=attempt.id,
+                        question_id=harness.question_id,
+                        question_version_id=harness.version_id,
+                        position=1,
+                        text_response="Performance test answer",
+                        is_submitted=True,
+                        question_submitted_at=datetime.now(UTC),
+                    ),
+                    ExamQuestionGrade(
+                        attempt_id=attempt.id,
+                        question_id=harness.question_id,
+                        question_version_id=harness.version_id,
+                        outcome="ungraded",
+                        points_earned=0,
+                    ),
+                ]
+            )
+
+        session.commit()
+
+        for actor_id in (admin_id, contributor_id):
+            statements = []
+
+            def capture(
+                conn,
+                cursor,
+                statement,
+                parameters,
+                context,
+                executemany,
+                *,
+                captured=statements,
+            ):
+                compiled = context.compiled
+                if compiled is not None and getattr(
+                    compiled.statement, "is_select", False
+                ):
+                    captured.append(statement)
+
+            with Session(harness.engine) as read_session:
+                actor = read_session.get(User, actor_id)
+                assert actor is not None
+
+                sa.event.listen(
+                    harness.engine,
+                    "before_cursor_execute",
+                    capture,
+                )
+                try:
+                    items = pending_responses(
+                        read_session,
+                        actor=actor,
+                    )
+                finally:
+                    sa.event.remove(
+                        harness.engine,
+                        "before_cursor_execute",
+                        capture,
+                    )
+
+                print(
+                    f"\n{actor.role}: {response_count} responses, "
+                    f"{len(statements)} SELECT statements"
+                )
+
+            assert len(items) == response_count
+            assert all(item["max_points"] == 2 for item in items)
+            assert all(item["ai_feedback_state"] == "pending" for item in items)
+            assert all(item["ai_suggested_score"] is None for item in items)
+            assert all("expected_answer" not in item for item in items)
+            assert len({item["attempt_id"] for item in items}) == response_count
+
+            assert len(statements) <= 6, (
+                f"Queue with {response_count} responses executed "
+                f"{len(statements)} SELECT statements"
+            )
+    finally:
+        harness.close()

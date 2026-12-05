@@ -4,11 +4,11 @@ from collections import Counter
 from random import SystemRandom
 from uuid import UUID
 
-from sqlalchemy import and_, func, or_
+from sqlalchemy import and_, case, func, or_
 from sqlmodel import Session, select
 
 from app.core.exam_question_mix import QUESTION_TYPES, mix_shortages
-from app.models import QuestionVersion
+from app.models import PracticeExam, QuestionVersion
 from app.repositories.question_eligibility import eligible_exam_questions_statement
 from app.repositories.question_repository import ExamQuestionSelection
 
@@ -50,6 +50,53 @@ def eligible_type_counts(
         if kind in counts:
             counts[kind] = int(count)
     return counts
+
+
+def eligible_counts_for_practice_exams(
+    session: Session,
+) -> dict[tuple[UUID, UUID], tuple[int, dict[str, int]]]:
+    """Batch total and per-type availability for configured exam scopes."""
+    pool = _typed_eligible()
+
+    configured_scope = (
+        select(PracticeExam.id)
+        .where(
+            PracticeExam.certification_id == pool.c.certification_id,
+            PracticeExam.category_id == pool.c.category_id,
+        )
+        .exists()
+    )
+
+    type_counts = [
+        func.count(case((pool.c.question_type == kind, pool.c.question_id)).distinct())
+        for kind in QUESTION_TYPES
+    ]
+
+    rows = session.exec(
+        select(
+            pool.c.certification_id,
+            pool.c.category_id,
+            func.count(pool.c.question_id.distinct()),
+            *type_counts,
+        )
+        .where(configured_scope)
+        .group_by(
+            pool.c.certification_id,
+            pool.c.category_id,
+        )
+    ).all()
+
+    availability = {}
+    for certification_id, category_id, total, *counts in rows:
+        availability[(certification_id, category_id)] = (
+            int(total),
+            {
+                kind: int(count)
+                for kind, count in zip(QUESTION_TYPES, counts, strict=True)
+            },
+        )
+
+    return availability
 
 
 def select_question_mix(

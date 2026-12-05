@@ -26,6 +26,7 @@ Requires Attention panel and the Completed-Attempts-by-Exam table.
 
 from dataclasses import dataclass
 from datetime import UTC, datetime, time, timedelta
+from decimal import Decimal
 from typing import Literal
 from uuid import UUID
 
@@ -102,32 +103,31 @@ def _window(period: str, from_date: str | None, to_date: str | None) -> tuple:
     return (start, None)
 
 
-def _completed_attempt_rows(
-    session: Session,
+def _completed_attempt_filters(
     window: tuple,
     exam_id: UUID | None,
-) -> list[ExamAttempt]:
-    statement = select(ExamAttempt).where(ExamAttempt.status == "submitted")
+) -> list:
+    """Shared scope for completed-attempt reporting."""
+    conditions = [ExamAttempt.status == "submitted"]
 
     start, end = window
-    if start is not None:
-        statement = statement.where(ExamAttempt.submitted_at >= start)
-    if end is not None:
-        statement = statement.where(ExamAttempt.submitted_at <= end)
-    if exam_id is not None:
-        statement = statement.where(ExamAttempt.practice_exam_id == exam_id)
 
-    return list(session.exec(statement))
+    if start is not None:
+        conditions.append(ExamAttempt.submitted_at >= start)
+
+    if end is not None:
+        conditions.append(ExamAttempt.submitted_at <= end)
+
+    if exam_id is not None:
+        conditions.append(ExamAttempt.practice_exam_id == exam_id)
+
+    return conditions
 
 
 def _pending_question_reviews(
     session: Session,
 ) -> tuple[int, int, int]:
-    """AC5: distinct questions whose latest version is submitted/in_review.
-
-    Same latest-version pattern as the question bank query service; the
-    breakdown always sums to the total.
-    """
+    """Count distinct latest-version review states in SQL."""
     latest_number = (
         select(
             QuestionVersion.question_id.label("question_id"),
@@ -138,7 +138,10 @@ def _pending_question_reviews(
     )
 
     rows = session.exec(
-        select(QuestionVersion)
+        select(
+            QuestionVersion.review_status,
+            func.count(QuestionVersion.id),
+        )
         .join(
             latest_number,
             latest_number.c.question_id == QuestionVersion.question_id,
@@ -147,53 +150,85 @@ def _pending_question_reviews(
             QuestionVersion.version_number == latest_number.c.max_version,
             QuestionVersion.review_status.in_(["submitted", "in_review"]),
         )
+        .group_by(QuestionVersion.review_status)
     ).all()
 
-    submitted = sum(1 for row in rows if row.review_status == "submitted")
-    in_review = sum(1 for row in rows if row.review_status == "in_review")
+    counts = dict(rows)
+    submitted = counts.get("submitted", 0)
+    in_review = counts.get("in_review", 0)
 
-    return len(rows), submitted, in_review
+    return submitted + in_review, submitted, in_review
 
 
-def _attempts_by_exam(
+def _attempt_overview(
     session: Session,
-    rows: list[ExamAttempt],
-) -> list[dict]:
-    counts: dict[UUID | None, int] = {}
+    window: tuple,
+    exam_id: UUID | None,
+) -> tuple[int, int, list[dict]]:
+    """Aggregate completed attempts and distinct learners in one snapshot."""
+    completed = (
+        select(
+            ExamAttempt.id,
+            ExamAttempt.user_id,
+            ExamAttempt.practice_exam_id,
+        )
+        .where(*_completed_attempt_filters(window, exam_id))
+        .cte("completed_attempts")
+    )
 
-    for row in rows:
-        counts[row.practice_exam_id] = counts.get(row.practice_exam_id, 0) + 1
+    participating = (
+        select(func.count(completed.c.user_id.distinct()))
+        .select_from(completed)
+        .scalar_subquery()
+    )
 
-    titles: dict[UUID, str] = {}
-    exam_ids = [exam_id for exam_id in counts if exam_id is not None]
-    if exam_ids:
-        exams = session.exec(
-            select(PracticeExam).where(PracticeExam.id.in_(exam_ids))
-        ).all()
-        titles = {exam.id: exam.name for exam in exams}
+    rows = session.exec(
+        select(
+            completed.c.practice_exam_id,
+            PracticeExam.name,
+            func.count(completed.c.id),
+            participating,
+        )
+        .select_from(completed)
+        .outerjoin(
+            PracticeExam,
+            PracticeExam.id == completed.c.practice_exam_id,
+        )
+        .group_by(
+            completed.c.practice_exam_id,
+            PracticeExam.name,
+        )
+    ).all()
 
-    table = [
-        {
-            "exam_id": str(exam_id),
-            "title": titles.get(exam_id, "Unavailable"),
-            "count": count,
-        }
-        for exam_id, count in counts.items()
-        if exam_id is not None
-    ]
+    table = []
+    total = 0
+    learners = 0
 
-    legacy = counts.get(None, 0)
-    if legacy > 0:
+    for practice_exam_id, name, count, distinct_learners in rows:
+        total += count
+        learners = distinct_learners
+
+        title = (
+            LEGACY_EXAM_ROW_TITLE
+            if practice_exam_id is None
+            else name
+            if name is not None
+            else "Unavailable"
+        )
+
         table.append(
             {
-                "exam_id": None,
-                "title": LEGACY_EXAM_ROW_TITLE,
-                "count": legacy,
+                "exam_id": (
+                    str(practice_exam_id) if practice_exam_id is not None else None
+                ),
+                "title": title,
+                "count": count,
             }
         )
 
     table.sort(key=lambda item: item["count"], reverse=True)
-    return table
+
+    return total, learners, table
 
 
 def dashboard_overview(
@@ -206,7 +241,9 @@ def dashboard_overview(
 ) -> DashboardOverview:
     """Assemble the whole overview in one read-only pass."""
     window = _window(period, from_date, to_date)
-    rows = _completed_attempt_rows(session, window, exam_id)
+    completed, participating, attempts_by_exam = _attempt_overview(
+        session, window, exam_id
+    )
 
     registered_learners = session.exec(
         select(func.count(User.id)).where(
@@ -220,12 +257,12 @@ def dashboard_overview(
 
     return DashboardOverview(
         registered_learners=registered_learners,
-        completed_attempts=len(rows),
-        participating_learners=len({row.user_id for row in rows}),
+        completed_attempts=completed,
+        participating_learners=participating,
         pending_question_reviews=total_reviews,
         review_breakdown_submitted=breakdown_submitted,
         review_breakdown_in_review=breakdown_in_review,
-        attempts_by_exam=_attempts_by_exam(session, rows),
+        attempts_by_exam=attempts_by_exam,
         filters={
             "period": period,
             "from": from_date,
@@ -273,65 +310,66 @@ def question_answer_rates(
     attached to their original results.
     """
     window = _window(period, from_date, to_date)
-    attempts = _completed_attempt_rows(session, window, exam_id)
-    attempt_ids = [attempt.id for attempt in attempts]
 
-    if not attempt_ids:
-        return []
-
-    grades = session.exec(
-        select(ExamQuestionGrade).where(ExamQuestionGrade.attempt_id.in_(attempt_ids))
+    rows = session.exec(
+        select(
+            ExamQuestionGrade.question_id,
+            QuestionVersion.id,
+            QuestionVersion.version_number,
+            QuestionVersion.question_text,
+            func.count(ExamQuestionGrade.id),
+            func.count(ExamQuestionGrade.id).filter(
+                ExamQuestionGrade.outcome == "correct"
+            ),
+        )
+        .select_from(ExamQuestionGrade)
+        .join(
+            ExamAttempt,
+            ExamAttempt.id == ExamQuestionGrade.attempt_id,
+        )
+        .join(
+            QuestionVersion,
+            QuestionVersion.id == ExamQuestionGrade.question_version_id,
+        )
+        .where(
+            *_completed_attempt_filters(window, exam_id),
+            ExamQuestionGrade.outcome.in_(RATE_ELIGIBLE_OUTCOMES),
+        )
+        .group_by(
+            ExamQuestionGrade.question_id,
+            QuestionVersion.id,
+            QuestionVersion.version_number,
+            QuestionVersion.question_text,
+        )
     ).all()
-
-    buckets: dict[tuple[UUID, UUID], dict[str, int]] = {}
-    for grade in grades:
-        if grade.outcome not in RATE_ELIGIBLE_OUTCOMES:
-            # Non-multiple-choice rows (short answers, missing keys) are
-            # not correctness data — excluded from the MCQ rate table.
-            continue
-        key = (grade.question_id, grade.question_version_id)
-        bucket = buckets.setdefault(key, {"correct": 0, "other": 0})
-        if grade.outcome == "correct":
-            bucket["correct"] += 1
-        else:
-            bucket["other"] += 1
-
-    if not buckets:
-        return []
-
-    version_ids = {version_id for _, version_id in buckets}
-    versions = {
-        version.id: version
-        for version in session.exec(
-            select(QuestionVersion).where(QuestionVersion.id.in_(version_ids))
-        ).all()
-    }
 
     normalized_search = search.strip().lower() if search else None
 
     rates: list[QuestionAnswerRate] = []
-    for (question_id, version_id), bucket in buckets.items():
-        version = versions.get(version_id)
-        if version is None:
-            continue
 
-        preview = version.question_text[:160]
+    for (
+        question_id,
+        version_id,
+        version_number,
+        question_text,
+        total,
+        correct,
+    ) in rows:
+        preview = question_text[:160]
+
         if normalized_search and normalized_search not in preview.lower():
             continue
-
-        total = bucket["correct"] + bucket["other"]
-        rate = round(bucket["correct"] * 100.0 / total, 2) if total > 0 else None
 
         rates.append(
             QuestionAnswerRate(
                 question_id=question_id,
                 question_version_id=version_id,
-                version_number=version.version_number,
+                version_number=version_number,
                 question_preview=preview,
                 responses=total,
-                correct=bucket["correct"],
-                incorrect_or_unanswered=bucket["other"],
-                correct_rate=rate,
+                correct=correct,
+                incorrect_or_unanswered=total - correct,
+                correct_rate=(round(correct * 100.0 / total, 2) if total > 0 else None),
                 limited_sample=0 < total < LIMITED_SAMPLE_THRESHOLD,
             )
         )
@@ -340,16 +378,11 @@ def question_answer_rates(
     return rates
 
 
-def _attempt_pending_count(session: Session, attempt_id) -> int:
-    """JHEP-116 AC2: the per-attempt finality rule from JHEP-122.
-
-    Mirrors ``ExamAttemptService.results_payload``: a completed attempt is
-    still Pending Grading while any submitted written response carries an
-    ``ungraded`` grade. AI-provisional scores do not exist yet (JHEP-182/
-    194), so they can never enter these aggregates.
-    """
-    rows = session.exec(
-        select(ExamQuestionGrade, ExamResponse)
+def _pending_grading_exists():
+    """Identify attempts still holding submitted, ungraded text answers."""
+    return (
+        select(ExamQuestionGrade.id)
+        .select_from(ExamQuestionGrade)
         .join(
             ExamResponse,
             (ExamResponse.attempt_id == ExamQuestionGrade.attempt_id)
@@ -358,15 +391,55 @@ def _attempt_pending_count(session: Session, attempt_id) -> int:
                 == ExamQuestionGrade.question_version_id
             ),
         )
-        .where(ExamQuestionGrade.attempt_id == attempt_id)
-    ).all()
-    return sum(
-        1
-        for grade, response in rows
-        if grade.outcome == "ungraded"
-        and response.is_submitted
-        and bool(response.text_response)
+        .where(
+            ExamQuestionGrade.attempt_id == ExamAttempt.id,
+            ExamQuestionGrade.outcome == "ungraded",
+            ExamResponse.is_submitted.is_(True),
+            ExamResponse.text_response.is_not(None),
+            ExamResponse.text_response != "",
+        )
+        .correlate(ExamAttempt)
+        .exists()
     )
+
+
+def _exam_performance_rows(
+    session: Session,
+    window: tuple,
+    exam_id: UUID | None,
+):
+    """Aggregate scores and grading state in a single database snapshot."""
+    finalized = ExamResult.id.is_not(None) & ~_pending_grading_exists()
+
+    statement = (
+        select(
+            ExamAttempt.practice_exam_id,
+            PracticeExam.name,
+            func.count(ExamAttempt.id),
+            func.count(ExamAttempt.id).filter(finalized),
+            func.count(ExamAttempt.id).filter(finalized, ExamResult.passed.is_(True)),
+            func.coalesce(
+                func.sum(ExamResult.score_pct).filter(finalized),
+                0,
+            ),
+        )
+        .select_from(ExamAttempt)
+        .outerjoin(
+            ExamResult,
+            ExamResult.attempt_id == ExamAttempt.id,
+        )
+        .outerjoin(
+            PracticeExam,
+            PracticeExam.id == ExamAttempt.practice_exam_id,
+        )
+        .where(*_completed_attempt_filters(window, exam_id))
+        .group_by(
+            ExamAttempt.practice_exam_id,
+            PracticeExam.name,
+        )
+    )
+
+    return session.exec(statement).all()
 
 
 @dataclass(frozen=True)
@@ -419,74 +492,55 @@ def exam_performance(
     AC6: zero graded attempts yield real zeros and N/A rates.
     """
     window = _window(period, from_date, to_date)
-    rows = _completed_attempt_rows(session, window, exam_id)
+    rows = _exam_performance_rows(session, window, exam_id)
 
     graded = 0
     passed = 0
     failed = 0
     pending = 0
-    scores: list[float] = []
-
-    counts: dict[UUID | None, dict[str, list]] = {}
-
-    for attempt in rows:
-        result = session.exec(
-            select(ExamResult).where(ExamResult.attempt_id == attempt.id)
-        ).first()
-        pending_count = _attempt_pending_count(session, attempt.id)
-
-        if pending_count > 0 or result is None:
-            # AC2: not a valid final result yet — Pending Grading only.
-            pending += 1
-            continue
-
-        graded += 1
-        scores.append(float(result.score_pct))
-        if result.passed:
-            passed += 1
-        else:
-            failed += 1
-
-        bucket = counts.setdefault(attempt.practice_exam_id, [])
-        bucket.append(result)
-
-    titles: dict[UUID, str] = {}
-    exam_ids = [exam_id for exam_id in counts if exam_id is not None]
-    if exam_ids:
-        exams = session.exec(
-            select(PracticeExam).where(PracticeExam.id.in_(exam_ids))
-        ).all()
-        titles = {exam.id: exam.name for exam in exams}
+    score_total = Decimal(0)
 
     by_exam: list[ExamPerformanceEntry] = []
-    for practice_exam_id, results in counts.items():
+
+    for (
+        practice_exam_id,
+        exam_title,
+        total,
+        entry_graded,
+        entry_pass,
+        entry_score_sum,
+    ) in rows:
+        pending += total - entry_graded
+
+        if not entry_graded:
+            continue
+
+        entry_fail = entry_graded - entry_pass
+
+        graded += entry_graded
+        passed += entry_pass
+        failed += entry_fail
+
+        entry_score_total = Decimal(str(entry_score_sum))
+        score_total += entry_score_total
+
         title = (
-            titles.get(practice_exam_id, "Unavailable")
-            if practice_exam_id is not None
-            else LEGACY_EXAM_ROW_TITLE
+            LEGACY_EXAM_ROW_TITLE
+            if practice_exam_id is None
+            else (exam_title if exam_title is not None else "Unavailable")
         )
-        entry_pass = sum(1 for result in results if result.passed)
-        entry_fail = len(results) - entry_pass
-        entry_avg = (
-            round(sum(float(r.score_pct) for r in results) / len(results), 1)
-            if results
-            else None
-        )
+
         by_exam.append(
             ExamPerformanceEntry(
                 exam_id=practice_exam_id,
                 title=title,
-                graded_attempts=len(results),
+                graded_attempts=entry_graded,
                 pass_count=entry_pass,
                 fail_count=entry_fail,
-                pass_rate=(
-                    round(entry_pass * 100.0 / len(results), 1) if results else None
-                ),
-                fail_rate=(
-                    round(entry_fail * 100.0 / len(results), 1) if results else None
-                ),
-                average_score_pct=entry_avg,
-                limited_sample=0 < len(results) < LIMITED_SAMPLE_THRESHOLD,
+                pass_rate=round(entry_pass * 100.0 / entry_graded, 1),
+                fail_rate=round(entry_fail * 100.0 / entry_graded, 1),
+                average_score_pct=round(float(entry_score_total / entry_graded), 1),
+                limited_sample=(0 < entry_graded < LIMITED_SAMPLE_THRESHOLD),
             )
         )
 
@@ -498,7 +552,7 @@ def exam_performance(
 
     by_exam.sort(key=lambda entry: entry.graded_attempts, reverse=True)
 
-    average_score = round(sum(scores) / len(scores), 1) if scores else None
+    average_score = round(float(score_total / graded), 1) if graded else None
 
     return ExamPerformance(
         graded_attempts=graded,

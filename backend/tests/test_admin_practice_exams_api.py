@@ -803,3 +803,141 @@ def test_configuration_update_of_missing_exam_returns_404(client, session):
         f"{BASE}/{uuid4()}", headers=headers, json=_payload(cert, category, count=5)
     )
     assert response.status_code == 404
+
+
+def test_list_practice_exams_has_bounded_query_count(session):
+    from app.services.admin_practice_exam_service import list_practice_exams
+
+    admin = _user(session)
+    cert, category = _scope(session)
+    _eligible_question(session, cert, category, admin)
+
+    certification_id = cert.id
+    category_id = category.id
+    engine = session.get_bind()
+
+    def measure_listing():
+        statements = []
+
+        def capture(conn, cursor, statement, parameters, context, executemany):
+            statements.append(statement)
+
+        event.listen(engine, "before_cursor_execute", capture)
+        try:
+            with Session(engine) as read_session:
+                items = list_practice_exams(read_session)
+        finally:
+            event.remove(engine, "before_cursor_execute", capture)
+
+        return items, len(statements)
+
+    session.add(
+        PracticeExam(
+            certification_id=certification_id,
+            category_id=category_id,
+            name="Performance exam 00",
+            question_count=1,
+            status="draft",
+        )
+    )
+    session.commit()
+
+    single_items, single_queries = measure_listing()
+
+    for index in range(1, 25):
+        session.add(
+            PracticeExam(
+                certification_id=certification_id,
+                category_id=category_id,
+                name=f"Performance exam {index:02d}",
+                question_count=1,
+                short_answer_count=0,
+                essay_count=0,
+                status="draft",
+            )
+        )
+    session.commit()
+
+    many_items, many_queries = measure_listing()
+
+    print(f"\n1 exam: {single_queries} SQL statements")
+    print(f"25 exams: {many_queries} SQL statements")
+
+    assert len(single_items) == 1
+    assert len(many_items) == 25
+    assert all(item.readiness.ready for item in many_items)
+    assert all(item.readiness.eligible_question_count == 1 for item in many_items)
+    assert many_queries <= 3, f"Listing 25 exams executed {many_queries} SQL statements"
+
+
+def test_batched_exam_readiness_matches_individual_details(session):
+    from app.services.admin_practice_exam_service import (
+        get_practice_exam,
+        list_practice_exams,
+    )
+
+    admin = _user(session)
+    cert, populated_category = _scope(session)
+
+    _eligible_question(session, cert, populated_category, admin)
+
+    empty_category = Category(
+        certification_id=cert.id,
+        name="Empty category",
+        is_published=True,
+    )
+    session.add(empty_category)
+    session.flush()
+
+    ready_exam = PracticeExam(
+        certification_id=cert.id,
+        category_id=populated_category.id,
+        name="Ready exam",
+        question_count=1,
+        short_answer_count=0,
+        essay_count=0,
+        status="draft",
+    )
+
+    empty_exam = PracticeExam(
+        certification_id=cert.id,
+        category_id=empty_category.id,
+        name="Empty exam",
+        question_count=1,
+        status="draft",
+    )
+
+    insufficient_mix = PracticeExam(
+        certification_id=cert.id,
+        category_id=populated_category.id,
+        name="Insufficient mix",
+        question_count=1,
+        short_answer_count=1,
+        essay_count=0,
+        status="draft",
+    )
+
+    session.add_all([ready_exam, empty_exam, insufficient_mix])
+    session.commit()
+
+    ready_id = ready_exam.id
+    empty_id = empty_exam.id
+    insufficient_id = insufficient_mix.id
+
+    with Session(session.get_bind()) as read_session:
+        listing = list_practice_exams(read_session)
+        indexed = {item.id: item for item in listing}
+
+        assert len(listing) == 3
+
+        for item in listing:
+            assert item == get_practice_exam(read_session, item.id)
+
+        assert indexed[ready_id].readiness.ready
+        assert indexed[ready_id].readiness.eligible_question_count == 1
+
+        assert not indexed[empty_id].readiness.ready
+        assert indexed[empty_id].readiness.eligible_question_count == 0
+
+        assert not indexed[insufficient_id].readiness.ready
+        assert indexed[insufficient_id].readiness.eligible_question_count == 1

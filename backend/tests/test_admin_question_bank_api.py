@@ -1107,3 +1107,86 @@ def test_changes_requested_filter_distinguishes_returned_drafts(
     )
     assert hidden.status_code == 200
     assert hidden.json()["count"] == 0
+
+
+@pytest.mark.parametrize("question_count", [1, 25, 100])
+def test_question_bank_has_bounded_query_count(engine, session, question_count):
+    from app.services.admin_question_bank_query_service import (
+        query_question_bank,
+    )
+
+    administrator = create_user(session, UserRole.ADMINISTRATOR)
+    contributor = create_user(session, UserRole.CONTRIBUTOR)
+    certification, category = seed_scope(session)
+
+    administrator_id = administrator.id
+    contributor_id = contributor.id
+
+    for index in range(question_count):
+        seed_question(
+            session,
+            owner=contributor,
+            certification=certification,
+            category=category,
+            question_text=f"Performance question {index:03d}",
+        )
+
+    seed_question(
+        session,
+        owner=administrator,
+        certification=certification,
+        category=category,
+        question_text="Administrator-only ownership test",
+    )
+
+    def measure(actor_id, page, page_size):
+        statements = []
+
+        def capture(conn, cursor, statement, parameters, context, executemany):
+            statements.append(statement)
+
+        with Session(engine) as read_session:
+            actor = read_session.get(User, actor_id)
+            assert actor is not None
+
+            sa.event.listen(engine, "before_cursor_execute", capture)
+            try:
+                result = query_question_bank(
+                    read_session,
+                    actor=actor,
+                    page=page,
+                    page_size=page_size,
+                )
+            finally:
+                sa.event.remove(engine, "before_cursor_execute", capture)
+
+        assert len(statements) == 2
+        return result
+
+    admin_result = measure(administrator_id, 1, 10)
+    contributor_result = measure(contributor_id, 1, 10)
+
+    assert admin_result.total == question_count + 1
+    assert contributor_result.total == question_count
+
+    assert len(admin_result.items) == min(question_count + 1, 10)
+    assert len(contributor_result.items) == min(question_count, 10)
+
+    assert all(
+        item.created_by_id == contributor_id for item in contributor_result.items
+    )
+
+    if question_count > 10:
+        second_page = measure(contributor_id, 2, 10)
+
+        first_ids = {item.question_id for item in contributor_result.items}
+        second_ids = {item.question_id for item in second_page.items}
+
+        assert second_page.total == question_count
+        assert len(second_ids) == 10
+        assert first_ids.isdisjoint(second_ids)
+
+    print(
+        f"\nQuestion bank: {question_count} contributor questions, "
+        "2 SQL statements per listing"
+    )

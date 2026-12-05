@@ -1,16 +1,14 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useMemo, useState } from "react";
 
 import { useDemoSession } from "@/features/auth/AuthProvider";
-import { ApiError } from "@/lib/api-client";
+import { useScopedReport } from "./reports/useScopedReport";
 import {
   DashboardPeriod,
   getExamPerformance,
-  ExamPerformanceReport,
+  type DashboardFilters,
 } from "@/lib/admin-dashboard-api";
-
-type LoadStatus = "loading" | "ready" | "error" | "forbidden";
 
 const periodOptions: { value: DashboardPeriod; label: string }[] = [
   { value: "7", label: "Last 7 days" },
@@ -26,10 +24,30 @@ const periodOptions: { value: DashboardPeriod; label: string }[] = [
 export default function ExamPerformancePage() {
   const { token, ready, handleError } = useDemoSession();
 
-  const [status, setStatus] = useState<LoadStatus>("loading");
-  const [loadError, setLoadError] = useState<string | null>(null);
-  const [report, setReport] = useState<ExamPerformanceReport | null>(null);
+  if (!ready || !token) {
+    return (
+      <p role="status" className="text-sm text-brand-text/70">
+        Loading the exam performance report...
+      </p>
+    );
+  }
 
+  return (
+    <ExamPerformanceReportContent
+      key={token}
+      token={token}
+      handleError={handleError}
+    />
+  );
+}
+
+function ExamPerformanceReportContent({
+  token,
+  handleError,
+}: {
+  token: string;
+  handleError: ReturnType<typeof useDemoSession>["handleError"];
+}) {
   const [period, setPeriod] = useState<DashboardPeriod>("30");
   const [fromDate, setFromDate] = useState("");
   const [toDate, setToDate] = useState("");
@@ -41,64 +59,35 @@ export default function ExamPerformancePage() {
     (!(fromDate && toDate) ||
       (fromDate && toDate && toDate < fromDate));
 
-  const load = useCallback(
-    async (activeToken: string, filters: Record<string, string | undefined>) => {
-      setStatus("loading");
-      setLoadError(null);
-      try {
-        const data = await getExamPerformance(activeToken, {
-          period: (filters.period as DashboardPeriod) ?? "30",
-          from: filters.from,
-          to: filters.to,
-          exam_id: filters.exam_id,
-          q: filters.q,
-        });
-        setReport(data);
-        setStatus("ready");
-      } catch (error) {
-        if (error instanceof ApiError && error.status === 401) {
-          handleError(error);
-          return;
-        }
-        if (error instanceof ApiError && error.status === 403) {
-          setStatus("forbidden");
-          return;
-        }
-        setLoadError(
-          error instanceof Error
-            ? error.message
-            : "Unable to load the exam performance report.",
-        );
-        setStatus("error");
-      }
-    },
-    [handleError],
-  );
-
-  useEffect(() => {
-    if (!ready || !token) return;
-
-    if (filtersIncomplete) return;
-
-    const filters = {
+  const filters = useMemo<DashboardFilters & { q?: string }>(
+    () => ({
       period,
       from: fromDate || undefined,
       to: toDate || undefined,
+      exam_id: undefined,
       q: search || undefined,
-    };
+    }),
+    [period, fromDate, toDate, search],
+  );
 
-    void (async () => {
-      await load(token, filters);
-    })();
-  }, [ready, token, period, fromDate, toDate, search, filtersIncomplete, load]);
+  const {
+    status,
+    data,
+    error: loadError,
+    previous,
+    retry,
+  } = useScopedReport({
+    token,
+    filters,
+    enabled: !filtersIncomplete,
+    fetchReport: getExamPerformance,
+    onUnauthorized: handleError,
+    fallbackError: "Unable to load the exam performance report.",
+  });
 
-  if (!ready || !token || status === "loading") {
-    return (
-      <p role="status" className="text-sm text-brand-text/70">
-        Loading the exam performance report...
-      </p>
-    );
-  }
+  const report = status === "waiting"
+    ? previous?.data ?? null
+    : data;
 
   if (status === "forbidden") {
     return (
@@ -113,7 +102,7 @@ export default function ExamPerformancePage() {
     );
   }
 
-  if (status === "error" || report === null) {
+  if (status === "error") {
     return (
       <div className="rounded-md border border-brand-border bg-white p-6 shadow-xs">
         <p
@@ -125,15 +114,7 @@ export default function ExamPerformancePage() {
 
         <button
           type="button"
-          onClick={() => {
-            if (token)
-              void load(token, {
-                period,
-                from: fromDate || undefined,
-                to: toDate || undefined,
-                q: search || undefined,
-              });
-          }}
+          onClick={retry}
           className="mt-4 cursor-pointer rounded-md bg-brand-accent px-4 py-2 text-sm font-semibold text-brand-text transition-colors hover:bg-brand-accent-tint"
         >
           Retry
@@ -149,7 +130,7 @@ export default function ExamPerformancePage() {
       </span>
     );
 
-  const cards = [
+  const cards = report ? [
     { label: "Graded Attempts", value: report.graded_attempts },
     {
       label: "Average Score",
@@ -169,7 +150,7 @@ export default function ExamPerformancePage() {
       value: report.fail_rate === null ? "N/A" : `${report.fail_rate.toFixed(1)}%`,
     },
     { label: "Pending Grading", value: report.pending_grading },
-  ];
+  ] : [];
 
   return (
     <section className="mx-auto max-w-6xl space-y-6">
@@ -263,6 +244,20 @@ export default function ExamPerformancePage() {
         )}
       </form>
 
+      {status === "waiting" && previous && (
+        <p className="text-sm text-brand-text/70">
+          Showing the previous report until the custom dates are complete.
+        </p>
+      )}
+
+      {status === "loading" && (
+        <p role="status" className="text-sm text-brand-text/70">
+          Loading the exam performance report...
+        </p>
+      )}
+
+      {report !== null && (
+      <>
       {/* Summary cards (AC1) */}
       <div className="grid grid-cols-2 gap-4 sm:grid-cols-4 xl:grid-cols-7">
         {cards.map((card) => (
@@ -369,6 +364,8 @@ export default function ExamPerformancePage() {
           written-answer grading — excluded from the score, pass and fail
           counts above.
         </p>
+      )}
+      </>
       )}
     </section>
   );

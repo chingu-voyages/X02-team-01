@@ -311,9 +311,20 @@ class ExamAttemptService:
     ) -> ExamResponse | None:
         """Create/replace/clear one answer atomically with its revision."""
         attempt = self._lock_attempt(attempt, expected_revision=expected_revision)
+        if attempt.status != "in_progress":
+            raise AttemptAlreadySubmittedError("Attempt already submitted")
+
+        pinned = self._pinned_question(attempt.id, question_version_id)
+        question_type, allows_multiple = self._question_meta(question_version_id)
+        existing = self._existing_response(attempt.id, question_version_id)
+
         row = self._stage_response(
             attempt,
             question_version_id,
+            pinned=pinned,
+            question_type=question_type,
+            allows_multiple=allows_multiple,
+            existing=existing,
             selected_option_ids=selected_option_ids,
             text_response=text_response,
             submit=submit,
@@ -332,6 +343,10 @@ class ExamAttemptService:
         attempt: ExamAttempt,
         question_version_id: UUID,
         *,
+        pinned: ExamAttemptQuestion,
+        question_type: str,
+        allows_multiple: bool,
+        existing: ExamResponse | None,
         selected_option_ids: list[UUID] | None,
         text_response: str | None,
         submit: bool = False,
@@ -345,9 +360,6 @@ class ExamAttemptService:
         if attempt.status != "in_progress":
             raise AttemptAlreadySubmittedError("Attempt already submitted")
 
-        pinned = self._pinned_question(attempt.id, question_version_id)
-        question_type, _multiple = self._question_meta(question_version_id)
-        existing = self._existing_response(attempt.id, question_version_id)
         if existing is not None and existing.is_submitted:
             raise QuestionAlreadyLockedError("Question already submitted")
 
@@ -404,10 +416,7 @@ class ExamAttemptService:
                 raise InvalidResponseContentError(
                     "Selections must belong to the presented question version"
                 )
-            if (
-                not self._multiple_answers_allowed(question_version_id)
-                and len(selected_option_ids or []) > 1
-            ):
+            if not allows_multiple and len(selected_option_ids or []) > 1:
                 raise InvalidResponseContentError(
                     "Only one option may be selected for this question"
                 )
@@ -459,9 +468,6 @@ class ExamAttemptService:
         question_type, allows_multiple = row
         return question_type, allows_multiple
 
-    def _multiple_answers_allowed(self, question_version_id: UUID) -> bool:
-        return self._question_meta(question_version_id)[1]
-
     # ------------------------------------------------------------------
     # Per-question submit (JHEP-34 flow + JHEP-35 immediate feedback)
     # ------------------------------------------------------------------
@@ -480,7 +486,7 @@ class ExamAttemptService:
         if attempt.status == "submitted":
             raise AttemptAlreadySubmittedError("Attempt already submitted")
 
-        self._pinned_question(attempt.id, question_version_id)
+        pinned = self._pinned_question(attempt.id, question_version_id)
         question_type, allows_multiple = self._question_meta(question_version_id)
         existing = self._existing_response(attempt.id, question_version_id)
         if existing is not None and existing.is_submitted:
@@ -500,6 +506,10 @@ class ExamAttemptService:
         row = self._stage_response(
             attempt,
             question_version_id,
+            pinned=pinned,
+            question_type=question_type,
+            allows_multiple=allows_multiple,
+            existing=existing,
             selected_option_ids=selected_option_ids,
             text_response=text_response,
             submit=True,
@@ -516,13 +526,12 @@ class ExamAttemptService:
             return feedback
 
         immediate = feedback_permitted(attempt, "per_question")
-        pinned = self._pinned_question(attempt.id, question_version_id)
         correct = (
             self._correct_options(question_version_id)
-            if question_type == MC_TYPE
+            if immediate and question_type == MC_TYPE
             else []
         )
-        explanation = self._explanation(question_version_id)
+        explanation = self._explanation(question_version_id) if immediate else None
 
         if immediate and question_type == MC_TYPE and row.is_correct is None:
             # Grade exactly this question once, reusing the trusted engine.
@@ -535,7 +544,11 @@ class ExamAttemptService:
             )
             outcome = compute_grades(
                 [item],
-                SavedAttemptResponses(self._session).submitted_selections(attempt.id),
+                {
+                    question_version_id: [
+                        UUID(item) for item in (row.selected_option_ids or [])
+                    ]
+                },
             )
             grade = outcome.grades[0]
             self._persist_single_grade(attempt, grade)
@@ -746,10 +759,48 @@ class ExamAttemptService:
             ).all()
         }
 
+        # Load all graded question metadata in one query.
+        version_ids = {grade.question_version_id for grade in grades}
+
+        versions = {}
+        if version_ids:
+            versions = {
+                row.id: row
+                for row in self._session.exec(
+                    select(
+                        QuestionVersion.id,
+                        QuestionVersion.question_text,
+                        QuestionVersion.question_type,
+                    ).where(QuestionVersion.id.in_(version_ids))
+                ).all()
+            }
+
+        # Only pending written grades need the answer-key point limit.
+        pending_version_ids = {
+            grade.question_version_id
+            for grade in grades
+            if grade.outcome == "ungraded"
+            and grade.question_version_id in versions
+            and versions[grade.question_version_id].question_type != MC_TYPE
+        }
+
+        max_points_by_version: dict[UUID, int] = {}
+
+        if pending_version_ids:
+            key_rows = self._session.exec(
+                select(
+                    TextAnswerKey.question_version_id,
+                    TextAnswerKey.max_points,
+                ).where(TextAnswerKey.question_version_id.in_(pending_version_ids))
+            ).all()
+
+            for version_id, max_points in key_rows:
+                max_points_by_version.setdefault(version_id, max_points)
+
         questions: list[dict] = []
         pending_count = 0
         for grade in grades:
-            version = self._session.get(QuestionVersion, grade.question_version_id)
+            version = versions.get(grade.question_version_id)
             if version is None:
                 continue
             response = responses.get(grade.question_version_id)
@@ -766,13 +817,7 @@ class ExamAttemptService:
 
             max_points = grade.max_points if grade.outcome == "manually_graded" else 1
             if pending:
-                key = self._session.exec(
-                    select(TextAnswerKey).where(
-                        TextAnswerKey.question_version_id == version.id
-                    )
-                ).first()
-                if key is not None:
-                    max_points = key.max_points
+                max_points = max_points_by_version.get(version.id, max_points)
 
             if grade.outcome in ("ungradable", "ungraded") and not pending:
                 status = "unavailable"
@@ -805,7 +850,8 @@ class ExamAttemptService:
             )
 
         grading_complete = pending_count == 0
-        answered, unanswered = self.answer_counts(attempt)
+        answered = len(responses)
+        unanswered = attempt.question_count - answered
         return {
             "attempt_id": attempt.id,
             "certification_id": attempt.certification_id,

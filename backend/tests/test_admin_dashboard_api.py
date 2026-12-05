@@ -1114,3 +1114,269 @@ def test_exam_performance_agrees_with_learner_results_payload(
     data = perf_harness.report("?period=30")
     assert data["graded_attempts"] == 1
     assert data["pending_grading"] == 1
+
+
+@pytest.mark.parametrize("attempt_count", [1, 25, 100])
+def test_exam_performance_has_bounded_query_count(harness, attempt_count):
+    from app.services.admin_dashboard_service import (
+        exam_performance,
+    )
+
+    session = harness.session
+    learner_id = harness.learner.id
+    exam_id = harness.practice_exam.id
+    now = datetime.now(UTC)
+
+    for _ in range(attempt_count):
+        attempt = _completed_attempt(
+            harness,
+            user_id=learner_id,
+            submitted_at=now,
+            practice_exam_id=exam_id,
+        )
+
+        session.add(
+            ExamResult(
+                attempt_id=attempt.id,
+                points_earned=4,
+                points_possible=5,
+                score_pct=80,
+                threshold_pct=70,
+                passed=True,
+            )
+        )
+
+    session.commit()
+
+    statements = []
+
+    def capture(conn, cursor, statement, parameters, context, executemany):
+        compiled = context.compiled
+        if compiled is not None and getattr(compiled.statement, "is_select", False):
+            statements.append(statement)
+
+    sa.event.listen(
+        harness.engine,
+        "before_cursor_execute",
+        capture,
+    )
+
+    try:
+        with Session(harness.engine) as read_session:
+            report = exam_performance(
+                read_session,
+                period="all",
+            )
+    finally:
+        sa.event.remove(
+            harness.engine,
+            "before_cursor_execute",
+            capture,
+        )
+
+    print(
+        f"\nExam performance: {attempt_count} attempts, "
+        f"{len(statements)} SELECT statements"
+    )
+
+    assert report.graded_attempts == attempt_count
+    assert report.pass_count == attempt_count
+    assert report.fail_count == 0
+    assert report.pending_grading == 0
+    assert report.average_score_pct == 80.0
+    assert report.pass_rate == 100.0
+    assert report.fail_rate == 0.0
+
+    assert len(report.by_exam) == 1
+
+    entry = report.by_exam[0]
+    assert entry.exam_id == exam_id
+    assert entry.graded_attempts == attempt_count
+    assert entry.average_score_pct == 80.0
+    assert entry.pass_count == attempt_count
+
+    assert len(statements) <= 3, (
+        f"Report with {attempt_count} attempts executed "
+        f"{len(statements)} SELECT statements"
+    )
+
+
+def test_exam_performance_aggregates_mixed_attempt_states(
+    perf_harness,
+):
+    from app.services.admin_dashboard_service import exam_performance
+
+    harness = perf_harness
+    session = harness.session
+    now = datetime.now(UTC)
+    learner_id = harness.learner.id
+
+    # Two finalized attempts linked to the configured exam.
+    for score, passed in ((100.0, True), (80.0, True)):
+        harness.completed_attempt_with(
+            user_id=learner_id,
+            submitted_at=now,
+            items=[(harness.mcq_version, "correct", None)],
+            passed=passed,
+            score_pct=score,
+        )
+
+    # Submitted written response awaiting manual grading.
+    harness.completed_attempt_with(
+        user_id=learner_id,
+        submitted_at=now,
+        items=[
+            (
+                harness.written_version,
+                "ungraded",
+                "Awaiting manual grading",
+            )
+        ],
+        passed=False,
+        score_pct=0.0,
+    )
+
+    # Completed attempt without a persisted result.
+    _completed_attempt(
+        harness,
+        user_id=learner_id,
+        submitted_at=now,
+        practice_exam_id=harness.practice_exam.id,
+    )
+
+    # Historical attempt with no configured practice exam.
+    legacy = _completed_attempt(
+        harness,
+        user_id=learner_id,
+        submitted_at=now,
+    )
+
+    session.add(
+        ExamResult(
+            attempt_id=legacy.id,
+            points_earned=3,
+            points_possible=10,
+            score_pct=30,
+            threshold_pct=70,
+            passed=False,
+        )
+    )
+    session.commit()
+
+    report = exam_performance(session, period="all")
+
+    assert report.graded_attempts == 3
+    assert report.pending_grading == 2
+    assert report.pass_count == 2
+    assert report.fail_count == 1
+    assert report.average_score_pct == 70.0
+    assert report.pass_rate == 66.7
+    assert report.fail_rate == 33.3
+
+    rows = {entry.exam_id: entry for entry in report.by_exam}
+
+    assert len(rows) == 2
+
+    current = rows[harness.practice_exam.id]
+    assert current.graded_attempts == 2
+    assert current.average_score_pct == 90.0
+    assert current.limited_sample is True
+
+    historical = rows[None]
+    assert historical.graded_attempts == 1
+    assert historical.average_score_pct == 30.0
+
+    scoped = exam_performance(
+        session,
+        period="all",
+        exam_id=harness.practice_exam.id,
+    )
+
+    assert scoped.graded_attempts == 2
+    assert scoped.pending_grading == 2
+    assert scoped.average_score_pct == 90.0
+
+    # Search filters the table, not the overall KPI totals.
+    searched = exam_performance(
+        session,
+        period="all",
+        search="legacy",
+    )
+
+    assert len(searched.by_exam) == 1
+    assert searched.by_exam[0].exam_id is None
+    assert searched.graded_attempts == 3
+    assert searched.average_score_pct == 70.0
+
+
+@pytest.mark.parametrize("attempt_count", [1, 25, 100])
+def test_dashboard_reports_use_bounded_aggregation(rate_harness, attempt_count):
+    from app.services.admin_dashboard_service import (
+        dashboard_overview,
+        question_answer_rates,
+    )
+
+    harness = rate_harness
+    learner_id = harness.learner.id
+    exam_id = harness.practice_exam.id
+    now = datetime.now(UTC)
+
+    for _ in range(attempt_count):
+        harness.attempt_with_grades(
+            user_id=learner_id,
+            submitted_at=now,
+            practice_exam_id=exam_id,
+            outcomes={
+                1: "correct",
+                2: "incorrect",
+                3: "unanswered",
+            },
+        )
+
+    statements = []
+
+    def capture(conn, cursor, statement, parameters, context, executemany):
+        compiled = context.compiled
+        if compiled is not None and getattr(compiled.statement, "is_select", False):
+            statements.append(statement)
+
+    sa.event.listen(harness.engine, "before_cursor_execute", capture)
+
+    try:
+        with Session(harness.engine) as session:
+            overview = dashboard_overview(session, period="all")
+
+            overview_queries = len(statements)
+            statements.clear()
+
+            rates = question_answer_rates(session, period="all")
+
+            rates_queries = len(statements)
+    finally:
+        sa.event.remove(harness.engine, "before_cursor_execute", capture)
+
+    assert overview.completed_attempts == attempt_count
+    assert overview.participating_learners == 1
+    assert overview.registered_learners == 2
+    assert len(overview.attempts_by_exam) == 1
+    assert overview.attempts_by_exam[0]["count"] == attempt_count
+
+    assert len(rates) == 3
+    assert all(row.responses == attempt_count for row in rates)
+
+    assert sorted(row.correct_rate for row in rates) == [0.0, 0.0, 100.0]
+
+    assert all(
+        row.correct + row.incorrect_or_unanswered == row.responses for row in rates
+    )
+
+    assert all(row.limited_sample == (attempt_count < 10) for row in rates)
+
+    print(
+        f"\n{attempt_count} attempts: "
+        f"overview={overview_queries}, "
+        f"question rates={rates_queries}"
+    )
+
+    assert overview_queries == 3
+    assert rates_queries == 1

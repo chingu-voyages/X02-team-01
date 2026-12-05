@@ -572,3 +572,71 @@ def test_disabling_new_work_preserves_existing_permitted_feedback(api, monkeypat
     result = client.get(learner_url(attempt, version), headers=auth(learner))
     assert result.status_code == 200
     assert result.json()["state"] == "ready"
+
+
+@pytest.mark.parametrize("response_count", [1, 3])
+def test_ready_queue_feedback_has_bounded_query_count(api, monkeypatch, response_count):
+    from app.services.manual_grading_service import pending_responses
+
+    _, db = api
+
+    for _ in range(response_count):
+        attempt_id, version_id, _ = ready(db, attempt_status="submitted")
+        _add_pending_queue_grade(db, attempt_id, version_id)
+
+    admin_id = add_user(db, "administrator")
+    contributor_id = add_user(db, "contributor", True)
+
+    monkeypatch.setattr(OpenAIProvider, "evaluate", forbid_provider)
+
+    for actor_id in (admin_id, contributor_id):
+        statements = []
+
+        def capture(
+            conn,
+            cursor,
+            statement,
+            parameters,
+            context,
+            executemany,
+            *,
+            captured=statements,
+        ):
+            compiled = context.compiled
+            if compiled is not None and getattr(compiled.statement, "is_select", False):
+                captured.append(statement)
+
+        with Session(db) as session:
+            actor = session.get(User, actor_id)
+            assert actor is not None
+
+            event.listen(db, "before_cursor_execute", capture)
+            try:
+                items = pending_responses(session, actor=actor)
+            finally:
+                event.remove(db, "before_cursor_execute", capture)
+
+            expected_score = 1 if actor.role == "administrator" else None
+
+            print(
+                f"\nReady queue: {actor.role}, "
+                f"{response_count} responses, "
+                f"{len(statements)} SELECT statements"
+            )
+
+        assert len(items) == response_count
+        assert all(item["ai_feedback_state"] == "ready" for item in items)
+        assert all(item["ai_suggested_score"] == expected_score for item in items)
+        assert all(item["max_points"] == 2 for item in items)
+
+        private_fields = {
+            "criteria",
+            "strengths",
+            "improvements",
+            "input_digest",
+            "expected_answer",
+        }
+
+        assert all(private_fields.isdisjoint(item) for item in items)
+
+        assert len(statements) <= 6

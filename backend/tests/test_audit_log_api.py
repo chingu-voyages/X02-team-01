@@ -428,3 +428,150 @@ def test_route_is_registered_in_the_application_router(api, role, expected_statu
             assert "items" not in response.json()
     finally:
         application.dependency_overrides.clear()
+
+
+@pytest.mark.parametrize("event_count", [1, 25, 100])
+def test_audit_listing_has_bounded_query_count(api, event_count):
+    from datetime import UTC, datetime, timedelta
+
+    from sqlalchemy import event
+
+    app, client, engine = api
+    sign_in(app, "administrator")
+
+    actor_id = uuid4()
+    target_id = uuid4()
+    question_id = uuid4()
+    certification_id = uuid4()
+    category_id = uuid4()
+    now = datetime.now(UTC)
+
+    with Session(engine) as session:
+        session.add_all(
+            [
+                User(
+                    id=actor_id,
+                    email="performance-admin@example.test",
+                    full_name="Performance Administrator",
+                    role="administrator",
+                ),
+                User(
+                    id=target_id,
+                    email="performance-learner@example.test",
+                    full_name="Performance Learner",
+                ),
+                Certification(
+                    id=certification_id,
+                    name="Performance Certification",
+                    code=uuid4().hex[:12],
+                ),
+            ]
+        )
+        session.flush()
+
+        session.add(
+            Category(
+                id=category_id,
+                certification_id=certification_id,
+                name="Performance Category",
+            )
+        )
+        session.flush()
+
+        session.add(
+            Question(
+                id=question_id,
+                certification_id=certification_id,
+                category_id=category_id,
+                difficulty="easy",
+                created_by_id=actor_id,
+            )
+        )
+        session.flush()
+
+        session.add(
+            QuestionVersion(
+                question_id=question_id,
+                version_number=1,
+                question_text="PRIVATE QUESTION CONTENT",
+                question_type="multiple_choice",
+                submitted_by_id=actor_id,
+            )
+        )
+        session.flush()
+
+        for index in range(event_count):
+            for action, target_type, item_id, position in (
+                ("account.role_changed", "account", target_id, 0),
+                ("question.created", "question", question_id, 1),
+            ):
+                record_audit_event(
+                    session,
+                    AuditEventInput(
+                        action=action,
+                        actor_id=actor_id,
+                        target_type=target_type,
+                        target_id=item_id,
+                        outcome="success",
+                        result_code="completed",
+                        occurred_at=now + timedelta(microseconds=index * 2 + position),
+                    ),
+                )
+
+        session.commit()
+
+    statements = []
+
+    def capture(conn, cursor, statement, parameters, context, executemany):
+        compiled = context.compiled
+        if compiled is not None and getattr(compiled.statement, "is_select", False):
+            statements.append(statement)
+
+    event.listen(engine, "before_cursor_execute", capture)
+
+    try:
+        response = client.get(
+            PATH,
+            params={
+                "actor_search": "Performance Administrator",
+                "limit": 100,
+            },
+        )
+    finally:
+        event.remove(engine, "before_cursor_execute", capture)
+
+    assert response.status_code == 200, response.text
+
+    body = response.json()
+    items = body["items"]
+
+    assert body["total"] == event_count * 2
+    assert len(items) == min(event_count * 2, 100)
+    assert body["has_more"] == (event_count * 2 > 100)
+
+    assert all(item["actor_name"] == "Performance Administrator" for item in items)
+
+    accounts = [item for item in items if item["target_type"] == "account"]
+
+    questions = [item for item in items if item["target_type"] == "question"]
+
+    assert accounts
+    assert questions
+
+    assert all(
+        item["target_account_name"] == "Performance Learner" for item in accounts
+    )
+
+    assert all(
+        item["question_category_name"] == "Performance Category"
+        and item["question_current_type"] == "multiple_choice"
+        for item in questions
+    )
+
+    assert "PRIVATE QUESTION CONTENT" not in response.text
+    assert "performance-admin@example.test" not in response.text
+    assert "performance-learner@example.test" not in response.text
+
+    print(f"\nAudit events: {event_count * 2}, {len(statements)} SELECT statements")
+
+    assert len(statements) == 4
