@@ -576,3 +576,85 @@ def test_fingerprint_uses_exact_contract_identity():
 
     assert first == same
     assert first != different_case
+
+
+def test_revalidation_clears_stale_duplicate_issues():
+    session = make_session()
+
+    try:
+        user, _, _ = seed_catalog(session)
+        batch = create_batch(session, uploader=user)
+
+        first = QuestionImportRow(
+            batch_id=batch.id,
+            row_number=2,
+            raw_payload=raw_mc(),
+        )
+
+        second = QuestionImportRow(
+            batch_id=batch.id,
+            row_number=3,
+            raw_payload=raw_mc(),
+        )
+
+        session.add_all([first, second])
+        session.commit()
+
+        initial = validate_question_import_batch(
+            session,
+            batch_id=batch.id,
+        )
+
+        session.refresh(first)
+        session.refresh(second)
+
+        assert initial.can_import is False
+        assert initial.error_rows == 2
+        assert initial.valid_rows == 0
+
+        assert "DUPLICATE_IN_FILE" in issue_codes(first)
+        assert "DUPLICATE_IN_FILE" in issue_codes(second)
+
+        # Correct the duplicate and introduce a non-blocking warning.
+        corrected = raw_mc(question_text="What is object storage?")
+        corrected["explanation"] = None
+
+        second.raw_payload = corrected
+
+        session.add(second)
+        session.commit()
+
+        updated = validate_question_import_batch(
+            session,
+            batch_id=batch.id,
+        )
+
+        session.refresh(first)
+        session.refresh(second)
+        session.refresh(batch)
+
+        assert updated.can_import is True
+        assert updated.total_rows == 2
+        assert updated.valid_rows == 2
+        assert updated.error_rows == 0
+        assert updated.warning_rows == 1
+
+        assert first.status == "valid"
+        assert second.status == "valid"
+
+        assert "DUPLICATE_IN_FILE" not in issue_codes(first)
+        assert "DUPLICATE_IN_FILE" not in issue_codes(second)
+
+        assert "EXPLANATION_MISSING" in issue_codes(second)
+
+        assert first.content_fingerprint is not None
+        assert second.content_fingerprint is not None
+        assert first.content_fingerprint != second.content_fingerprint
+
+        assert batch.status == "ready"
+        assert batch.valid_rows == 2
+        assert batch.error_rows == 0
+        assert batch.warning_rows == 1
+
+    finally:
+        session.close()

@@ -129,15 +129,65 @@ def validate_question_import_batch(
 
     existing_fingerprints = _existing_question_fingerprints(session)
 
+    batch.status = "validating"
+    batch.failure_message = None
+
+    used_asset_ids = _validate_staged_rows(
+        rows,
+        certification_by_code=certification_by_code,
+        categories_by_certification=categories_by_certification,
+        asset_lookup=asset_lookup,
+        existing_fingerprints=existing_fingerprints,
+    )
+
+    valid_rows, error_rows, warning_rows = _finalize_staged_rows(
+        session,
+        rows,
+    )
+
+    unused_asset_filenames = tuple(
+        asset.source_filename
+        for asset in assets
+        if (asset.status == "valid" and asset.id not in used_asset_ids)
+    )
+
+    batch.total_rows = len(rows)
+    batch.valid_rows = valid_rows
+    batch.error_rows = error_rows
+    batch.warning_rows = warning_rows + len(unused_asset_filenames)
+
+    batch.status = "ready" if error_rows == 0 else "invalid"
+    batch.validated_at = datetime.now(UTC)
+
+    session.add(batch)
+    session.commit()
+
+    return QuestionImportValidationResult(
+        batch_id=batch.id,
+        total_rows=len(rows),
+        valid_rows=valid_rows,
+        error_rows=error_rows,
+        warning_rows=(batch.warning_rows),
+        can_import=(error_rows == 0),
+        unused_asset_filenames=(unused_asset_filenames),
+    )
+
+
+def _validate_staged_rows(
+    rows: list[QuestionImportRow],
+    *,
+    certification_by_code: dict[str, Certification],
+    categories_by_certification: dict[UUID, list[Category]],
+    asset_lookup: dict[str, QuestionImportAsset],
+    existing_fingerprints: dict[str, UUID],
+) -> set[UUID]:
+    """Validate staged rows and track referenced assets."""
     candidate_fingerprints: dict[
         str,
         list[QuestionImportRow],
     ] = {}
 
     used_asset_ids: set[UUID] = set()
-
-    batch.status = "validating"
-    batch.failure_message = None
 
     for row in rows:
         row.status = "pending"
@@ -201,6 +251,14 @@ def validate_question_import_batch(
 
     _apply_in_file_duplicates(candidate_fingerprints)
 
+    return used_asset_ids
+
+
+def _finalize_staged_rows(
+    session: Session,
+    rows: list[QuestionImportRow],
+) -> tuple[int, int, int]:
+    """Assign final row statuses and return validation counts."""
     valid_rows = 0
     error_rows = 0
     warning_rows = 0
@@ -224,32 +282,7 @@ def validate_question_import_batch(
 
         session.add(row)
 
-    unused_asset_filenames = tuple(
-        asset.source_filename
-        for asset in assets
-        if (asset.status == "valid" and asset.id not in used_asset_ids)
-    )
-
-    batch.total_rows = len(rows)
-    batch.valid_rows = valid_rows
-    batch.error_rows = error_rows
-    batch.warning_rows = warning_rows + len(unused_asset_filenames)
-
-    batch.status = "ready" if error_rows == 0 else "invalid"
-    batch.validated_at = datetime.now(UTC)
-
-    session.add(batch)
-    session.commit()
-
-    return QuestionImportValidationResult(
-        batch_id=batch.id,
-        total_rows=len(rows),
-        valid_rows=valid_rows,
-        error_rows=error_rows,
-        warning_rows=(batch.warning_rows),
-        can_import=(error_rows == 0),
-        unused_asset_filenames=(unused_asset_filenames),
-    )
+    return valid_rows, error_rows, warning_rows
 
 
 def normalize_import_text(
