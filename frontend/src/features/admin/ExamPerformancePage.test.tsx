@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
 import { fireEvent } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
@@ -221,5 +221,169 @@ describe("ExamPerformancePage (JHEP-116)", () => {
         q: undefined,
       });
     });
+  });
+});
+
+
+describe("ExamPerformancePage request concurrency (JHEP-248)", () => {
+  type Report = Awaited<ReturnType<typeof getExamPerformance>>;
+
+  function deferredReport() {
+    let resolve!: (value: Report) => void;
+    let reject!: (reason: unknown) => void;
+
+    const promise = new Promise<Report>((res, rej) => {
+      resolve = res;
+      reject = rej;
+    });
+
+    return { promise, resolve, reject };
+  }
+
+  function mockSession(token: string | null) {
+    vi.mocked(useDemoSession).mockReturnValue({
+      token,
+      ready: true,
+      handleError: mockHandleError,
+    } as unknown as ReturnType<typeof useDemoSession>);
+  }
+
+  beforeEach(() => {
+    vi.resetAllMocks();
+    mockSession("admin-token");
+  });
+
+  afterEach(cleanup);
+
+  it.each(["success", "401", "403", "network"] as const)(
+    "ignores an obsolete request settling with %s",
+    async (outcome) => {
+      const older = deferredReport();
+
+      const latest = {
+        ...sampleReport,
+        by_exam: [
+          {
+            ...sampleReport.by_exam[0],
+            title: "Newest report",
+          },
+        ],
+      };
+
+      vi.mocked(getExamPerformance)
+        .mockResolvedValueOnce(sampleReport)
+        .mockReturnValueOnce(older.promise)
+        .mockResolvedValueOnce(latest);
+
+      render(<ExamPerformancePage />);
+      await screen.findByText("Scrum Master Practice");
+
+      const search = screen.getByLabelText("Search exams by name");
+
+      fireEvent.change(search, {
+        target: { value: "old" },
+      });
+
+      expect(screen.getByLabelText("Search exams by name")).toBe(search);
+      expect(screen.queryByText("Scrum Master Practice")).toBeNull();
+
+      fireEvent.change(search, {
+        target: { value: "new" },
+      });
+
+      await screen.findByText("Newest report");
+
+      await act(async () => {
+        if (outcome === "success") {
+          older.resolve(sampleReport);
+        } else if (outcome === "401") {
+          older.reject(new ApiError(401, "Expired session"));
+        } else if (outcome === "403") {
+          older.reject(new ApiError(403, "Forbidden"));
+        } else {
+          older.reject(new Error("Old network failure"));
+        }
+      });
+
+      expect(screen.getByText("Newest report")).toBeTruthy();
+      expect(screen.queryByText("Scrum Master Practice")).toBeNull();
+      expect(screen.queryByRole("alert")).toBeNull();
+      expect(mockHandleError).not.toHaveBeenCalled();
+    },
+  );
+
+  it("invalidates pending requests when custom dates are incomplete", async () => {
+    const older = deferredReport();
+
+    vi.mocked(getExamPerformance)
+      .mockResolvedValueOnce(sampleReport)
+      .mockReturnValueOnce(older.promise);
+
+    render(<ExamPerformancePage />);
+    await screen.findByText("Scrum Master Practice");
+
+    fireEvent.change(screen.getByLabelText("Reporting period"), {
+      target: { value: "7" },
+    });
+
+    fireEvent.change(screen.getByLabelText("Reporting period"), {
+      target: { value: "custom" },
+    });
+
+    expect(getExamPerformance).toHaveBeenCalledTimes(2);
+    expect(screen.getByText(/Showing the previous report/)).toBeTruthy();
+
+    await act(async () => {
+      older.resolve({
+        ...sampleReport,
+        by_exam: [],
+      });
+    });
+
+    expect(screen.getByText("Scrum Master Practice")).toBeTruthy();
+  });
+
+  it("does not expose the previous session's report", async () => {
+    const older = deferredReport();
+    const next = deferredReport();
+
+    vi.mocked(getExamPerformance)
+      .mockResolvedValueOnce(sampleReport)
+      .mockReturnValueOnce(older.promise)
+      .mockReturnValueOnce(next.promise);
+
+    const { rerender } = render(<ExamPerformancePage />);
+
+    await screen.findByText("Scrum Master Practice");
+
+    fireEvent.change(screen.getByLabelText("Search exams by name"), {
+      target: { value: "old session" },
+    });
+
+    mockSession("different-admin-token");
+    rerender(<ExamPerformancePage />);
+
+    expect(screen.queryByText("Scrum Master Practice")).toBeNull();
+
+    await act(async () => {
+      older.reject(new ApiError(401, "Old session expired"));
+    });
+
+    expect(mockHandleError).not.toHaveBeenCalled();
+
+    await act(async () => {
+      next.resolve({
+        ...sampleReport,
+        by_exam: [
+          {
+            ...sampleReport.by_exam[0],
+            title: "New session report",
+          },
+        ],
+      });
+    });
+
+    expect(screen.getByText("New session report")).toBeTruthy();
+    expect(screen.queryByText("Scrum Master Practice")).toBeNull();
   });
 });
