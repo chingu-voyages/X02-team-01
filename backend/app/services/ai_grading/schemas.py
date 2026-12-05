@@ -114,6 +114,7 @@ def prepare_input(
     """
     if (
         version.question_type != "short_answer"
+        or version.ai_assistance_enabled is not True
         or version.review_status != "approved"
         or response.is_submitted is not True
         or response.selected_option_ids

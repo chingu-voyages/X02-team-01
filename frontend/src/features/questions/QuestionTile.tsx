@@ -1,4 +1,4 @@
-import { Flag, Pencil, Send } from "lucide-react";
+import { Bookmark, Pencil, Send } from "lucide-react";
 import { useId } from "react";
 
 export interface QuestionTileProps {
@@ -41,7 +41,7 @@ export default function QuestionTile({
   return (
     <button
       type="button"
-      aria-label={`Question ${questionNumber}${isFlagged ? ", flagged for review" : ""}`}
+      aria-label={`Question ${questionNumber}${isFlagged ? ", bookmarked" : ""}`}
       aria-describedby={descriptionId}
       aria-current={isCurrent ? "step" : undefined}
       disabled={disabled}
@@ -53,11 +53,14 @@ export default function QuestionTile({
         {responseLabel}
       </span>
 
-      {/* Response, review flag and current position are independent cues. */}
-      <span aria-hidden="true" className="flex shrink-0 flex-col items-center gap-0.5">
+      {/* Response, bookmark and current position are independent cues. */}
+      <span
+        aria-hidden="true"
+        className="flex shrink-0 flex-col items-center gap-0.5"
+      >
         {isAnswered && <Send className="size-3 stroke-[2.25]" />}
         {hasDraft && <Pencil className="size-3 stroke-[2.25]" />}
-        {isFlagged && <Flag className="size-3" />}
+        {isFlagged && <Bookmark className="size-3" />}
       </span>
     </button>
   );

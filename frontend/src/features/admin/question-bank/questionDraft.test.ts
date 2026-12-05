@@ -48,6 +48,30 @@ const existingImage = {
 };
 
 describe("validateQuestionDraft", () => {
+  it("allows short answers without a model answer", () => {
+    expect(
+      validateQuestionDraft(
+        draft({ questionType: "short_answer", expectedAnswer: " " }),
+        noMedia,
+      ),
+    ).toEqual({});
+  });
+
+  it("still requires a rubric for short answers", () => {
+    expect(
+      validateQuestionDraft(
+        draft({
+          questionType: "short_answer",
+          expectedAnswer: "",
+          rubric: [],
+        }),
+        noMedia,
+      ),
+    ).toEqual({
+      rubric: "Add at least one scoring criterion.",
+    });
+  });
+
   it("accepts a valid question without an optional image", () => {
     expect(validateQuestionDraft(draft(), noMedia)).toEqual({});
   });
@@ -95,7 +119,7 @@ describe("validateQuestionDraft", () => {
     ).toEqual({});
   });
 
-  it.each(["essay", "short_answer"] as const)("requires an answer and rubric for %s", (questionType) => {
+  it.each(["essay"] as const)("requires an answer and rubric for %s", (questionType) => {
     expect(
       validateQuestionDraft(
         draft({ questionType, expectedAnswer: " ", rubric: [] }),
@@ -151,6 +175,47 @@ describe("validateQuestionDraft", () => {
 });
 
 describe("buildQuestionDraftPayload", () => {
+  it.each([true, false])(
+    "preserves short-answer AI assistance preference: %s",
+    (enabled) => {
+      expect(
+        buildQuestionDraftPayload(
+          draft({
+            questionType: "short_answer",
+            aiAssistanceEnabled: enabled,
+          }),
+        ),
+      ).toMatchObject({
+        ai_assistance_enabled: enabled,
+      });
+    },
+  );
+
+  it.each(["essay", "multiple_choice"] as const)(
+    "does not send AI assistance for %s",
+    (questionType) => {
+      expect(
+        buildQuestionDraftPayload(
+          draft({
+            questionType,
+            aiAssistanceEnabled: true,
+          }),
+        ),
+      ).not.toHaveProperty("ai_assistance_enabled");
+    },
+  );
+
+  it("normalizes an absent short-answer model answer to null", () => {
+    expect(
+      buildQuestionDraftPayload(
+        draft({ questionType: "short_answer", expectedAnswer: " " }),
+      ),
+    ).toMatchObject({
+      expected_answer: null,
+      max_points: 5,
+    });
+  });
+
   it("trims multiple-choice fields and excludes written-answer fields", () => {
     expect(buildQuestionDraftPayload(draft())).toEqual({
       category_id: "cat-1",

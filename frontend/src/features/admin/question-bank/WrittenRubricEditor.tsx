@@ -10,6 +10,8 @@ import type { CriterionState } from "@/lib/question-form-utils";
 interface WrittenRubricEditorProps {
   questionType: Exclude<AdminQuestionType, "multiple_choice">;
   expectedAnswer: string;
+  aiAssistanceEnabled?: boolean;
+  onAiAssistanceChange?: (enabled: boolean) => void;
   rubric: CriterionState[];
   criteriaMarkdown: string;
   disabled: boolean;
@@ -28,6 +30,8 @@ interface WrittenRubricEditorProps {
 export default function WrittenRubricEditor({
   questionType,
   expectedAnswer,
+  aiAssistanceEnabled = true,
+  onAiAssistanceChange,
   rubric,
   criteriaMarkdown,
   disabled,
@@ -48,11 +52,78 @@ export default function WrittenRubricEditor({
 
   return (
     <div className="mt-5 space-y-5 border-t border-brand-border pt-5">
+      {questionType === "short_answer" && (
+        <section
+          aria-label="AI assistance settings"
+          className="rounded-2xl border border-brand-border bg-brand-surface/35 p-4 sm:p-5"
+        >
+          <div className="flex items-start justify-between gap-4">
+            <div className="min-w-0 space-y-1">
+              <h3 className="text-sm font-semibold text-brand-text sm:text-base">
+                AI Assistance
+              </h3>
+              <p className="text-xs leading-relaxed text-brand-text/75 sm:text-sm">
+                Generate AI-powered feedback for learner responses.
+              </p>
+            </div>
+
+            <label
+              className={`relative inline-flex min-h-11 shrink-0 items-center ${
+                disabled ? "cursor-not-allowed" : "cursor-pointer"
+              }`}
+            >
+              <input
+                type="checkbox"
+                className="peer sr-only"
+                checked={aiAssistanceEnabled}
+                disabled={disabled}
+                onChange={(event) =>
+                  onAiAssistanceChange?.(event.target.checked)
+                }
+                aria-label="Enable AI assistance"
+                aria-describedby="ai-assistance-description"
+              />
+              <span
+                aria-hidden="true"
+                className="relative h-7 w-12 rounded-full border border-brand-border bg-brand-text/25 transition-colors peer-checked:border-brand-primary peer-checked:bg-brand-primary peer-focus-visible:ring-2 peer-focus-visible:ring-brand-primary peer-focus-visible:ring-offset-2 peer-disabled:opacity-50 after:absolute after:left-0.5 after:top-0.5 after:size-5 after:rounded-full after:bg-white after:shadow-sm after:transition-transform after:content-[''] peer-checked:after:translate-x-5 motion-reduce:transition-none motion-reduce:after:transition-none"
+              />
+            </label>
+          </div>
+
+          <div
+            id="ai-assistance-description"
+            aria-live="polite"
+            className="mt-3 border-t border-brand-border pt-3"
+          >
+            <p
+              className={`text-xs font-semibold sm:text-sm ${
+                aiAssistanceEnabled
+                  ? "text-brand-primary"
+                  : "text-brand-text/75"
+              }`}
+            >
+              {aiAssistanceEnabled
+                ? "AI assistance enabled"
+                : "AI assistance disabled"}
+            </p>
+            <p className="mt-1 text-xs leading-relaxed text-brand-text/75">
+              {!aiAssistanceEnabled
+                ? "Responses will be graded manually without AI assistance."
+                : !expectedAnswer.trim()
+                  ? "A model answer is needed for AI feedback. Manual grading remains available."
+                  : "AI feedback is subject to eligibility rules. Final grading remains manual."}
+            </p>
+          </div>
+        </section>
+      )}
+
       {/* Model Answer */}
       <div>
         <div className="flex items-center justify-between gap-3">
           <label className="block text-xs font-semibold text-brand-text/80 sm:text-sm">
-            Model answer *
+            {questionType === "short_answer"
+              ? "Model answer (Optional)"
+              : "Model answer *"}
           </label>
 
           <button

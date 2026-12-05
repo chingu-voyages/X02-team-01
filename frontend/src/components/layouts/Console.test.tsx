@@ -31,7 +31,15 @@ vi.mock("next/link", () => ({
     className?: string;
     "aria-current"?: "page" | "location";
   }) => (
-    <a href={href} aria-current={ariaCurrent} onClick={(event) => { event.preventDefault(); onClick?.(); }} className={className}>
+    <a
+      href={href}
+      aria-current={ariaCurrent}
+      onClick={(event) => {
+        event.preventDefault();
+        onClick?.();
+      }}
+      className={className}
+    >
       {children}
     </a>
   ),
@@ -98,6 +106,54 @@ describe("Console layout shell", () => {
       ).toBeNull();
     },
   );
+
+  it("renders distinct pill indicators and icons across desktop and mobile headers for each role", () => {
+    const { rerender } = render(
+      <Console>
+        <div>Content</div>
+      </Console>,
+    );
+
+    const learnerBadges = screen.getAllByText("LEARNER CONSOLE");
+    expect(learnerBadges).toHaveLength(2);
+    for (const label of learnerBadges) {
+      const badge = label.closest("span[data-role-badge]");
+      expect(badge).toHaveClass("rounded-full", "bg-white/10");
+      expect(badge?.querySelector("svg.lucide-graduation-cap")).not.toBeNull();
+    }
+
+    setAuthState("contributor");
+    rerender(
+      <Console>
+        <div>Content</div>
+      </Console>,
+    );
+    const contributorBadges = screen.getAllByText("CONTRIBUTOR CONSOLE");
+    expect(contributorBadges).toHaveLength(2);
+    for (const label of contributorBadges) {
+      const badge = label.closest("span[data-role-badge]");
+      expect(badge).toHaveClass("rounded-full", "bg-brand-secondary/15");
+      expect(badge?.querySelector("svg.lucide-pen-tool")).not.toBeNull();
+    }
+
+    setAuthState("administrator");
+    rerender(
+      <Console>
+        <div>Content</div>
+      </Console>,
+    );
+    const adminBadges = screen.getAllByText("ADMIN CONSOLE");
+    expect(adminBadges).toHaveLength(2);
+    for (const label of adminBadges) {
+      const badge = label.closest("span[data-role-badge]");
+      expect(badge).toHaveClass(
+        "rounded-full",
+        "bg-brand-accent",
+        "text-brand-text",
+      );
+      expect(badge?.querySelector("svg.lucide-shield")).not.toBeNull();
+    }
+  });
 
   it("renders only learner-permitted sections and items for learners", () => {
     setAuthState("learner");
@@ -244,7 +300,11 @@ describe("Console layout shell", () => {
     (role) => {
       setAuthState(role);
       mockUsePathname.mockReturnValue("/history");
-      render(<Console><div>History content</div></Console>);
+      render(
+        <Console>
+          <div>History content</div>
+        </Console>,
+      );
 
       const history = screen.getByRole("link", { name: "My History" });
       const practice = screen.getByRole("link", { name: "Practice Exams" });
@@ -259,21 +319,41 @@ describe("Console layout shell", () => {
 
   it("opens history from the mobile drawer and closes the menu", async () => {
     const user = userEvent.setup();
-    render(<Console><div>Practice content</div></Console>);
-    await user.click(screen.getByRole("button", { name: "Open navigation menu" }));
-    const drawer = screen.getByRole("complementary", { name: "Mobile navigation" });
+    render(
+      <Console>
+        <div>Practice content</div>
+      </Console>,
+    );
+    await user.click(
+      screen.getByRole("button", { name: "Open navigation menu" }),
+    );
+    const drawer = screen.getByRole("complementary", {
+      name: "Mobile navigation",
+    });
     const history = within(drawer).getByRole("link", { name: "My History" });
     expect(history.getAttribute("href")).toBe("/history");
     expect(history.getAttribute("aria-current")).toBeNull();
     await user.click(history);
-    expect(screen.queryByRole("complementary", { name: "Mobile navigation" })).toBeNull();
-    expect(screen.getByRole("button", { name: "Open navigation menu" }).getAttribute("aria-expanded")).toBe("false");
+    expect(
+      screen.queryByRole("complementary", { name: "Mobile navigation" }),
+    ).toBeNull();
+    expect(
+      screen
+        .getByRole("button", { name: "Open navigation menu" })
+        .getAttribute("aria-expanded"),
+    ).toBe("false");
   });
 
   it("supports keyboard opening, Escape dismissal and a reachable close button", async () => {
     const user = userEvent.setup();
-    render(<Console><div>Practice content</div></Console>);
-    const trigger = screen.getByRole("button", { name: "Open navigation menu" });
+    render(
+      <Console>
+        <div>Practice content</div>
+      </Console>,
+    );
+    const trigger = screen.getByRole("button", {
+      name: "Open navigation menu",
+    });
     trigger.focus();
     await user.keyboard("{Enter}");
     const close = screen.getByRole("button", { name: "Close menu" });
@@ -295,8 +375,6 @@ describe("Console layout shell", () => {
       </Console>,
     );
 
-    // JHEP-115: the Dashboard item is now enabled and navigates to the
-    // overview; the remaining placeholder items stay disabled.
     const dashboardLink = screen.getByRole("link", { name: "Dashboard" });
     expect(dashboardLink.getAttribute("href")).toBe("/admin");
 
@@ -352,15 +430,20 @@ describe("Console layout shell", () => {
   });
 });
 
-
 describe("Enrollment-only navigation", () => {
   afterEach(cleanup);
 
   it("hides administrator navigation and redirects a protected route", () => {
     mockUsePathname.mockReturnValue("/admin/users");
-    const claims = btoa(JSON.stringify({ role: "administrator", mfa: "enrollment" }));
+    const claims = btoa(
+      JSON.stringify({ role: "administrator", mfa: "enrollment" }),
+    );
     setAuthState("administrator", `header.${claims}.signature`);
-    render(<Console><div>Privileged content</div></Console>);
+    render(
+      <Console>
+        <div>Privileged content</div>
+      </Console>,
+    );
     expect(screen.queryByText("Privileged content")).toBeNull();
     expect(screen.queryByRole("link", { name: "My History" })).toBeNull();
     expect(screen.queryByRole("link", { name: "Users & Access" })).toBeNull();
@@ -369,10 +452,18 @@ describe("Enrollment-only navigation", () => {
 
   it("allows the enrollment screen without an administrator sidebar", () => {
     mockUsePathname.mockReturnValue("/account/security");
-    const claims = btoa(JSON.stringify({ role: "administrator", mfa: "enrollment" }));
+    const claims = btoa(
+      JSON.stringify({ role: "administrator", mfa: "enrollment" }),
+    );
     setAuthState("administrator", `header.${claims}.signature`);
-    render(<Console><div>Enrollment content</div></Console>);
+    render(
+      <Console>
+        <div>Enrollment content</div>
+      </Console>,
+    );
     expect(screen.getByText("Enrollment content")).toBeTruthy();
-    expect(screen.queryByRole("navigation", { name: "Main navigation" })).toBeNull();
+    expect(
+      screen.queryByRole("navigation", { name: "Main navigation" }),
+    ).toBeNull();
   });
 });

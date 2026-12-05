@@ -116,6 +116,13 @@ class QuestionVersion(SQLModel, table=True):
         sa_column_kwargs={"server_default": text("false")},
     )
 
+    # JHEP-252: AI assistance applies only to short answers.
+    ai_assistance_enabled: bool = Field(
+        default=True,
+        nullable=False,
+        sa_column_kwargs={"server_default": text("true")},
+    )
+
     # Optional post-submission explanation
     explanation: str | None = Field(
         default=None,

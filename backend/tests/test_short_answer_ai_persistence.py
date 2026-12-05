@@ -97,6 +97,7 @@ def records():
             id=version,
             question_id=question,
             question_type="short_answer",
+            ai_assistance_enabled=True,
             review_status="approved",
             question_text="What does HTTPS protect?",
         ),
@@ -160,10 +161,14 @@ def test_reservation_has_no_raw_content_and_uses_conflict_guard(records):
         assert raw not in repr(params)
 
 
-@pytest.mark.parametrize("kind", ["essay", "multiple_choice", "draft", "wrong_version"])
+@pytest.mark.parametrize(
+    "kind", ["essay", "multiple_choice", "draft", "wrong_version", "ai_disabled"]
+)
 def test_ineligible_rows_never_reach_database(records, kind):
     if kind == "draft":
         records["response"].is_submitted = False
+    elif kind == "ai_disabled":
+        records["version"].ai_assistance_enabled = False
     elif kind == "wrong_version":
         records["pinned"].question_version_id = uuid4()
     else:

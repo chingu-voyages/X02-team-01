@@ -98,6 +98,50 @@ describe("AdminQuestionForm", () => {
     cleanup();
   });
 
+  it("restores a disabled AI preference and hides the control for essays", async () => {
+    const user = userEvent.setup();
+
+    render(
+      <AdminQuestionForm
+        mode="edit"
+        token="admin-token"
+        categories={categories}
+        initialQuestion={{
+          ...activeQuestion,
+          question_type: "short_answer",
+          ai_assistance_enabled: false,
+          publication_status: "draft",
+          review_status: "pending",
+          expected_answer: null,
+          options: [],
+          rubric: [{ position: 1, name: "Accuracy", points: 2 }],
+          max_points: 2,
+        }}
+        onUnauthorized={onUnauthorized}
+        onSubmit={vi.fn()}
+      />,
+    );
+
+    const control = screen.getByRole("checkbox", {
+      name: "Enable AI assistance",
+    });
+
+    expect(control).not.toBeChecked();
+    await user.click(control);
+    expect(control).toBeChecked();
+
+    await user.selectOptions(
+      screen.getByLabelText(/Question type/i),
+      "essay",
+    );
+
+    expect(
+      screen.queryByRole("checkbox", {
+        name: "Enable AI assistance",
+      }),
+    ).not.toBeInTheDocument();
+  });
+
   it("shows administrator feedback while editing a returned draft", () => {
     render(
       <AdminQuestionForm

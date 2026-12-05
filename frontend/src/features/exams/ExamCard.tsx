@@ -113,7 +113,14 @@ export default function ExamCard({ attemptId }: ExamCardProps) {
             >
               Retry
             </Button>
-            <Button type="button" variant="outline" onClick={backToPracticeExams} className="mt-2 min-h-11 w-full sm:mt-0 sm:ml-2 sm:w-auto">Back to practice exams</Button>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={backToPracticeExams}
+              className="mt-2 min-h-11 w-full sm:mt-0 sm:ml-2 sm:w-auto"
+            >
+              Back to practice exams
+            </Button>
           </>
         )}
       </section>
@@ -121,20 +128,46 @@ export default function ExamCard({ attemptId }: ExamCardProps) {
   }
 
   if (recoveryCopies.length > 0) {
-    return <ExamRecoveryReview copies={recoveryCopies} questions={questions}
-      error={recoveryError} onRestore={restoreRecoveryCopy} onDiscard={discardRecoveryCopy}
-      onContinue={continueWithSavedProgress} onReload={reloadRecovery} />;
+    return (
+      <ExamRecoveryReview
+        copies={recoveryCopies}
+        questions={questions}
+        error={recoveryError}
+        onRestore={restoreRecoveryCopy}
+        onDiscard={discardRecoveryCopy}
+        onContinue={continueWithSavedProgress}
+        onReload={reloadRecovery}
+      />
+    );
   }
 
-  const finishInControls = questions.some((question) => question.question_type === "essay");
+  const finishInControls = questions.some(
+    (question) => question.question_type === "essay",
+  );
   if (isAttemptSubmitted && saveState.pendingCount === 0 && !finishInControls) {
     return (
       <section className="space-y-3 rounded-xl border border-brand-border bg-white p-4 text-brand-text sm:p-6">
         <h1 className="text-xl font-bold">This exam is already submitted</h1>
-        <p className="text-sm">Your submitted answers are locked. You can view the results of this attempt.</p>
+        <p className="text-sm">
+          Your submitted answers are locked. You can view the results of this
+          attempt.
+        </p>
         <div className="flex flex-col gap-2 sm:flex-row">
-          <Button type="button" onClick={viewResults} className="min-h-11 w-full sm:w-auto">View results</Button>
-          <Button type="button" variant="outline" onClick={backToPracticeExams} className="min-h-11 w-full sm:w-auto">Back to practice exams</Button>
+          <Button
+            type="button"
+            onClick={viewResults}
+            className="min-h-11 w-full sm:w-auto"
+          >
+            View results
+          </Button>
+          <Button
+            type="button"
+            variant="outline"
+            onClick={backToPracticeExams}
+            className="min-h-11 w-full sm:w-auto"
+          >
+            Back to practice exams
+          </Button>
         </div>
       </section>
     );
@@ -168,19 +201,30 @@ export default function ExamCard({ attemptId }: ExamCardProps) {
         questionIndex={currentQuestionIndex}
         totalQuestions={questions.length}
         submittedCount={submittedCount}
-        isFlagged={isFlagged}
-        isSavingFlag={isSavingFlag}
-        canToggleFlag={canToggleFlag}
-        disabled={isSubmitting || isFinishing || isLeaving}
-        flagError={flagError}
-        onToggleFlag={handleToggleFlag}
       />
 
       {isAttemptSubmitted && (
         <div className="space-y-3 rounded-xl border border-brand-border bg-brand-surface p-4 text-brand-text">
-          <p role="status">This exam has been submitted. Answers are read-only.</p>
-          <Button type="button" onClick={viewResults} disabled={saveState.pendingCount > 0} className="min-h-11">View results</Button>
-          <Button type="button" variant="outline" onClick={backToPracticeExams} disabled={saveState.pendingCount > 0} className="min-h-11">Back to practice exams</Button>
+          <p role="status">
+            This exam has been submitted. Answers are read-only.
+          </p>
+          <Button
+            type="button"
+            onClick={viewResults}
+            disabled={saveState.pendingCount > 0}
+            className="min-h-11"
+          >
+            View results
+          </Button>
+          <Button
+            type="button"
+            variant="outline"
+            onClick={backToPracticeExams}
+            disabled={saveState.pendingCount > 0}
+            className="min-h-11"
+          >
+            Back to practice exams
+          </Button>
         </div>
       )}
 
@@ -236,7 +280,11 @@ export default function ExamCard({ attemptId }: ExamCardProps) {
             readOnly={isAttemptSubmitted}
             onFinish={finishInControls ? handleFinish : undefined}
             finishError={finishInControls ? finishError : ""}
+            isBookmarked={isFlagged}
             isSavingFlag={isSavingFlag}
+            canToggleBookmark={canToggleFlag}
+            bookmarkError={flagError}
+            onToggleBookmark={handleToggleFlag}
             allQuestionsSubmitted={allQuestionsSubmitted}
             firstUnsubmittedIndex={firstUnsubmittedIndex}
             onSubmit={handleSubmit}
@@ -245,24 +293,35 @@ export default function ExamCard({ attemptId }: ExamCardProps) {
             onReviewUnsubmitted={() => goToQuestion(firstUnsubmittedIndex)}
           />
 
-          {currentQuestion.question_type === "short_answer" && isSubmitted && (!isAttemptSubmitted || Boolean(textValue.trim())) && (
-            <AiFeedbackPanel audience="learner" attemptId={attemptId} questionId={currentQuestion.id} token={token} />
-          )}
+          {currentQuestion.question_type === "short_answer" &&
+            isSubmitted &&
+            (!isAttemptSubmitted || Boolean(textValue.trim())) && (
+              <AiFeedbackPanel
+                audience="learner"
+                attemptId={attemptId}
+                questionId={currentQuestion.id}
+                token={token}
+              />
+            )}
 
-          {(!isAttemptSubmitted || saveState.pendingCount > 0) && <ExamSaveStatus
-            state={saveState}
-            errorMessage={saveErrorMessage}
-            canRetry={canRetrySave}
-            disabled={isSubmitting || isFinishing || isLeaving}
-            onRetry={retrySave}
-            onLeave={isAttemptSubmitted ? undefined : handleSaveAndLeave}
-            canLeave={canSaveAndLeave}
-            isLeaving={isLeaving}
-            leaveError={leaveError}
-            deviceCopySaved={deviceCopySaved}
-            recoveryError={recoveryError}
-            onReviewDeviceCopy={canReviewDeviceCopy ? reviewDeviceCopy : undefined}
-          />}
+          {(!isAttemptSubmitted || saveState.pendingCount > 0) && (
+            <ExamSaveStatus
+              state={saveState}
+              errorMessage={saveErrorMessage}
+              canRetry={canRetrySave}
+              disabled={isSubmitting || isFinishing || isLeaving}
+              onRetry={retrySave}
+              onLeave={isAttemptSubmitted ? undefined : handleSaveAndLeave}
+              canLeave={canSaveAndLeave}
+              isLeaving={isLeaving}
+              leaveError={leaveError}
+              deviceCopySaved={deviceCopySaved}
+              recoveryError={recoveryError}
+              onReviewDeviceCopy={
+                canReviewDeviceCopy ? reviewDeviceCopy : undefined
+              }
+            />
+          )}
         </div>
 
         <ExamSidebar

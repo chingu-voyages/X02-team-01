@@ -82,6 +82,7 @@ def candidate_statement(start_at: datetime):
             response.is_submitted.is_(True),
             response.question_submitted_at >= start_at,
             QuestionVersion.question_type == "short_answer",
+            QuestionVersion.ai_assistance_enabled.is_(True),
             QuestionVersion.review_status == "approved",
             or_(
                 ExamAttempt.status == "submitted",

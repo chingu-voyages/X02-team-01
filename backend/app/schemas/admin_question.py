@@ -76,6 +76,7 @@ class _QuestionDraftContent(BaseModel):
     ]
 
     allows_multiple_answers: bool = False
+    ai_assistance_enabled: bool | None = None
     explanation: str | None = None
 
     options: list[AdminAnswerOptionInput] = Field(default_factory=list)
@@ -175,6 +176,9 @@ class _QuestionDraftContent(BaseModel):
     def validate_answer_configuration(
         self,
     ):
+        if self.question_type != "short_answer" and self.ai_assistance_enabled is True:
+            raise ValueError("AI assistance applies only to short-answer questions")
+
         if self.question_type == "multiple_choice":
             if self.expected_answer is not None:
                 raise ValueError(
@@ -217,7 +221,7 @@ class _QuestionDraftContent(BaseModel):
         if self.options:
             raise ValueError("written questions cannot define answer options")
 
-        if self.expected_answer is None:
+        if self.question_type == "essay" and self.expected_answer is None:
             raise ValueError(f"{self.question_type} questions require expected_answer")
 
         if self.question_type == "essay" and self.rubric is None:
@@ -412,6 +416,7 @@ class QuestionBankDetail(BaseModel):
     ]
 
     allows_multiple_answers: bool
+    ai_assistance_enabled: bool = False
     explanation: str | None
 
     review_status: Literal[

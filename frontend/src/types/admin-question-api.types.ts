@@ -107,6 +107,7 @@ export interface AdminQuestionDetail {
   question_type: AdminQuestionType;
 
   allows_multiple_answers: boolean;
+  ai_assistance_enabled?: boolean;
 
   explanation: string | null;
 
@@ -147,6 +148,7 @@ export interface AdminQuestionDraftCreateRequest {
   question_text: string;
   question_type: AdminQuestionType;
   allows_multiple_answers: boolean;
+  ai_assistance_enabled?: boolean;
   explanation: string | null;
   options: AdminAnswerOptionInput[];
   expected_answer: string | null;
@@ -161,6 +163,7 @@ export interface AdminQuestionDraftEditRequest {
   question_text: string;
   question_type: AdminQuestionType;
   allows_multiple_answers: boolean;
+  ai_assistance_enabled?: boolean;
   explanation: string | null;
   options: AdminAnswerOptionInput[];
   expected_answer: string | null;

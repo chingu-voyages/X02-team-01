@@ -98,7 +98,7 @@ describe("QuestionControls", () => {
       isSubmitted: true,
     });
 
-    const nextButton = screen.getByRole("button", { name: "Next Question" });
+    const nextButton = screen.getByRole("button", { name: "Next question" });
     await user.click(nextButton);
     expect(props.onNext).toHaveBeenCalledTimes(1);
   });

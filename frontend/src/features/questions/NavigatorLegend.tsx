@@ -1,4 +1,4 @@
-import { Flag, Pencil, Send } from "lucide-react";
+import { Bookmark, Pencil, Send } from "lucide-react";
 
 export default function NavigatorLegend() {
   return (
@@ -45,9 +45,9 @@ export default function NavigatorLegend() {
             aria-hidden="true"
             className="inline-flex size-6.5 shrink-0 items-center justify-center rounded-[7px] border-[1.5px] border-dashed border-brand-primary bg-white text-brand-primary"
           >
-            <Flag className="size-3.75" />
+            <Bookmark className="size-3.75" />
           </span>
-          <span>Flagged for review</span>
+          <span>Bookmarked</span>
         </li>
 
         <li className="flex items-center gap-2.5">
@@ -56,9 +56,9 @@ export default function NavigatorLegend() {
             className="inline-flex size-6.5 shrink-0 items-center justify-center gap-0.5 rounded-[7px] border-[1.5px] border-dashed border-brand-primary bg-brand-secondary/75 text-brand-primary-dark"
           >
             <Send className="size-2.5" />
-            <Flag className="size-2.5" />
+            <Bookmark className="size-2.5" />
           </span>
-          <span>Submitted + flagged</span>
+          <span>Submitted and bookmarked</span>
         </li>
       </ul>
       <p className="mt-3 text-xs leading-5 text-brand-text/70">

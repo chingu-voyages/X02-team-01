@@ -16,6 +16,7 @@ export type QuestionDraftFields = {
   questionText: string;
   questionType: AdminQuestionType;
   allowsMultipleAnswers: boolean;
+  aiAssistanceEnabled?: boolean;
   explanation: string;
   options: OptionState[];
   expectedAnswer: string;
@@ -73,7 +74,7 @@ export function validateQuestionDraft(
         "Single-select questions require exactly one correct answer.";
     }
   } else {
-    if (!expectedAnswer.trim()) {
+    if (questionType === "essay" && !expectedAnswer.trim()) {
       nextErrors.expectedAnswer =
         "Expected answer is required for written questions.";
     }
@@ -154,9 +155,13 @@ export function buildQuestionDraftPayload(
     question_text: questionText.trim(),
     question_type: questionType,
     allows_multiple_answers: isMultipleChoice && allowsMultipleAnswers,
+    ...(questionType === "short_answer" &&
+    draft.aiAssistanceEnabled !== undefined
+      ? { ai_assistance_enabled: draft.aiAssistanceEnabled }
+      : {}),
     explanation: explanation.trim() || null,
     options: answerOptions,
-    expected_answer: isMultipleChoice ? null : expectedAnswer.trim(),
+    expected_answer: isMultipleChoice ? null : expectedAnswer.trim() || null,
     max_points:
       scoringRubric?.reduce((total, criterion) => total + criterion.points, 0) ??
       null,
