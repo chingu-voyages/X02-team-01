@@ -23,11 +23,16 @@ case "$SCENARIO" in
   smoke)
     ;;
 
-  learner-catalog|learner-exam|learner-contention)
+  learner-catalog|learner-exam|learner-contention|learner-spike)
     COUNT="${2:-1}"
     FIXTURE="${3:-}"
 
-    if [[ "$SCENARIO" == "learner-exam" ]]; then
+    if [[ "$SCENARIO" == "learner-spike" ]]; then
+      if [[ ! "$COUNT" =~ ^(200|500)$ ]]; then
+        echo "Supported spike user counts: 200, 500." >&2
+        exit 1
+      fi
+    elif [[ "$SCENARIO" == "learner-exam" ]]; then
       if [[ ! "$COUNT" =~ ^(1|5|10|50|100|200|500|1000)$ ]]; then
         echo "Supported exam user counts: 1, 5, 10, 50, 100, 200, 500, 1000." >&2
         exit 1
