@@ -548,6 +548,36 @@ def test_queue_respects_deferred_and_stale_feedback(api):
     state("unavailable", None)
 
 
+def test_question_ai_disabled_never_displays_pending(api):
+    client, db = api
+    attempt, version, learner = seed(db, ai_assistance_enabled=False)
+
+    response = client.get(
+        learner_url(attempt, version),
+        headers=auth(learner),
+    )
+    assert response.status_code == 200
+    assert response.json()["state"] == "unavailable"
+
+    _add_pending_queue_grade(db, attempt, version)
+    _, headers = _queue_admin_headers(db)
+
+    response = client.get(
+        "/api/v1/admin/grading/pending",
+        headers=headers,
+    )
+    assert response.status_code == 200
+    item = response.json()["items"][0]
+    assert item["ai_feedback_state"] == "unavailable"
+    assert item["ai_suggested_score"] is None
+
+    assert run(db) == "idle"
+
+    with Session(db) as session:
+        assert session.exec(select(ShortAnswerAiDispatch)).all() == []
+        assert session.exec(select(ShortAnswerAiEvaluation)).all() == []
+
+
 def test_queue_pending_and_terminal_skip(api):
     client, db = api
     attempt, version, _ = seed(db, answer="Contact alice@example.test")

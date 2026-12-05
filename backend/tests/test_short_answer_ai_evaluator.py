@@ -31,6 +31,7 @@ def records():
             id="version-private",
             question_id="question-private",
             question_type="short_answer",
+            ai_assistance_enabled=True,
             review_status="approved",
             question_text="What does HTTPS protect?",
         ),
@@ -144,6 +145,8 @@ def test_no_key(records):
 @pytest.mark.parametrize(
     ("record", "field", "value"),
     [
+        ("version", "ai_assistance_enabled", False),
+        ("answer_key", "expected_answer", None),
         ("version", "question_type", "essay"),
         ("version", "question_type", "multiple_choice"),
         ("version", "question_type", "multiple_select"),

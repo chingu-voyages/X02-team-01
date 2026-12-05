@@ -50,6 +50,11 @@ export default function AdminQuestionForm(props: AdminQuestionFormProps) {
   const [allowsMultipleAnswers, setAllowsMultipleAnswers] = useState(
     initialQuestion?.allows_multiple_answers ?? false,
   );
+  const [aiAssistanceEnabled, setAiAssistanceEnabled] = useState(
+    initialQuestion?.question_type === "short_answer"
+      ? initialQuestion.ai_assistance_enabled ?? true
+      : true,
+  );
   const [options, setOptions] = useState<OptionState[]>(() =>
     initialOptions(initialQuestion),
   );
@@ -89,6 +94,7 @@ export default function AdminQuestionForm(props: AdminQuestionFormProps) {
     questionText,
     questionType,
     allowsMultipleAnswers,
+    aiAssistanceEnabled,
     explanation,
     options,
     expectedAnswer,
@@ -450,6 +456,8 @@ export default function AdminQuestionForm(props: AdminQuestionFormProps) {
               <WrittenRubricEditor
                 questionType={questionType}
                 expectedAnswer={expectedAnswer}
+                aiAssistanceEnabled={aiAssistanceEnabled}
+                onAiAssistanceChange={setAiAssistanceEnabled}
                 rubric={rubric}
                 criteriaMarkdown={criteriaMarkdown}
                 disabled={contentLocked}
@@ -506,7 +514,7 @@ export default function AdminQuestionForm(props: AdminQuestionFormProps) {
             message={submitError}
             latestHref={cancelHref}
             draft={{ categoryId, difficulty, questionText, questionType,
-              allowsMultipleAnswers, explanation, options, expectedAnswer,
+              allowsMultipleAnswers, aiAssistanceEnabled, explanation, options, expectedAnswer,
               rubric, criteriaMarkdown }}
             categoryName={categories.find((category) => category.id === categoryId)?.name ?? "Not selected"}
             media={{ selectedImage, existingImage, removeExistingImage, imageAltText }}

@@ -79,6 +79,7 @@ def test_candidate_query_is_scoped_to_submitted_short_answers():
     assert "exam_responses.is_submitted IS true" in sql
     assert "exam_responses.question_submitted_at >=" in sql
     assert "question_versions.question_type =" in sql
+    assert "question_versions.ai_assistance_enabled IS true" in sql
     assert "short_answer" in compiled.params.values()
     assert "manually_graded" in compiled.params.values()
     assert "short_answer_ai_dispatches" in sql
@@ -122,6 +123,7 @@ def seed(
     db,
     *,
     question_type="short_answer",
+    ai_assistance_enabled=True,
     submitted=True,
     mode="immediate",
     attempt_status="in_progress",
@@ -146,6 +148,7 @@ def seed(
             version_number=1,
             question_text="What does HTTPS protect?",
             question_type=question_type,
+            ai_assistance_enabled=ai_assistance_enabled,
             review_status="approved",
             publication_status="active",
             submitted_by_id=author.id,
@@ -295,6 +298,7 @@ def test_provider_failure_is_terminal_and_cost_remains_reserved(isolated_engine)
 @pytest.mark.parametrize(
     "kwargs",
     [
+        {"ai_assistance_enabled": False},
         {"question_type": "essay"},
         {"question_type": "multiple_choice"},
         {"submitted": False},

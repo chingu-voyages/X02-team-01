@@ -135,15 +135,29 @@ def test_rejects_options_for_short_answer():
         QuestionDraftCreate.model_validate(data)
 
 
-def test_rejects_short_answer_without_expected_answer():
+@pytest.mark.parametrize("answer", [None, "", "   "])
+def test_accepts_short_answer_without_expected_answer(answer):
     data = {
         "certification_id": str(uuid4()),
         "difficulty": "easy",
         "question_text": "What does MVP stand for?",
         "question_type": "short_answer",
+        "expected_answer": answer,
     }
 
-    with pytest.raises(ValidationError):
+    assert QuestionDraftCreate.model_validate(data).expected_answer is None
+
+
+def test_rejects_essay_without_expected_answer():
+    data = {
+        "certification_id": str(uuid4()),
+        "difficulty": "easy",
+        "question_text": "Explain Agile.",
+        "question_type": "essay",
+        "rubric": [{"name": "Accuracy", "points": 1}],
+    }
+
+    with pytest.raises(ValidationError, match="require expected_answer"):
         QuestionDraftCreate.model_validate(data)
 
 

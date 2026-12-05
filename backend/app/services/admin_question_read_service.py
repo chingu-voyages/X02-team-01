@@ -179,6 +179,9 @@ def get_question_bank_details(
         question_text=(version.question_text),
         question_type=(version.question_type),
         allows_multiple_answers=(version.allows_multiple_answers),
+        ai_assistance_enabled=(
+            version.question_type == "short_answer" and version.ai_assistance_enabled
+        ),
         explanation=(version.explanation),
         review_status=(version.review_status),
         publication_status=(version.publication_status),

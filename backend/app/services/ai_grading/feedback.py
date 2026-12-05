@@ -197,7 +197,7 @@ def read_feedback(
     ).first()
     if response is None or response.is_submitted is not True:
         return _state("not_submitted")
-    if version.review_status != "approved":
+    if version.review_status != "approved" or not version.ai_assistance_enabled:
         return _state("unavailable")
     # The worker commits its evaluation and dispatch together. Read both in
     # one statement so READ COMMITTED cannot observe different snapshots
@@ -341,7 +341,7 @@ def _read_queue_feedback_batch(
             results[response.id] = _state("not_submitted")
             continue
 
-        if version.review_status != "approved":
+        if version.review_status != "approved" or not version.ai_assistance_enabled:
             results[response.id] = _state("unavailable")
             continue
 
