@@ -391,3 +391,92 @@ def test_manipulation_terminal_skip_preserves_response_without_cost(isolated_eng
         assert session.get(ShortAnswerAiEvaluation, (attempt_id, version_id)) is None
         assert session.exec(select(ExamResponse)).one().text_response == answer
         assert session.exec(select(ExamQuestionGrade)).all() == []
+
+
+@pytest.mark.parametrize("backlog_size", [1, 25, 100])
+def test_worker_query_budget_with_pending_backlog(isolated_engine, backlog_size):
+    from sqlalchemy import event
+
+    db = isolated_engine
+    now = datetime.now(UTC)
+    oldest = None
+
+    for index in range(backlog_size):
+        ids = seed(
+            db,
+            attempt_status="submitted",
+            submitted_at=now + timedelta(microseconds=index),
+        )
+
+        if oldest is None:
+            oldest = ids[:2]
+
+    statements = []
+    provider_calls = []
+
+    def capture(conn, cursor, statement, parameters, context, executemany):
+        if statement.lstrip().upper().startswith("SELECT"):
+            statements.append(statement)
+
+    def provider(request):
+        provider_calls.append(request)
+        return httpx.Response(200, json=envelope())
+
+    event.listen(db, "before_cursor_execute", capture)
+    try:
+        outcome = run(db, provider)
+    finally:
+        event.remove(db, "before_cursor_execute", capture)
+
+    print(
+        f"\nAI backlog: {backlog_size} responses, {len(statements)} SELECT statements"
+    )
+
+    assert outcome == "ready"
+    assert len(provider_calls) == 1
+
+    assert 1 <= len(statements) <= 6, (
+        f"Worker executed {len(statements)} SELECT statements "
+        f"with {backlog_size} pending responses"
+    )
+
+    with Session(db) as session:
+        evaluations = session.exec(select(ShortAnswerAiEvaluation)).all()
+
+        dispatches = session.exec(select(ShortAnswerAiDispatch)).all()
+
+        assert len(evaluations) == 1
+        assert len(dispatches) == 1
+
+        evaluation = evaluations[0]
+        dispatch = dispatches[0]
+
+        assert evaluation.status == "ready"
+        assert evaluation.provisional_score == 1
+
+        assert (
+            evaluation.attempt_id,
+            evaluation.question_version_id,
+        ) == oldest
+
+        assert (
+            dispatch.attempt_id,
+            dispatch.question_version_id,
+        ) == oldest
+
+        assert dispatch.reserved_microusd == RESERVATION_MICRO_USD
+
+        next_candidate = session.exec(candidate_statement(start_at())).first()
+
+        if backlog_size == 1:
+            assert next_candidate is None
+        else:
+            assert next_candidate is not None
+            response = next_candidate[0]
+
+            assert (
+                response.attempt_id,
+                response.question_version_id,
+            ) != oldest
+
+        assert session.exec(select(ExamQuestionGrade)).all() == []
