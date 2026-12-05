@@ -1051,3 +1051,92 @@ def test_results_payload_has_bounded_query_count(postgres_session, question_coun
         f"Results for {question_count} questions executed "
         f"{len(statements)} SELECT statements"
     )
+
+
+@pytest.mark.parametrize("mode", ["immediate", "deferred"])
+def test_answer_write_query_budget(postgres_session, mode):
+    from sqlalchemy import event
+
+    session = postgres_session
+    bank = SeededAttempt(session)
+    bank.cert.feedback_mode = mode
+
+    question_id, version_id, options = bank.add_question(correct_positions=(1,))
+
+    created = bank.create_attempt([(question_id, version_id)])
+
+    attempt_id = created.attempt_id
+    attempt = session.get(ExamAttempt, attempt_id)
+    assert attempt is not None
+
+    service = ExamAttemptService(session)
+    connection = session.connection()
+    statements = []
+
+    def capture(conn, cursor, statement, parameters, context, executemany):
+        compiled = context.compiled
+        if compiled is not None and getattr(compiled.statement, "is_select", False):
+            statements.append(statement)
+
+    def measure(operation):
+        session.refresh(attempt)
+        statements.clear()
+
+        event.listen(connection, "before_cursor_execute", capture)
+        try:
+            result = operation()
+        finally:
+            event.remove(connection, "before_cursor_execute", capture)
+
+        return result, len(statements)
+
+    saved, save_queries = measure(
+        lambda: service.save_response(
+            attempt,
+            version_id,
+            selected_option_ids=[options[1]],
+            text_response=None,
+        )
+    )
+
+    assert saved is not None
+    assert saved.is_submitted is False
+    assert saved.selected_option_ids == [str(options[1])]
+    assert service.last_saved_revision == 1
+
+    feedback, submit_queries = measure(
+        lambda: service.submit_question(
+            attempt,
+            version_id,
+            selected_option_ids=[options[0]],
+            text_response=None,
+        )
+    )
+
+    assert service.last_saved_revision == 2
+    assert feedback["feedback_released"] == (mode == "immediate")
+
+    if mode == "immediate":
+        assert feedback["is_correct"] is True
+        assert feedback["correct_option_ids"] == [options[0]]
+        assert feedback["explanation"] == "Why it is so."
+    else:
+        assert feedback["is_correct"] is None
+        assert feedback["correct_option_ids"] is None
+        assert feedback["explanation"] is None
+
+    responses = session.exec(
+        select(ExamResponse).where(ExamResponse.attempt_id == attempt_id)
+    ).all()
+
+    assert len(responses) == 1
+    assert responses[0].is_submitted is True
+    assert responses[0].selected_option_ids == [str(options[0])]
+
+    print(
+        f"\n{mode}: autosave={save_queries}, "
+        f"submission={submit_queries} SELECT statements"
+    )
+
+    assert save_queries <= 6
+    assert submit_queries <= (8 if mode == "immediate" else 5)
