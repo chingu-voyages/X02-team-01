@@ -1145,7 +1145,11 @@ def test_answer_write_query_budget(postgres_session, mode):
 def test_postgres_exam_performance_aggregation(postgres_session):
     from sqlalchemy import event
 
-    from app.services.admin_dashboard_service import exam_performance
+    from app.services.admin_dashboard_service import (
+        dashboard_overview,
+        exam_performance,
+        question_answer_rates,
+    )
 
     session = postgres_session
     bank = SeededAttempt(session)
@@ -1203,3 +1207,18 @@ def test_postgres_exam_performance_aggregation(postgres_session):
     assert report.average_score_pct == 100.0
     assert len(report.by_exam) == 1
     assert len(statements) == 1
+
+    overview = dashboard_overview(session, period="all")
+
+    assert overview.completed_attempts == 2
+    assert overview.participating_learners == 1
+    assert len(overview.attempts_by_exam) == 1
+    assert overview.attempts_by_exam[0]["count"] == 2
+
+    rates = question_answer_rates(session, period="all")
+
+    assert len(rates) == 1
+    assert rates[0].responses == 1
+    assert rates[0].correct == 1
+    assert rates[0].correct_rate == 100.0
+    assert rates[0].limited_sample is True

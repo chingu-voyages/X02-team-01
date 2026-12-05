@@ -1307,3 +1307,76 @@ def test_exam_performance_aggregates_mixed_attempt_states(
     assert searched.by_exam[0].exam_id is None
     assert searched.graded_attempts == 3
     assert searched.average_score_pct == 70.0
+
+
+@pytest.mark.parametrize("attempt_count", [1, 25, 100])
+def test_dashboard_reports_use_bounded_aggregation(rate_harness, attempt_count):
+    from app.services.admin_dashboard_service import (
+        dashboard_overview,
+        question_answer_rates,
+    )
+
+    harness = rate_harness
+    learner_id = harness.learner.id
+    exam_id = harness.practice_exam.id
+    now = datetime.now(UTC)
+
+    for _ in range(attempt_count):
+        harness.attempt_with_grades(
+            user_id=learner_id,
+            submitted_at=now,
+            practice_exam_id=exam_id,
+            outcomes={
+                1: "correct",
+                2: "incorrect",
+                3: "unanswered",
+            },
+        )
+
+    statements = []
+
+    def capture(conn, cursor, statement, parameters, context, executemany):
+        compiled = context.compiled
+        if compiled is not None and getattr(compiled.statement, "is_select", False):
+            statements.append(statement)
+
+    sa.event.listen(harness.engine, "before_cursor_execute", capture)
+
+    try:
+        with Session(harness.engine) as session:
+            overview = dashboard_overview(session, period="all")
+
+            overview_queries = len(statements)
+            statements.clear()
+
+            rates = question_answer_rates(session, period="all")
+
+            rates_queries = len(statements)
+    finally:
+        sa.event.remove(harness.engine, "before_cursor_execute", capture)
+
+    assert overview.completed_attempts == attempt_count
+    assert overview.participating_learners == 1
+    assert overview.registered_learners == 2
+    assert len(overview.attempts_by_exam) == 1
+    assert overview.attempts_by_exam[0]["count"] == attempt_count
+
+    assert len(rates) == 3
+    assert all(row.responses == attempt_count for row in rates)
+
+    assert sorted(row.correct_rate for row in rates) == [0.0, 0.0, 100.0]
+
+    assert all(
+        row.correct + row.incorrect_or_unanswered == row.responses for row in rates
+    )
+
+    assert all(row.limited_sample == (attempt_count < 10) for row in rates)
+
+    print(
+        f"\n{attempt_count} attempts: "
+        f"overview={overview_queries}, "
+        f"question rates={rates_queries}"
+    )
+
+    assert overview_queries == 3
+    assert rates_queries == 1

@@ -124,23 +124,10 @@ def _completed_attempt_filters(
     return conditions
 
 
-def _completed_attempt_rows(
-    session: Session,
-    window: tuple,
-    exam_id: UUID | None,
-) -> list[ExamAttempt]:
-    statement = select(ExamAttempt).where(*_completed_attempt_filters(window, exam_id))
-    return list(session.exec(statement))
-
-
 def _pending_question_reviews(
     session: Session,
 ) -> tuple[int, int, int]:
-    """AC5: distinct questions whose latest version is submitted/in_review.
-
-    Same latest-version pattern as the question bank query service; the
-    breakdown always sums to the total.
-    """
+    """Count distinct latest-version review states in SQL."""
     latest_number = (
         select(
             QuestionVersion.question_id.label("question_id"),
@@ -151,7 +138,10 @@ def _pending_question_reviews(
     )
 
     rows = session.exec(
-        select(QuestionVersion)
+        select(
+            QuestionVersion.review_status,
+            func.count(QuestionVersion.id),
+        )
         .join(
             latest_number,
             latest_number.c.question_id == QuestionVersion.question_id,
@@ -160,53 +150,85 @@ def _pending_question_reviews(
             QuestionVersion.version_number == latest_number.c.max_version,
             QuestionVersion.review_status.in_(["submitted", "in_review"]),
         )
+        .group_by(QuestionVersion.review_status)
     ).all()
 
-    submitted = sum(1 for row in rows if row.review_status == "submitted")
-    in_review = sum(1 for row in rows if row.review_status == "in_review")
+    counts = dict(rows)
+    submitted = counts.get("submitted", 0)
+    in_review = counts.get("in_review", 0)
 
-    return len(rows), submitted, in_review
+    return submitted + in_review, submitted, in_review
 
 
-def _attempts_by_exam(
+def _attempt_overview(
     session: Session,
-    rows: list[ExamAttempt],
-) -> list[dict]:
-    counts: dict[UUID | None, int] = {}
+    window: tuple,
+    exam_id: UUID | None,
+) -> tuple[int, int, list[dict]]:
+    """Aggregate completed attempts and distinct learners in one snapshot."""
+    completed = (
+        select(
+            ExamAttempt.id,
+            ExamAttempt.user_id,
+            ExamAttempt.practice_exam_id,
+        )
+        .where(*_completed_attempt_filters(window, exam_id))
+        .cte("completed_attempts")
+    )
 
-    for row in rows:
-        counts[row.practice_exam_id] = counts.get(row.practice_exam_id, 0) + 1
+    participating = (
+        select(func.count(completed.c.user_id.distinct()))
+        .select_from(completed)
+        .scalar_subquery()
+    )
 
-    titles: dict[UUID, str] = {}
-    exam_ids = [exam_id for exam_id in counts if exam_id is not None]
-    if exam_ids:
-        exams = session.exec(
-            select(PracticeExam).where(PracticeExam.id.in_(exam_ids))
-        ).all()
-        titles = {exam.id: exam.name for exam in exams}
+    rows = session.exec(
+        select(
+            completed.c.practice_exam_id,
+            PracticeExam.name,
+            func.count(completed.c.id),
+            participating,
+        )
+        .select_from(completed)
+        .outerjoin(
+            PracticeExam,
+            PracticeExam.id == completed.c.practice_exam_id,
+        )
+        .group_by(
+            completed.c.practice_exam_id,
+            PracticeExam.name,
+        )
+    ).all()
 
-    table = [
-        {
-            "exam_id": str(exam_id),
-            "title": titles.get(exam_id, "Unavailable"),
-            "count": count,
-        }
-        for exam_id, count in counts.items()
-        if exam_id is not None
-    ]
+    table = []
+    total = 0
+    learners = 0
 
-    legacy = counts.get(None, 0)
-    if legacy > 0:
+    for practice_exam_id, name, count, distinct_learners in rows:
+        total += count
+        learners = distinct_learners
+
+        title = (
+            LEGACY_EXAM_ROW_TITLE
+            if practice_exam_id is None
+            else name
+            if name is not None
+            else "Unavailable"
+        )
+
         table.append(
             {
-                "exam_id": None,
-                "title": LEGACY_EXAM_ROW_TITLE,
-                "count": legacy,
+                "exam_id": (
+                    str(practice_exam_id) if practice_exam_id is not None else None
+                ),
+                "title": title,
+                "count": count,
             }
         )
 
     table.sort(key=lambda item: item["count"], reverse=True)
-    return table
+
+    return total, learners, table
 
 
 def dashboard_overview(
@@ -219,7 +241,9 @@ def dashboard_overview(
 ) -> DashboardOverview:
     """Assemble the whole overview in one read-only pass."""
     window = _window(period, from_date, to_date)
-    rows = _completed_attempt_rows(session, window, exam_id)
+    completed, participating, attempts_by_exam = _attempt_overview(
+        session, window, exam_id
+    )
 
     registered_learners = session.exec(
         select(func.count(User.id)).where(
@@ -233,12 +257,12 @@ def dashboard_overview(
 
     return DashboardOverview(
         registered_learners=registered_learners,
-        completed_attempts=len(rows),
-        participating_learners=len({row.user_id for row in rows}),
+        completed_attempts=completed,
+        participating_learners=participating,
         pending_question_reviews=total_reviews,
         review_breakdown_submitted=breakdown_submitted,
         review_breakdown_in_review=breakdown_in_review,
-        attempts_by_exam=_attempts_by_exam(session, rows),
+        attempts_by_exam=attempts_by_exam,
         filters={
             "period": period,
             "from": from_date,
@@ -286,65 +310,66 @@ def question_answer_rates(
     attached to their original results.
     """
     window = _window(period, from_date, to_date)
-    attempts = _completed_attempt_rows(session, window, exam_id)
-    attempt_ids = [attempt.id for attempt in attempts]
 
-    if not attempt_ids:
-        return []
-
-    grades = session.exec(
-        select(ExamQuestionGrade).where(ExamQuestionGrade.attempt_id.in_(attempt_ids))
+    rows = session.exec(
+        select(
+            ExamQuestionGrade.question_id,
+            QuestionVersion.id,
+            QuestionVersion.version_number,
+            QuestionVersion.question_text,
+            func.count(ExamQuestionGrade.id),
+            func.count(ExamQuestionGrade.id).filter(
+                ExamQuestionGrade.outcome == "correct"
+            ),
+        )
+        .select_from(ExamQuestionGrade)
+        .join(
+            ExamAttempt,
+            ExamAttempt.id == ExamQuestionGrade.attempt_id,
+        )
+        .join(
+            QuestionVersion,
+            QuestionVersion.id == ExamQuestionGrade.question_version_id,
+        )
+        .where(
+            *_completed_attempt_filters(window, exam_id),
+            ExamQuestionGrade.outcome.in_(RATE_ELIGIBLE_OUTCOMES),
+        )
+        .group_by(
+            ExamQuestionGrade.question_id,
+            QuestionVersion.id,
+            QuestionVersion.version_number,
+            QuestionVersion.question_text,
+        )
     ).all()
-
-    buckets: dict[tuple[UUID, UUID], dict[str, int]] = {}
-    for grade in grades:
-        if grade.outcome not in RATE_ELIGIBLE_OUTCOMES:
-            # Non-multiple-choice rows (short answers, missing keys) are
-            # not correctness data — excluded from the MCQ rate table.
-            continue
-        key = (grade.question_id, grade.question_version_id)
-        bucket = buckets.setdefault(key, {"correct": 0, "other": 0})
-        if grade.outcome == "correct":
-            bucket["correct"] += 1
-        else:
-            bucket["other"] += 1
-
-    if not buckets:
-        return []
-
-    version_ids = {version_id for _, version_id in buckets}
-    versions = {
-        version.id: version
-        for version in session.exec(
-            select(QuestionVersion).where(QuestionVersion.id.in_(version_ids))
-        ).all()
-    }
 
     normalized_search = search.strip().lower() if search else None
 
     rates: list[QuestionAnswerRate] = []
-    for (question_id, version_id), bucket in buckets.items():
-        version = versions.get(version_id)
-        if version is None:
-            continue
 
-        preview = version.question_text[:160]
+    for (
+        question_id,
+        version_id,
+        version_number,
+        question_text,
+        total,
+        correct,
+    ) in rows:
+        preview = question_text[:160]
+
         if normalized_search and normalized_search not in preview.lower():
             continue
-
-        total = bucket["correct"] + bucket["other"]
-        rate = round(bucket["correct"] * 100.0 / total, 2) if total > 0 else None
 
         rates.append(
             QuestionAnswerRate(
                 question_id=question_id,
                 question_version_id=version_id,
-                version_number=version.version_number,
+                version_number=version_number,
                 question_preview=preview,
                 responses=total,
-                correct=bucket["correct"],
-                incorrect_or_unanswered=bucket["other"],
-                correct_rate=rate,
+                correct=correct,
+                incorrect_or_unanswered=total - correct,
+                correct_rate=(round(correct * 100.0 / total, 2) if total > 0 else None),
                 limited_sample=0 < total < LIMITED_SAMPLE_THRESHOLD,
             )
         )
