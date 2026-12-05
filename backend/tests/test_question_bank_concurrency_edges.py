@@ -464,3 +464,93 @@ def test_review_workflow_waits_and_revalidates(
         assert version.review_note == (
             "Winning feedback." if first == "changes" else None
         )
+
+
+def test_eight_concurrent_edits_preserve_published_revision(
+    isolated_engine,
+):
+    from threading import Barrier
+
+    db = isolated_engine
+
+    actor_id, question_id, _, payload = _seed(db, active=True)
+
+    with Session(db) as session:
+        original = _snapshot(session, question_id)
+
+    assert len(original) == 1
+
+    payloads = [
+        payload.model_copy(
+            update={
+                "question_text": f"Concurrent edit {index}",
+                "options": [
+                    option.model_copy(
+                        update={"option_text": f"Edit {index} option {position}"}
+                    )
+                    for position, option in enumerate(payload.options, start=1)
+                ],
+            }
+        )
+        for index in range(8)
+    ]
+
+    barrier = Barrier(8, timeout=15)
+
+    def edit(index):
+        with Session(db) as session:
+            session.execute(text("SET LOCAL statement_timeout = '20s'"))
+            session.execute(text("SET LOCAL lock_timeout = '15s'"))
+
+            barrier.wait()
+
+            return _edit(
+                session,
+                actor_id,
+                question_id,
+                payloads[index],
+            )
+
+    with ThreadPoolExecutor(max_workers=8) as workers:
+        outcomes = list(workers.map(edit, range(8)))
+
+    assert len(outcomes) == 8
+
+    with Session(db) as session:
+        versions = _snapshot(session, question_id)
+
+    assert len(versions) == 2
+
+    # Published content must remain completely unchanged.
+    assert versions[0] == original[0]
+
+    draft = versions[1]
+
+    assert draft[1:4] == (2, "pending", "draft")
+
+    expected_content = {
+        (
+            item.question_text,
+            tuple(
+                (
+                    position,
+                    option.option_text,
+                    option.is_correct,
+                )
+                for position, option in enumerate(item.options, start=1)
+            ),
+        )
+        for item in payloads
+    }
+
+    # The final draft must contain one complete edit,
+    # never a mixture of competing question texts and options.
+    assert (draft[4], draft[5]) in expected_content
+
+    assert db.pool.checkedout() == 0
+
+    print(
+        "\n8 concurrent question edits: "
+        "1 unchanged published version, "
+        "1 complete draft revision"
+    )

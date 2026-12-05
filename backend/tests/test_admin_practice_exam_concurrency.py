@@ -206,3 +206,76 @@ def test_practice_exam_configuration_serializes_competing_edits(
             )
             assert reviewed.name == "Reviewed configuration"
             assert reviewed.configuration_token != saved.configuration_token
+
+
+def test_eight_competing_configuration_edits(isolated_engine):
+    from threading import Barrier
+
+    db = isolated_engine
+
+    with Session(db) as session:
+        admin = _user(session)
+        cert, category = _scope(session)
+        _eligible_question(session, cert, category, admin)
+
+        initial = create_practice_exam(
+            session,
+            PracticeExamCreate(
+                certification_id=cert.id,
+                category_id=category.id,
+                name="Original configuration",
+                question_count=1,
+            ),
+        )
+
+    barrier = Barrier(8, timeout=15)
+
+    def edit(index):
+        with Session(db) as session:
+            session.execute(text("SET LOCAL statement_timeout = '20s'"))
+            session.execute(text("SET LOCAL lock_timeout = '15s'"))
+
+            cached = session.get(PracticeExam, initial.id)
+
+            assert cached is not None
+            assert cached.name == initial.name
+
+            payload = PracticeExamConfigurationUpdate(
+                certification_id=initial.certification_id,
+                category_id=initial.category_id,
+                name=f"Administrator edit {index}",
+                question_count=1,
+                expected_configuration_token=initial.configuration_token,
+            )
+
+            barrier.wait()
+
+            try:
+                updated = update_practice_exam(session, initial.id, payload)
+                return "updated", updated
+
+            except PracticeExamConfigurationConflictError:
+                assert not session.in_transaction()
+                return "conflict", None
+
+    with ThreadPoolExecutor(max_workers=8) as workers:
+        outcomes = list(workers.map(edit, range(8)))
+
+    successful = [result for status, result in outcomes if status == "updated"]
+
+    assert len(successful) == 1
+
+    assert sum(status == "conflict" for status, _ in outcomes) == 7
+
+    with Session(db) as session:
+        saved = get_practice_exam(session, initial.id)
+
+        assert saved == successful[0]
+        assert saved.configuration_token != initial.configuration_token
+        assert saved.status == "draft"
+        assert saved.question_count == 1
+        assert saved.readiness.ready
+
+    assert db.pool.checkedout() == 0
+
+    print("\n8 configuration edits: 1 committed, 7 stale edits rejected")
