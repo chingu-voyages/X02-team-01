@@ -154,3 +154,61 @@ def test_concurrent_sessions_release_overflow_connections(
             assert engine.pool.checkedout() == 0
             assert engine.pool.checkedin() == 2
             assert engine.pool.overflow() == 0
+
+
+@pytest.mark.parametrize(
+    "pool_engine",
+    [(2, 0, 5)],
+    indirect=True,
+)
+def test_transaction_lock_timeout_rolls_back_and_recovers(
+    pool_engine,
+):
+    from uuid import uuid4
+
+    from sqlalchemy.exc import DBAPIError
+
+    engine = pool_engine
+    session_scope = contextmanager(db_session.get_session)
+
+    lock_key = uuid4().int % (2**63)
+
+    acquire = text("SELECT pg_advisory_xact_lock(:key)")
+    try_acquire = text("SELECT pg_try_advisory_xact_lock(:key)")
+    params = {"key": lock_key}
+
+    with engine.begin() as holder:
+        holder.execute(acquire, params)
+
+        with pytest.raises(DBAPIError) as error:
+            with session_scope() as session:
+                session.execute(text("SET LOCAL lock_timeout = '200ms'"))
+
+                session.execute(acquire, params)
+
+        # PostgreSQL lock_not_available.
+        assert error.value.orig.sqlstate == "55P03"
+
+        # The failed session returned its connection.
+        assert engine.pool.checkedout() == 1
+
+        with session_scope() as session:
+            assert session.scalar(text("SELECT 1")) == 1
+
+            assert session.scalar(try_acquire, params) is False
+
+        assert engine.pool.checkedout() == 1
+
+    # Transaction-scoped advisory lock released on commit.
+    assert engine.pool.checkedout() == 0
+
+    with session_scope() as session:
+        assert session.scalar(try_acquire, params) is True
+
+    assert engine.pool.checkedout() == 0
+
+    # Closing the uncommitted session also releases the lock.
+    with engine.begin() as connection:
+        assert connection.scalar(try_acquire, params) is True
+
+    assert engine.pool.checkedout() == 0
