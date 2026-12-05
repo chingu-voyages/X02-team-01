@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import QuestionReviewActions from "./QuestionReviewActions";
+import { describeProblem, getReviewActionState } from "./questionReviewActionPolicy";
 import { ApiError } from "@/lib/api-client";
 import { getManagedQuestion, publishManagedQuestion, rejectManagedQuestion, requestQuestionChanges, retireManagedQuestion, startQuestionReview, submitManagedQuestion } from "@/lib/admin-question-api";
 import type { AdminQuestionDetail } from "@/types/admin-question-api.types";
@@ -210,5 +211,38 @@ describe("JHEP-207 role-specific question review actions", () => {
     await user.click(dialog().getByRole("button", { name: "Confirm retirement" }));
     expect(await screen.findByText("Question retired.")).toBeTruthy();
     expect(screen.queryByRole("group", { name: "Question actions" })).toBeNull();
+  });
+});
+
+describe("question review presentation policy", () => {
+  it("keeps returned drafts unavailable for another administrator to publish", () => {
+    const returned = { ...draft, review_note: "Clarify the answer." };
+    expect(getReviewActionState(returned, "administrator", "reviewer").available).toEqual([]);
+    expect(getReviewActionState(returned, "administrator", "owner").available).toEqual(["submit"]);
+  });
+
+  it("preserves the action order for submitted and in-review questions", () => {
+    expect(getReviewActionState(submitted, "administrator", "reviewer").available).toEqual(["start", "reject"]);
+    expect(getReviewActionState(reviewing, "administrator", "reviewer").available).toEqual(["publish", "changes", "reject"]);
+  });
+
+  it("does not expose review actions for retired or rejected questions", () => {
+    const retired: AdminQuestionDetail = { ...published, publication_status: "retired" };
+    for (const question of [retired, rejected]) {
+      const state = getReviewActionState(question, "administrator", "owner");
+      expect(state.available).toEqual([]);
+      expect(state.canEdit).toBe(false);
+    }
+  });
+
+  it("requires reload after uncertain or conflicting outcomes", () => {
+    for (const error of [new ApiError(403, "Forbidden"), new ApiError(409, "Conflict"), new TypeError("Offline")]) {
+      expect(describeProblem(error, "publish").refresh).toBe(true);
+    }
+  });
+
+  it("allows review reason correction without treating the action as successful", () => {
+    expect(describeProblem(new ApiError(422, "Invalid"), "reject")).toMatchObject({ refresh: false, reason: true });
+    expect(describeProblem(new ApiError(422, "Invalid"), "publish").refresh).toBe(true);
   });
 });
