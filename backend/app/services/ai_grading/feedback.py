@@ -2,6 +2,7 @@
 
 import hashlib
 import os
+from collections import defaultdict
 from datetime import UTC, datetime, timedelta
 from uuid import UUID
 
@@ -49,7 +50,11 @@ def _utc(value: datetime) -> datetime:
 
 
 def _pending_state(
-    session: Session, response: ExamResponse, *, has_dispatch: bool
+    session: Session,
+    response: ExamResponse,
+    *,
+    has_dispatch: bool,
+    has_final_grade: bool | None = None,
 ) -> str:
     start_at = _activation()
     if (
@@ -61,6 +66,9 @@ def _pending_state(
     if has_dispatch:
         # Includes terminal skips and interrupted/missing evaluation records.
         return "unavailable"
+    if has_final_grade is not None:
+        return "unavailable" if has_final_grade else "pending"
+
     final_grade = session.exec(
         select(ExamQuestionGrade.id).where(
             ExamQuestionGrade.attempt_id == response.attempt_id,
@@ -90,6 +98,31 @@ def _ready_feedback(
     criteria = session.exec(
         select(RubricCriterion).where(RubricCriterion.question_version_id == version.id)
     ).all()
+    return _validate_ready_feedback(
+        response,
+        pinned,
+        version,
+        row,
+        list(keys),
+        list(criteria),
+        reviewer=reviewer,
+    )
+
+
+def _validate_ready_feedback(
+    response: ExamResponse,
+    pinned: ExamAttemptQuestion,
+    version: QuestionVersion,
+    row: ShortAnswerAiEvaluation,
+    keys: list[TextAnswerKey],
+    criteria: list[RubricCriterion],
+    *,
+    reviewer: bool,
+) -> ReviewerAiFeedbackOut:
+    """Validate stored feedback using already-loaded trusted inputs."""
+    if len(keys) != 1:
+        return _state("unavailable")
+
     try:
         prepared = prepare_input(response, pinned, version, keys[0], list(criteria))
         snapshot = [
@@ -204,6 +237,12 @@ def read_feedback(
         return _ready_feedback(
             session, response, pinned, version, row, reviewer=reviewer
         )
+    return _nonready_feedback(row)
+
+
+def _nonready_feedback(
+    row: ShortAnswerAiEvaluation,
+) -> ReviewerAiFeedbackOut:
     if _activation() is None:
         return _state("unavailable")
     if row.status == "processing" and (
@@ -229,3 +268,189 @@ def reviewer_pin(
     if pinned is None:
         raise FeedbackNotFoundError("Feedback not found")
     return pinned
+
+
+def read_queue_feedback(
+    session: Session,
+    rows: list[tuple[ExamResponse, QuestionVersion, ExamAttempt]],
+) -> dict[UUID, ReviewerAiFeedbackOut]:
+    """Read queue feedback in bounded batches without external AI calls.
+
+    The caller must have already enforced grading permissions.
+    Feedback release and trusted-input validation remain mandatory.
+    """
+    short_answers = [
+        (response, version, attempt)
+        for response, version, attempt in rows
+        if version.question_type == "short_answer"
+    ]
+
+    results: dict[UUID, ReviewerAiFeedbackOut] = {}
+
+    for offset in range(0, len(short_answers), 500):
+        batch = short_answers[offset : offset + 500]
+        results.update(_read_queue_feedback_batch(session, batch))
+
+    return results
+
+
+def _read_queue_feedback_batch(
+    session: Session,
+    rows: list[tuple[ExamResponse, QuestionVersion, ExamAttempt]],
+) -> dict[UUID, ReviewerAiFeedbackOut]:
+    """Read pins, atomic AI snapshots and validation inputs per batch."""
+    response_ids = [response.id for response, _, _ in rows]
+    results: dict[UUID, ReviewerAiFeedbackOut] = {}
+
+    pins = {
+        response_id: pinned
+        for response_id, pinned in session.exec(
+            select(ExamResponse.id, ExamAttemptQuestion)
+            .join(
+                ExamAttemptQuestion,
+                and_(
+                    ExamAttemptQuestion.attempt_id == ExamResponse.attempt_id,
+                    ExamAttemptQuestion.question_version_id
+                    == ExamResponse.question_version_id,
+                ),
+            )
+            .where(ExamResponse.id.in_(response_ids))
+        ).all()
+    }
+
+    released = {}
+
+    for response, version, attempt in rows:
+        pinned = pins.get(response.id)
+
+        if (
+            pinned is None
+            or pinned.attempt_id != attempt.id
+            or pinned.question_id != version.question_id
+        ):
+            results[response.id] = _state("unavailable")
+            continue
+
+        stage = "final_results" if attempt.status == "submitted" else "per_question"
+
+        if not feedback_permitted(attempt, stage):
+            results[response.id] = _state("deferred")
+            continue
+
+        if response.question_id != pinned.question_id or not response.is_submitted:
+            results[response.id] = _state("not_submitted")
+            continue
+
+        if version.review_status != "approved":
+            results[response.id] = _state("unavailable")
+            continue
+
+        released[response.id] = (version, pinned)
+
+    if not released:
+        return results
+
+    final_grade_exists = (
+        select(ExamQuestionGrade.id)
+        .where(
+            ExamQuestionGrade.attempt_id == ExamResponse.attempt_id,
+            ExamQuestionGrade.question_version_id == ExamResponse.question_version_id,
+            ExamQuestionGrade.outcome == "manually_graded",
+        )
+        .correlate(ExamResponse)
+        .exists()
+    )
+
+    # Evaluation and dispatch must be read together so a concurrent
+    # worker commit cannot create a false terminal-skip state.
+    snapshots = session.exec(
+        select(
+            ExamResponse,
+            ShortAnswerAiEvaluation,
+            ShortAnswerAiDispatch.attempt_id,
+            final_grade_exists.label("has_final_grade"),
+        )
+        .select_from(ExamResponse)
+        .outerjoin(
+            ShortAnswerAiEvaluation,
+            and_(
+                ShortAnswerAiEvaluation.attempt_id == ExamResponse.attempt_id,
+                ShortAnswerAiEvaluation.question_version_id
+                == ExamResponse.question_version_id,
+            ),
+        )
+        .outerjoin(
+            ShortAnswerAiDispatch,
+            and_(
+                ShortAnswerAiDispatch.attempt_id == ExamResponse.attempt_id,
+                ShortAnswerAiDispatch.question_version_id
+                == ExamResponse.question_version_id,
+            ),
+        )
+        .where(
+            ExamResponse.id.in_(list(released)),
+            ExamResponse.is_submitted.is_(True),
+        )
+        .execution_options(populate_existing=True)
+    ).all()
+
+    ready_version_ids = {
+        response.question_version_id
+        for response, evaluation, _, _ in snapshots
+        if evaluation is not None and evaluation.status == "ready"
+    }
+
+    keys_by_version = defaultdict(list)
+    criteria_by_version = defaultdict(list)
+
+    if ready_version_ids:
+        for key in session.exec(
+            select(TextAnswerKey).where(
+                TextAnswerKey.question_version_id.in_(ready_version_ids)
+            )
+        ).all():
+            keys_by_version[key.question_version_id].append(key)
+
+        for criterion in session.exec(
+            select(RubricCriterion).where(
+                RubricCriterion.question_version_id.in_(ready_version_ids)
+            )
+        ).all():
+            criteria_by_version[criterion.question_version_id].append(criterion)
+
+    for response, evaluation, dispatch_id, has_final_grade in snapshots:
+        version, pinned = released[response.id]
+
+        if response.question_id != pinned.question_id:
+            result = _state("not_submitted")
+
+        elif evaluation is None:
+            result = _state(
+                _pending_state(
+                    session,
+                    response,
+                    has_dispatch=dispatch_id is not None,
+                    has_final_grade=bool(has_final_grade),
+                )
+            )
+
+        elif evaluation.status == "ready":
+            result = _validate_ready_feedback(
+                response,
+                pinned,
+                version,
+                evaluation,
+                keys_by_version[version.id],
+                criteria_by_version[version.id],
+                reviewer=False,
+            )
+
+        else:
+            result = _nonready_feedback(evaluation)
+
+        results[response.id] = result
+
+    for response_id in released:
+        results.setdefault(response_id, _state("not_submitted"))
+
+    return results

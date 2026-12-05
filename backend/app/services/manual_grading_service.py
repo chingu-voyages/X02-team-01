@@ -38,12 +38,9 @@ from app.models import (
     TextAnswerKey,
     User,
 )
+from app.schemas.ai_feedback import ReviewerAiFeedbackOut
 from app.services.admin_user_service import can_grade_response_type
-from app.services.ai_grading.feedback import (
-    FeedbackNotFoundError,
-    read_feedback,
-    reviewer_pin,
-)
+from app.services.ai_grading.feedback import read_queue_feedback
 
 logger = logging.getLogger(__name__)
 
@@ -132,6 +129,12 @@ def pending_responses(
         )
     ).all()
     max_points = _queue_max_points(session, [version for _, version, _, _ in rows])
+
+    feedback_by_response = read_queue_feedback(
+        session,
+        [(response, version, attempt) for response, version, attempt, _ in rows],
+    )
+
     return [
         {
             "attempt_id": str(response.attempt_id),
@@ -149,33 +152,24 @@ def pending_responses(
                 else None
             ),
             "max_points": max_points[version.id],
-            **_queue_ai_summary(session, actor, attempt, version),
+            **_queue_ai_summary(actor, feedback_by_response.get(response.id)),
         }
         for response, version, attempt, learner in rows
     ]
 
 
 def _queue_ai_summary(
-    session: Session, actor: User, attempt: ExamAttempt, version: QuestionVersion
+    actor: User,
+    feedback: ReviewerAiFeedbackOut | None,
 ) -> dict:
-    """Only a state and a validated, administrator-only provisional score.
-
-    Reuse the feedback reader (including its release gate and atomic snapshot)
-    rather than treating raw worker records as displayable scores. The queue
-    has already enforced the actor's per-response-type grading permission.
-    """
-    if version.question_type != "short_answer":
-        return {"ai_feedback_state": None, "ai_suggested_score": None}
-    try:
-        pinned = reviewer_pin(session, attempt.id, version.id)
-        feedback = read_feedback(session, attempt=attempt, pinned=pinned)
-    except FeedbackNotFoundError:
-        return {"ai_feedback_state": "unavailable", "ai_suggested_score": None}
+    """Expose only permitted feedback state and provisional score."""
     return {
-        "ai_feedback_state": feedback.state,
+        "ai_feedback_state": (feedback.state if feedback is not None else None),
         "ai_suggested_score": (
             feedback.provisional_score
-            if actor.role == "administrator" and feedback.state == "ready"
+            if feedback is not None
+            and actor.role == "administrator"
+            and feedback.state == "ready"
             else None
         ),
     }
