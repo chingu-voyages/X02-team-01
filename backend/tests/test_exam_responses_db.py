@@ -951,3 +951,103 @@ def test_concurrent_stale_writer_cannot_replace_saved_or_locked_answer(
         assert saved["selected_option_ids"] == [options[0]]
         assert saved["is_submitted"] is submit_first
         assert attempt.recovery_revision == 1
+
+
+@pytest.mark.parametrize("question_count", [1, 25, 100])
+def test_results_payload_has_bounded_query_count(postgres_session, question_count):
+    from sqlalchemy import event
+
+    from app.models import TextAnswerKey
+
+    session = postgres_session
+    bank = SeededAttempt(session)
+    bank.cert.feedback_mode = "deferred"
+
+    questions = []
+
+    for index in range(question_count):
+        written = index % 2 == 0
+
+        question_id, version_id, options = bank.add_question(
+            question_type="short_answer" if written else "multiple_choice",
+            correct_positions=() if written else (1,),
+        )
+
+        if written:
+            session.add(
+                TextAnswerKey(
+                    question_version_id=version_id,
+                    expected_answer="Expected written answer",
+                    max_points=3,
+                )
+            )
+
+        questions.append((question_id, version_id, options, written))
+
+    session.flush()
+
+    created = bank.create_attempt([(q, v) for q, v, _, _ in questions])
+
+    attempt_id = created.attempt_id
+    attempt = session.get(ExamAttempt, attempt_id)
+    service = ExamAttemptService(session)
+
+    for _, version_id, options, written in questions:
+        service.save_response(
+            attempt,
+            version_id,
+            selected_option_ids=None if written else [options[0]],
+            text_response="Learner response" if written else None,
+            submit=True,
+        )
+
+    service.final_submit(attempt)
+
+    # Remove ORM identity-map effects from the measurement.
+    session.expunge_all()
+    attempt = session.get(ExamAttempt, attempt_id)
+    assert attempt is not None
+
+    connection = session.connection()
+    statements = []
+
+    def capture(conn, cursor, statement, parameters, context, executemany):
+        compiled = context.compiled
+        if compiled is not None and getattr(compiled.statement, "is_select", False):
+            statements.append(statement)
+
+    event.listen(connection, "before_cursor_execute", capture)
+    try:
+        payload = service.results_payload(attempt)
+    finally:
+        event.remove(connection, "before_cursor_execute", capture)
+
+    written_count = (question_count + 1) // 2
+    mc_count = question_count // 2
+
+    print(f"\nResults: {question_count} questions, {len(statements)} SELECT statements")
+
+    assert payload["question_count"] == question_count
+    assert payload["answered_count"] == question_count
+    assert payload["unanswered_count"] == 0
+    assert payload["correct_count"] == mc_count
+    assert payload["pending_manual_grading_count"] == written_count
+    assert payload["grading_complete"] is False
+    assert payload["points_earned"] == mc_count
+    assert payload["points_possible"] == mc_count
+    assert len(payload["questions"]) == question_count
+    assert len(payload["review_questions"]) == question_count
+
+    pending = [
+        item
+        for item in payload["questions"]
+        if item["status"] == "pending_manual_grading"
+    ]
+
+    assert len(pending) == written_count
+    assert all(item["max_points"] == 3 for item in pending)
+
+    assert len(statements) <= 8, (
+        f"Results for {question_count} questions executed "
+        f"{len(statements)} SELECT statements"
+    )

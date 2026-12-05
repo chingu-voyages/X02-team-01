@@ -746,10 +746,48 @@ class ExamAttemptService:
             ).all()
         }
 
+        # Load all graded question metadata in one query.
+        version_ids = {grade.question_version_id for grade in grades}
+
+        versions = {}
+        if version_ids:
+            versions = {
+                row.id: row
+                for row in self._session.exec(
+                    select(
+                        QuestionVersion.id,
+                        QuestionVersion.question_text,
+                        QuestionVersion.question_type,
+                    ).where(QuestionVersion.id.in_(version_ids))
+                ).all()
+            }
+
+        # Only pending written grades need the answer-key point limit.
+        pending_version_ids = {
+            grade.question_version_id
+            for grade in grades
+            if grade.outcome == "ungraded"
+            and grade.question_version_id in versions
+            and versions[grade.question_version_id].question_type != MC_TYPE
+        }
+
+        max_points_by_version: dict[UUID, int] = {}
+
+        if pending_version_ids:
+            key_rows = self._session.exec(
+                select(
+                    TextAnswerKey.question_version_id,
+                    TextAnswerKey.max_points,
+                ).where(TextAnswerKey.question_version_id.in_(pending_version_ids))
+            ).all()
+
+            for version_id, max_points in key_rows:
+                max_points_by_version.setdefault(version_id, max_points)
+
         questions: list[dict] = []
         pending_count = 0
         for grade in grades:
-            version = self._session.get(QuestionVersion, grade.question_version_id)
+            version = versions.get(grade.question_version_id)
             if version is None:
                 continue
             response = responses.get(grade.question_version_id)
@@ -766,13 +804,7 @@ class ExamAttemptService:
 
             max_points = grade.max_points if grade.outcome == "manually_graded" else 1
             if pending:
-                key = self._session.exec(
-                    select(TextAnswerKey).where(
-                        TextAnswerKey.question_version_id == version.id
-                    )
-                ).first()
-                if key is not None:
-                    max_points = key.max_points
+                max_points = max_points_by_version.get(version.id, max_points)
 
             if grade.outcome in ("ungradable", "ungraded") and not pending:
                 status = "unavailable"
@@ -805,7 +837,8 @@ class ExamAttemptService:
             )
 
         grading_complete = pending_count == 0
-        answered, unanswered = self.answer_counts(attempt)
+        answered = len(responses)
+        unanswered = attempt.question_count - answered
         return {
             "attempt_id": attempt.id,
             "certification_id": attempt.certification_id,
