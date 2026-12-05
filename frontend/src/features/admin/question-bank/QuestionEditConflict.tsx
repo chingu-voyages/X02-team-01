@@ -31,6 +31,9 @@ function unsavedSnapshot(draft: QuestionDraftFields, categoryName: string, media
       `Multiple answers allowed: ${draft.allowsMultipleAnswers ? "Yes" : "No"}`,
       `Answer options:\n${draft.options.map((option, index) => `${index + 1}. ${option.text}${option.isCorrect ? " (correct)" : ""}`).join("\n")}`,
     ] : [
+      ...(draft.questionType === "short_answer"
+        ? [`AI assistance: ${draft.aiAssistanceEnabled !== false ? "Enabled" : "Disabled"}`]
+        : []),
       `Expected answer:\n${draft.expectedAnswer}`,
       `Rubric:\n${draft.rubric.map((criterion) => `${criterion.name}: ${criterion.points} points`).join("\n")}`,
       `Scoring criteria:\n${draft.criteriaMarkdown}`,
@@ -48,6 +51,9 @@ function savedSnapshot(question: AdminQuestionDetail) {
       `Multiple answers allowed: ${question.allows_multiple_answers ? "Yes" : "No"}`,
       `Answer options:\n${question.options.map((option) => `${option.position}. ${option.option_text}${option.is_correct ? " (correct)" : ""}`).join("\n")}`,
     ] : [
+      ...(question.question_type === "short_answer"
+        ? [`AI assistance: ${question.ai_assistance_enabled !== false ? "Enabled" : "Disabled"}`]
+        : []),
       `Expected answer:\n${question.expected_answer ?? ""}`,
       `Rubric:\n${(question.rubric ?? []).map((criterion) => `${criterion.name}: ${criterion.points} points`).join("\n")}`,
       `Scoring criteria:\n${question.criteria_markdown ?? ""}`,

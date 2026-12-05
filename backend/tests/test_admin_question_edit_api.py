@@ -599,3 +599,145 @@ def test_stale_draft_edit_cannot_create_revision_after_publication(
         )
     ).all()
     assert len(versions) == 1
+
+
+@pytest.mark.parametrize(
+    "role",
+    [UserRole.CONTRIBUTOR, UserRole.ADMINISTRATOR],
+)
+def test_optional_model_answer_and_ai_preference_round_trip(
+    client: TestClient,
+    session: Session,
+    role: UserRole,
+):
+    author = create_user(session, role)
+    certification, category = seed_scope(session)
+    headers = auth_header(author)
+
+    payload = {
+        "category_id": str(category.id),
+        "difficulty": "medium",
+        "question_text": "Explain Agile.",
+        "question_type": "short_answer",
+        "explanation": "Explain iterative delivery.",
+        "expected_answer": None,
+        "ai_assistance_enabled": False,
+        "rubric": [{"name": "Accuracy", "points": 2}],
+    }
+
+    response = client.post(
+        "/admin/questions",
+        headers=headers,
+        json={
+            **payload,
+            "certification_id": str(certification.id),
+        },
+    )
+    assert response.status_code == 201, response.text
+
+    url = f"/admin/questions/{response.json()['question_id']}"
+
+    saved = client.get(url, headers=headers)
+    assert saved.status_code == 200
+    assert saved.json()["expected_answer"] is None
+    assert saved.json()["ai_assistance_enabled"] is False
+    assert saved.json()["max_points"] == 2
+
+    # Older clients that omit the preference must preserve it.
+    edit = dict(payload)
+    edit.pop("ai_assistance_enabled")
+
+    response = client.patch(
+        url,
+        headers=question_revision_headers(client, url, headers),
+        json=edit,
+    )
+    assert response.status_code == 200, response.text
+    assert response.json()["ai_assistance_enabled"] is False
+
+    # Explicitly enabling AI must survive another read.
+    response = client.patch(
+        url,
+        headers=question_revision_headers(client, url, headers),
+        json={
+            **payload,
+            "expected_answer": "Iterative delivery and feedback.",
+            "ai_assistance_enabled": True,
+        },
+    )
+    assert response.status_code == 200, response.text
+
+    saved = client.get(url, headers=headers)
+    assert saved.status_code == 200
+    assert saved.json()["ai_assistance_enabled"] is True
+    assert saved.json()["expected_answer"] == ("Iterative delivery and feedback.")
+    assert saved.json()["max_points"] == 2
+
+
+def test_ai_preference_revision_preserves_published_version(
+    client: TestClient,
+    session: Session,
+):
+    admin = create_user(session, UserRole.ADMINISTRATOR)
+    certification, category = seed_scope(session)
+
+    payload = {
+        "category_id": str(category.id),
+        "difficulty": "medium",
+        "question_text": "Explain Agile.",
+        "question_type": "short_answer",
+        "explanation": "Iterative delivery.",
+        "expected_answer": "Deliver value iteratively.",
+        "ai_assistance_enabled": True,
+        "rubric": [{"name": "Accuracy", "points": 2}],
+    }
+
+    created = create_question_draft(
+        session,
+        QuestionDraftCreate.model_validate(
+            {
+                **payload,
+                "certification_id": str(certification.id),
+            }
+        ),
+        actor_id=admin.id,
+    )
+
+    original = session.get(QuestionVersion, created.question_version_id)
+    reviewer_id = admin.id
+
+    original.reviewed_by_id = reviewer_id
+    original.reviewed_at = datetime.now(UTC)
+    original.review_status = "approved"
+    original.publication_status = "active"
+    session.add(original)
+    session.commit()
+
+    url = f"/admin/questions/{created.question_id}"
+    headers = auth_header(admin)
+
+    response = client.patch(
+        url,
+        headers=question_revision_headers(client, url, headers),
+        json={
+            **payload,
+            "ai_assistance_enabled": False,
+            "expected_answer": None,
+        },
+    )
+
+    assert response.status_code == 200, response.text
+    assert response.json()["version_number"] == 2
+    assert response.json()["ai_assistance_enabled"] is False
+    assert response.json()["expected_answer"] is None
+
+    session.refresh(original)
+    assert original.ai_assistance_enabled is True
+    assert original.publication_status == "active"
+
+    original_key = session.exec(
+        select(TextAnswerKey).where(TextAnswerKey.question_version_id == original.id)
+    ).one()
+
+    assert original_key.expected_answer == ("Deliver value iteratively.")
+    assert original_key.max_points == 2

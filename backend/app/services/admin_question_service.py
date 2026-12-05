@@ -122,7 +122,7 @@ def _resolved_rubric(
 def _persist_written_answer_key(
     session: Session,
     version_id: UUID,
-    expected_answer: str,
+    expected_answer: str | None,
     criteria: list[tuple[str, int]],
     max_points: int,
     criteria_markdown: str | None,
@@ -170,8 +170,6 @@ def _persist_answer_payload(
             )
         return
 
-    assert payload.expected_answer is not None
-
     criteria, max_points, criteria_markdown = _resolved_rubric(
         payload,
         existing_criteria=existing_criteria,
@@ -185,6 +183,23 @@ def _persist_answer_payload(
         max_points,
         criteria_markdown,
     )
+
+
+def _resolve_ai_assistance(
+    payload: QuestionDraftCreate | QuestionDraftEdit,
+    previous: QuestionVersion | None = None,
+) -> bool:
+    """Resolve the version-pinned short-answer AI preference."""
+    if payload.question_type != "short_answer":
+        return False
+
+    if payload.ai_assistance_enabled is not None:
+        return payload.ai_assistance_enabled
+
+    if previous is not None and previous.question_type == "short_answer":
+        return previous.ai_assistance_enabled
+
+    return True
 
 
 def add_question_draft(
@@ -213,6 +228,7 @@ def add_question_draft(
         question_text=payload.question_text,
         question_type=payload.question_type,
         allows_multiple_answers=(payload.allows_multiple_answers),
+        ai_assistance_enabled=_resolve_ai_assistance(payload),
         explanation=payload.explanation,
         review_status="pending",
         publication_status="draft",
@@ -339,6 +355,7 @@ def edit_question_draft(
         question.difficulty = payload.difficulty
 
         version.question_text = payload.question_text
+        version.ai_assistance_enabled = _resolve_ai_assistance(payload, version)
         version.question_type = payload.question_type
         version.allows_multiple_answers = payload.allows_multiple_answers
         version.explanation = payload.explanation
@@ -474,6 +491,7 @@ def _create_published_revision(
         question_text=(payload.question_text),
         question_type=(payload.question_type),
         allows_multiple_answers=(payload.allows_multiple_answers),
+        ai_assistance_enabled=_resolve_ai_assistance(payload, active_version),
         explanation=(payload.explanation),
         review_status="pending",
         publication_status="draft",

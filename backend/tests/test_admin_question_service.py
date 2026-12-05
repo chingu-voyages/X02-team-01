@@ -185,8 +185,10 @@ def test_create_multiple_choice_draft_persists_full_graph(
     assert session.exec(select(TextAnswerKey)).all() == []
 
 
+@pytest.mark.parametrize("answer", ["Minimum Viable Product", None])
 def test_create_short_answer_draft_persists_text_key(
     session: Session,
+    answer: str | None,
 ):
     actor, certification, category = seed_scope(session)
 
@@ -197,7 +199,7 @@ def test_create_short_answer_draft_persists_text_key(
             "difficulty": "easy",
             "question_text": "What does MVP stand for?",
             "question_type": "short_answer",
-            "expected_answer": "Minimum Viable Product",
+            "expected_answer": answer,
             "explanation": "This is the standard expansion.",
         }
     )
@@ -214,7 +216,8 @@ def test_create_short_answer_draft_persists_text_key(
         )
     ).one()
 
-    assert answer_key.expected_answer == "Minimum Viable Product"
+    assert answer_key.expected_answer == answer
+    assert answer_key.max_points == 1
 
     assert session.exec(select(AnswerOption)).all() == []
 

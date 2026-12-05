@@ -111,6 +111,7 @@ class QuestionBankDetails:
     last_updated: datetime
     options: list[QuestionBankOption]
     expected_answer: str | None
+    ai_assistance_enabled: bool = False
     max_points: int | None = None
     criteria_markdown: str | None = None
     rubric: list[QuestionBankCriterion] = dataclass_field(default_factory=list)

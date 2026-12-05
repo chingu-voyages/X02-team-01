@@ -147,6 +147,7 @@ def _question_detail_response(
         question_text=detail.question_text,
         question_type=detail.question_type,
         allows_multiple_answers=(detail.allows_multiple_answers),
+        ai_assistance_enabled=detail.ai_assistance_enabled,
         explanation=detail.explanation,
         review_status=detail.review_status,
         publication_status=detail.publication_status,

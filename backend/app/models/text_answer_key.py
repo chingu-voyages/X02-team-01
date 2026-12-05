@@ -24,9 +24,10 @@ class TextAnswerKey(SQLModel, table=True):
         nullable=False,
     )
 
-    expected_answer: str = Field(
+    expected_answer: str | None = Field(
+        default=None,
         sa_type=Text,
-        nullable=False,
+        nullable=True,
     )
 
     # JHEP-122: the manual score range ceiling for this key's question
