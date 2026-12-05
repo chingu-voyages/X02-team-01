@@ -14,9 +14,16 @@ from sqlalchemy.exc import IntegrityError
 from sqlmodel import Session, select
 
 from app.core.config import settings
-from app.core.exam_question_mix import configured_question_mix, mix_shortages
+from app.core.exam_question_mix import (
+    QUESTION_TYPES,
+    configured_question_mix,
+    mix_shortages,
+)
 from app.models import Category, Certification, ExamAttempt, PracticeExam
-from app.repositories.exam_question_mix_repository import eligible_type_counts
+from app.repositories.exam_question_mix_repository import (
+    eligible_counts_for_practice_exams,
+    eligible_type_counts,
+)
 from app.repositories.question_eligibility import eligible_exam_questions_statement
 from app.schemas.admin_practice_exam import (
     PracticeExamConfigurationUpdate,
@@ -124,6 +131,39 @@ def _readiness(
     certification: Certification,
     category: Category,
 ) -> ExamReadiness:
+    """Retrieve current availability for an individual exam."""
+    available = _eligible_question_count(session, exam)
+    available_by_type = dict.fromkeys(QUESTION_TYPES, 0)
+
+    if (
+        configured_question_mix(
+            exam.question_count,
+            exam.short_answer_count,
+            exam.essay_count,
+        )
+        is not None
+    ):
+        available_by_type = eligible_type_counts(
+            session, exam.certification_id, exam.category_id
+        )
+
+    return _readiness_from_counts(
+        exam,
+        certification,
+        category,
+        available,
+        available_by_type,
+    )
+
+
+def _readiness_from_counts(
+    exam: PracticeExam,
+    certification: Certification,
+    category: Category,
+    available: int,
+    available_by_type: dict[str, int],
+) -> ExamReadiness:
+    """Evaluate readiness without issuing database queries."""
     issues: list[ReadinessIssue] = []
     count = exam.question_count
 
@@ -166,7 +206,6 @@ def _readiness(
             )
         )
 
-    available = _eligible_question_count(session, exam)
     if count is not None and available < count:
         issues.append(
             ReadinessIssue(
@@ -182,9 +221,6 @@ def _readiness(
         count, exam.short_answer_count, exam.essay_count
     )
     if required_mix is not None:
-        available_by_type = eligible_type_counts(
-            session, exam.certification_id, exam.category_id
-        )
         for index, message in enumerate(mix_shortages(required_mix, available_by_type)):
             issues.append(
                 ReadinessIssue(f"INSUFFICIENT_QUESTION_TYPE_{index}", message)
@@ -203,6 +239,8 @@ def _details(
     exam: PracticeExam,
     certification: Certification,
     category: Category,
+    *,
+    readiness: ExamReadiness | None = None,
 ) -> PracticeExamDetails:
     return PracticeExamDetails(
         id=exam.id,
@@ -213,7 +251,11 @@ def _details(
         name=exam.name,
         question_count=exam.question_count,
         status=exam.status,
-        readiness=_readiness(session, exam, certification, category),
+        readiness=(
+            readiness
+            if readiness is not None
+            else _readiness(session, exam, certification, category)
+        ),
         configuration_token=_configuration_token(exam),
         short_answer_count=exam.short_answer_count,
         essay_count=exam.essay_count,
@@ -233,10 +275,60 @@ def _scope(session: Session, exam: PracticeExam) -> tuple[Certification, Categor
 
 
 def list_practice_exams(session: Session) -> list[PracticeExamDetails]:
-    exams = session.exec(
-        select(PracticeExam).order_by(PracticeExam.name, PracticeExam.id)
+    """List managed exams with bounded database query counts."""
+    rows = session.exec(
+        select(PracticeExam, Certification, Category)
+        .select_from(PracticeExam)
+        .outerjoin(
+            Certification,
+            Certification.id == PracticeExam.certification_id,
+        )
+        .outerjoin(
+            Category,
+            Category.id == PracticeExam.category_id,
+        )
+        .order_by(PracticeExam.name, PracticeExam.id)
     ).all()
-    return [_details(session, exam, *_scope(session, exam)) for exam in exams]
+
+    if not rows:
+        return []
+
+    availability = eligible_counts_for_practice_exams(session)
+    empty_availability = (0, dict.fromkeys(QUESTION_TYPES, 0))
+    details = []
+
+    for exam, certification, category in rows:
+        if (
+            certification is None
+            or category is None
+            or category.certification_id != exam.certification_id
+        ):
+            raise PracticeExamScopeError("Exam certification/category is invalid")
+
+        available, available_by_type = availability.get(
+            (exam.certification_id, exam.category_id),
+            empty_availability,
+        )
+
+        readiness = _readiness_from_counts(
+            exam,
+            certification,
+            category,
+            available,
+            available_by_type,
+        )
+
+        details.append(
+            _details(
+                session,
+                exam,
+                certification,
+                category,
+                readiness=readiness,
+            )
+        )
+
+    return details
 
 
 def get_practice_exam(session: Session, exam_id: UUID) -> PracticeExamDetails:
