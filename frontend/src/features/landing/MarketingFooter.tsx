@@ -2,9 +2,11 @@ import Link from "next/link";
 import { Laptop } from "lucide-react";
 import BrandLogo from "@/components/ui/BrandLogo";
 import { footerColumns, TeamMembers } from "./landing-data";
+import { Suspense } from "react";
+import CopyrightYear from "./CopyrightYear";
 
 export default function MarketingFooter() {
-  const currentYear = new Date().getFullYear();
+
 
   return (
     <footer className="border-t border-brand-border bg-brand-surface text-brand-text">
@@ -75,8 +77,11 @@ export default function MarketingFooter() {
         {/* Bottom Copyright Row */}
         <div className="mt-12 flex flex-col items-center justify-between gap-4 border-t border-brand-border pt-6 text-xs text-brand-text/70 sm:flex-row">
           <p>
-            © {currentYear} The Job Hackers. All rights reserved. [Legal wording
-            TBC]
+            ©{" "}
+            <Suspense fallback={null}>
+              <CopyrightYear />
+            </Suspense>{" "}
+            The Job Hackers. All rights reserved. [Legal wording TBC]
           </p>
           <div className="flex items-center gap-5">
             <Link
