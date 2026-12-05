@@ -1140,3 +1140,66 @@ def test_answer_write_query_budget(postgres_session, mode):
 
     assert save_queries <= 6
     assert submit_queries <= (8 if mode == "immediate" else 5)
+
+
+def test_postgres_exam_performance_aggregation(postgres_session):
+    from sqlalchemy import event
+
+    from app.services.admin_dashboard_service import exam_performance
+
+    session = postgres_session
+    bank = SeededAttempt(session)
+    bank.cert.feedback_mode = "deferred"
+
+    question_id, version_id, options = bank.add_question(correct_positions=(1,))
+
+    created = bank.create_attempt([(question_id, version_id)])
+    attempt = session.get(ExamAttempt, created.attempt_id)
+    service = ExamAttemptService(session)
+
+    service.save_response(
+        attempt,
+        version_id,
+        selected_option_ids=[options[0]],
+        text_response=None,
+        submit=True,
+    )
+
+    service.final_submit(attempt)
+
+    question_id, version_id, _ = bank.add_question(question_type="short_answer")
+
+    created = bank.create_attempt([(question_id, version_id)])
+    attempt = session.get(ExamAttempt, created.attempt_id)
+
+    service.save_response(
+        attempt,
+        version_id,
+        selected_option_ids=None,
+        text_response="Awaiting manual review",
+        submit=True,
+    )
+
+    service.final_submit(attempt)
+
+    connection = session.connection()
+    statements = []
+
+    def capture(conn, cursor, statement, parameters, context, executemany):
+        compiled = context.compiled
+        if compiled is not None and getattr(compiled.statement, "is_select", False):
+            statements.append(statement)
+
+    event.listen(connection, "before_cursor_execute", capture)
+    try:
+        report = exam_performance(session, period="all")
+    finally:
+        event.remove(connection, "before_cursor_execute", capture)
+
+    assert report.graded_attempts == 1
+    assert report.pending_grading == 1
+    assert report.pass_count == 1
+    assert report.fail_count == 0
+    assert report.average_score_pct == 100.0
+    assert len(report.by_exam) == 1
+    assert len(statements) == 1

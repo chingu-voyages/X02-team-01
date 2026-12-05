@@ -26,6 +26,7 @@ Requires Attention panel and the Completed-Attempts-by-Exam table.
 
 from dataclasses import dataclass
 from datetime import UTC, datetime, time, timedelta
+from decimal import Decimal
 from typing import Literal
 from uuid import UUID
 
@@ -102,21 +103,33 @@ def _window(period: str, from_date: str | None, to_date: str | None) -> tuple:
     return (start, None)
 
 
+def _completed_attempt_filters(
+    window: tuple,
+    exam_id: UUID | None,
+) -> list:
+    """Shared scope for completed-attempt reporting."""
+    conditions = [ExamAttempt.status == "submitted"]
+
+    start, end = window
+
+    if start is not None:
+        conditions.append(ExamAttempt.submitted_at >= start)
+
+    if end is not None:
+        conditions.append(ExamAttempt.submitted_at <= end)
+
+    if exam_id is not None:
+        conditions.append(ExamAttempt.practice_exam_id == exam_id)
+
+    return conditions
+
+
 def _completed_attempt_rows(
     session: Session,
     window: tuple,
     exam_id: UUID | None,
 ) -> list[ExamAttempt]:
-    statement = select(ExamAttempt).where(ExamAttempt.status == "submitted")
-
-    start, end = window
-    if start is not None:
-        statement = statement.where(ExamAttempt.submitted_at >= start)
-    if end is not None:
-        statement = statement.where(ExamAttempt.submitted_at <= end)
-    if exam_id is not None:
-        statement = statement.where(ExamAttempt.practice_exam_id == exam_id)
-
+    statement = select(ExamAttempt).where(*_completed_attempt_filters(window, exam_id))
     return list(session.exec(statement))
 
 
@@ -340,16 +353,11 @@ def question_answer_rates(
     return rates
 
 
-def _attempt_pending_count(session: Session, attempt_id) -> int:
-    """JHEP-116 AC2: the per-attempt finality rule from JHEP-122.
-
-    Mirrors ``ExamAttemptService.results_payload``: a completed attempt is
-    still Pending Grading while any submitted written response carries an
-    ``ungraded`` grade. AI-provisional scores do not exist yet (JHEP-182/
-    194), so they can never enter these aggregates.
-    """
-    rows = session.exec(
-        select(ExamQuestionGrade, ExamResponse)
+def _pending_grading_exists():
+    """Identify attempts still holding submitted, ungraded text answers."""
+    return (
+        select(ExamQuestionGrade.id)
+        .select_from(ExamQuestionGrade)
         .join(
             ExamResponse,
             (ExamResponse.attempt_id == ExamQuestionGrade.attempt_id)
@@ -358,15 +366,55 @@ def _attempt_pending_count(session: Session, attempt_id) -> int:
                 == ExamQuestionGrade.question_version_id
             ),
         )
-        .where(ExamQuestionGrade.attempt_id == attempt_id)
-    ).all()
-    return sum(
-        1
-        for grade, response in rows
-        if grade.outcome == "ungraded"
-        and response.is_submitted
-        and bool(response.text_response)
+        .where(
+            ExamQuestionGrade.attempt_id == ExamAttempt.id,
+            ExamQuestionGrade.outcome == "ungraded",
+            ExamResponse.is_submitted.is_(True),
+            ExamResponse.text_response.is_not(None),
+            ExamResponse.text_response != "",
+        )
+        .correlate(ExamAttempt)
+        .exists()
     )
+
+
+def _exam_performance_rows(
+    session: Session,
+    window: tuple,
+    exam_id: UUID | None,
+):
+    """Aggregate scores and grading state in a single database snapshot."""
+    finalized = ExamResult.id.is_not(None) & ~_pending_grading_exists()
+
+    statement = (
+        select(
+            ExamAttempt.practice_exam_id,
+            PracticeExam.name,
+            func.count(ExamAttempt.id),
+            func.count(ExamAttempt.id).filter(finalized),
+            func.count(ExamAttempt.id).filter(finalized, ExamResult.passed.is_(True)),
+            func.coalesce(
+                func.sum(ExamResult.score_pct).filter(finalized),
+                0,
+            ),
+        )
+        .select_from(ExamAttempt)
+        .outerjoin(
+            ExamResult,
+            ExamResult.attempt_id == ExamAttempt.id,
+        )
+        .outerjoin(
+            PracticeExam,
+            PracticeExam.id == ExamAttempt.practice_exam_id,
+        )
+        .where(*_completed_attempt_filters(window, exam_id))
+        .group_by(
+            ExamAttempt.practice_exam_id,
+            PracticeExam.name,
+        )
+    )
+
+    return session.exec(statement).all()
 
 
 @dataclass(frozen=True)
@@ -419,74 +467,55 @@ def exam_performance(
     AC6: zero graded attempts yield real zeros and N/A rates.
     """
     window = _window(period, from_date, to_date)
-    rows = _completed_attempt_rows(session, window, exam_id)
+    rows = _exam_performance_rows(session, window, exam_id)
 
     graded = 0
     passed = 0
     failed = 0
     pending = 0
-    scores: list[float] = []
-
-    counts: dict[UUID | None, dict[str, list]] = {}
-
-    for attempt in rows:
-        result = session.exec(
-            select(ExamResult).where(ExamResult.attempt_id == attempt.id)
-        ).first()
-        pending_count = _attempt_pending_count(session, attempt.id)
-
-        if pending_count > 0 or result is None:
-            # AC2: not a valid final result yet — Pending Grading only.
-            pending += 1
-            continue
-
-        graded += 1
-        scores.append(float(result.score_pct))
-        if result.passed:
-            passed += 1
-        else:
-            failed += 1
-
-        bucket = counts.setdefault(attempt.practice_exam_id, [])
-        bucket.append(result)
-
-    titles: dict[UUID, str] = {}
-    exam_ids = [exam_id for exam_id in counts if exam_id is not None]
-    if exam_ids:
-        exams = session.exec(
-            select(PracticeExam).where(PracticeExam.id.in_(exam_ids))
-        ).all()
-        titles = {exam.id: exam.name for exam in exams}
+    score_total = Decimal(0)
 
     by_exam: list[ExamPerformanceEntry] = []
-    for practice_exam_id, results in counts.items():
+
+    for (
+        practice_exam_id,
+        exam_title,
+        total,
+        entry_graded,
+        entry_pass,
+        entry_score_sum,
+    ) in rows:
+        pending += total - entry_graded
+
+        if not entry_graded:
+            continue
+
+        entry_fail = entry_graded - entry_pass
+
+        graded += entry_graded
+        passed += entry_pass
+        failed += entry_fail
+
+        entry_score_total = Decimal(str(entry_score_sum))
+        score_total += entry_score_total
+
         title = (
-            titles.get(practice_exam_id, "Unavailable")
-            if practice_exam_id is not None
-            else LEGACY_EXAM_ROW_TITLE
+            LEGACY_EXAM_ROW_TITLE
+            if practice_exam_id is None
+            else (exam_title if exam_title is not None else "Unavailable")
         )
-        entry_pass = sum(1 for result in results if result.passed)
-        entry_fail = len(results) - entry_pass
-        entry_avg = (
-            round(sum(float(r.score_pct) for r in results) / len(results), 1)
-            if results
-            else None
-        )
+
         by_exam.append(
             ExamPerformanceEntry(
                 exam_id=practice_exam_id,
                 title=title,
-                graded_attempts=len(results),
+                graded_attempts=entry_graded,
                 pass_count=entry_pass,
                 fail_count=entry_fail,
-                pass_rate=(
-                    round(entry_pass * 100.0 / len(results), 1) if results else None
-                ),
-                fail_rate=(
-                    round(entry_fail * 100.0 / len(results), 1) if results else None
-                ),
-                average_score_pct=entry_avg,
-                limited_sample=0 < len(results) < LIMITED_SAMPLE_THRESHOLD,
+                pass_rate=round(entry_pass * 100.0 / entry_graded, 1),
+                fail_rate=round(entry_fail * 100.0 / entry_graded, 1),
+                average_score_pct=round(float(entry_score_total / entry_graded), 1),
+                limited_sample=(0 < entry_graded < LIMITED_SAMPLE_THRESHOLD),
             )
         )
 
@@ -498,7 +527,7 @@ def exam_performance(
 
     by_exam.sort(key=lambda entry: entry.graded_attempts, reverse=True)
 
-    average_score = round(sum(scores) / len(scores), 1) if scores else None
+    average_score = round(float(score_total / graded), 1) if graded else None
 
     return ExamPerformance(
         graded_attempts=graded,
