@@ -3,6 +3,7 @@ import { cleanup, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 import ImportPreviewStep from "./ImportPreviewStep";
+import ImportValidationTable from "./ImportValidationTable";
 import type {
   QuestionImportBatch,
   QuestionImportRow,
@@ -148,5 +149,40 @@ describe("ImportPreviewStep", () => {
     expect(
       screen.queryByRole("button", { name: /Import .* Questions/ }),
     ).toBeNull();
+  });
+
+  it("keeps preview pagination and filtering disabled during an operation", async () => {
+    const user = userEvent.setup();
+    const onFilter = vi.fn().mockResolvedValue(undefined);
+    const onPage = vi.fn().mockResolvedValue(undefined);
+    const props = {
+      batch: baseBatch,
+      rows: [sampleRow],
+      rowsTotal: 10,
+      rowFilter: "all" as const,
+      page: 2,
+      pageCount: 3,
+      visibleErrorCount: 0,
+      onFilter,
+      onPage,
+    };
+    const { rerender } = render(<ImportValidationTable {...props} busy />);
+    const previous = screen.getByRole("button", { name: "Previous preview page" });
+    const next = screen.getByRole("button", { name: "Next preview page" });
+    const filter = screen.getByRole("button", { name: "Needs Attention" });
+    expect(previous).toBeDisabled();
+    expect(next).toBeDisabled();
+    expect(filter).toBeDisabled();
+    await user.click(next);
+    await user.click(filter);
+    expect(onPage).not.toHaveBeenCalled();
+    expect(onFilter).not.toHaveBeenCalled();
+
+    rerender(<ImportValidationTable {...props} busy={false} />);
+    await user.click(screen.getByRole("button", { name: "Previous preview page" }));
+    await user.click(screen.getByRole("button", { name: "Next preview page" }));
+    await user.click(screen.getByRole("button", { name: "Needs Attention" }));
+    expect(onPage.mock.calls).toEqual([[1], [3]]);
+    expect(onFilter).toHaveBeenCalledWith("invalid");
   });
 });
