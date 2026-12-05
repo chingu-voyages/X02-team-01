@@ -9,6 +9,21 @@ BACKEND="jhep249-backend"
 SCENARIO="${1:-smoke}"
 
 EXTRA_ARGS=()
+
+if [[ -n "${SOAK_DURATION:-}" ]]; then
+  if [[ ! "$SOAK_DURATION" =~ ^(2m|20m)$ ]]; then
+    echo "Supported soak durations: 2m, 20m." >&2
+    exit 1
+  fi
+
+  if [[ "$SCENARIO" != "learner-exam" &&
+        "$SCENARIO" != "administrator" ]]; then
+    echo "Soak mode is not supported for this scenario." >&2
+    exit 1
+  fi
+
+  EXTRA_ARGS+=(-e "SOAK_DURATION=$SOAK_DURATION")
+fi
 SESSION_FILE=""
 
 cleanup() {

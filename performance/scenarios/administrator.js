@@ -9,6 +9,16 @@ import { requestJson, requireCheck } from "../lib/http.js";
 const API = `${getBaseUrl()}/api/v1`;
 
 const VUS = Number(__ENV.TEST_VUS || "1");
+
+const SOAK_DURATION = __ENV.SOAK_DURATION || "";
+
+if (
+  SOAK_DURATION &&
+  !["2m", "20m"].includes(SOAK_DURATION)
+) {
+  throw new Error("Supported soak durations: 2m, 20m.");
+}
+
 const ROUNDS = 4;
 
 if (![1, 5].includes(VUS)) {
@@ -101,10 +111,18 @@ const endpoints = [
 export const options = {
   scenarios: {
     administrator: {
-      executor: "per-vu-iterations",
       vus: VUS,
-      iterations: ROUNDS,
-      maxDuration: "3m",
+      ...(SOAK_DURATION
+        ? {
+            executor: "constant-vus",
+            duration: SOAK_DURATION,
+            gracefulStop: "1m",
+          }
+        : {
+            executor: "per-vu-iterations",
+            iterations: ROUNDS,
+            maxDuration: "3m",
+          }),
     },
   },
 
@@ -113,15 +131,21 @@ export const options = {
     checks: ["rate==1"],
 
     iterations: [
-      `count==${VUS * ROUNDS}`,
+      SOAK_DURATION
+        ? "count>0"
+        : `count==${VUS * ROUNDS}`,
     ],
 
     completed_admin_rounds: [
-      `count==${VUS * ROUNDS}`,
+      SOAK_DURATION
+        ? `count>=${VUS}`
+        : `count==${VUS * ROUNDS}`,
     ],
 
     validated_admin_reads: [
-      `count==${VUS * ROUNDS * endpoints.length}`,
+      SOAK_DURATION
+        ? `count>=${VUS * endpoints.length}`
+        : `count==${VUS * ROUNDS * endpoints.length}`,
     ],
 
     "http_req_duration{name:admin_dashboard}": [
@@ -173,4 +197,8 @@ export default function () {
   }
 
   completedRounds.add(1);
+
+  if (SOAK_DURATION) {
+    sleep(5 + Math.random() * 5);
+  }
 }

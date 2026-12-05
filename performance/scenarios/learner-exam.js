@@ -13,6 +13,16 @@ const API = `${BASE_URL}/api/v1`;
 
 const VUS = Number(__ENV.TEST_VUS || "1");
 
+const SOAK_DURATION = __ENV.SOAK_DURATION || "";
+
+if (
+  SOAK_DURATION &&
+  !["2m", "20m"].includes(SOAK_DURATION)
+) {
+  throw new Error("Supported soak durations: 2m, 20m.");
+}
+
+
 if (![1, 5, 10, 50, 100, 200, 500, 1000].includes(VUS)) {
   throw new Error("Supported virtual user counts: 1, 5, 10, 50, 100, 200, 500, 1000.");
 }
@@ -54,10 +64,18 @@ export const options = {
 
   scenarios: {
     learner_exam: {
-      executor: "per-vu-iterations",
       vus: VUS,
-      iterations: 1,
-      maxDuration: "10m",
+      ...(SOAK_DURATION
+        ? {
+            executor: "constant-vus",
+            duration: SOAK_DURATION,
+            gracefulStop: "2m",
+          }
+        : {
+            executor: "per-vu-iterations",
+            iterations: 1,
+            maxDuration: "10m",
+          }),
     },
   },
 
@@ -65,13 +83,21 @@ export const options = {
     http_req_failed: ["rate<0.01"],
     checks: ["rate==1"],
 
-    iterations: [`count==${VUS}`],
-    completed_exams: [`count==${VUS}`],
+    iterations: [
+      SOAK_DURATION ? "count>0" : `count==${VUS}`,
+    ],
+    completed_exams: [
+      SOAK_DURATION ? `count>=${VUS}` : `count==${VUS}`,
+    ],
     saved_answers: [
-      `count==${VUS * fixture.exam_size}`,
+      SOAK_DURATION
+        ? `count>=${VUS * fixture.exam_size}`
+        : `count==${VUS * fixture.exam_size}`,
     ],
     submitted_answers: [
-      `count==${VUS * fixture.exam_size}`,
+      SOAK_DURATION
+        ? `count>=${VUS * fixture.exam_size}`
+        : `count==${VUS * fixture.exam_size}`,
     ],
 
     "http_req_duration{name:learner_login}": [
@@ -341,4 +367,8 @@ export default function (data) {
   });
 
   completedExams.add(1);
+
+  if (SOAK_DURATION) {
+    sleep(15 + Math.random() * 10);
+  }
 }
