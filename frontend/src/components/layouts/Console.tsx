@@ -30,6 +30,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import BrandLogo from "@/components/ui/BrandLogo";
+import ConsoleRoleBadge from "./ConsoleRoleBadge";
 import { useAuth, type UserRole } from "@/features/auth/AuthProvider";
 import { isEnrollmentOnlyToken } from "@/features/auth/session-scope";
 
@@ -157,7 +158,7 @@ const publicPaths = [
   "/register",
   "/forgot-password",
   "/reset-password",
-  "/landing"
+  "/landing",
 ];
 
 // Use a consistent snapshot during server rendering and initial hydration.
@@ -217,13 +218,6 @@ export default function Console({ children }: { children: React.ReactNode }) {
     return () => document.removeEventListener("keydown", handleEscape);
   }, [mobileOpen, showConsole, closeMobileMenu]);
 
-  const consoleLabel =
-    role === "administrator"
-      ? "ADMIN CONSOLE"
-      : role === "contributor"
-        ? "CONTRIBUTOR CONSOLE"
-        : "LEARNER CONSOLE";
-
   const visibleSections = navSections
     .map((section) => ({
       ...section,
@@ -240,14 +234,12 @@ export default function Console({ children }: { children: React.ReactNode }) {
         <Link
           href="/categories"
           onClick={() => setMobileOpen(false)}
-          className="block text-white hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-white rounded"
+          className="block rounded text-white hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-white"
         >
           <BrandLogo className="h-auto w-full" />
         </Link>
 
-        <p className="mt-3 text-[11px] font-semibold uppercase tracking-[0.12em] text-white/75">
-          {consoleLabel}
-        </p>
+        <ConsoleRoleBadge role={role} />
       </div>
 
       {/* Role-Filtered Navigation Sections */}
@@ -369,12 +361,10 @@ export default function Console({ children }: { children: React.ReactNode }) {
         <header className="sticky top-0 z-30 flex items-center justify-between bg-brand-primary-dark px-4 py-3 text-white lg:hidden">
           <Link
             href="/categories"
-            className="block text-white hover:opacity-90"
+            className="flex min-w-0 flex-col items-start text-white hover:opacity-90"
           >
             <BrandLogo className="h-4 w-auto" />
-            <p className="mt-1 text-[9px] font-semibold uppercase tracking-wider text-white/75">
-              {consoleLabel}
-            </p>
+            <ConsoleRoleBadge role={role} compact />
           </Link>
 
           <button
