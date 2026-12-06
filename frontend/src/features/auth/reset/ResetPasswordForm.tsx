@@ -5,8 +5,7 @@ import { useAuthOperation } from "../useAuthOperation";
 import { authErrorMessage, requestAuth } from "../login/auth-request";
 import { readAuthMessage } from "../auth-response";
 import Link from "next/link";
-
-import Card from "@/components/ui/Card";
+import PageHeader from "@/components/layouts/PageHeader";
 import FormInput from "@/components/ui/FormInput";
 
 const passwordRules = [
@@ -43,28 +42,6 @@ function ResetPasswordWorkspace({ token }: { token: string }) {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [resetDone, setResetDone] = useState(false);
 
-  // JHEP-124 AC2: expired/used/unknown links never reach a working form.
-  if (!token) {
-    return (
-      <Card className="p-6">
-        <div className="space-y-3">
-          <h2 className="text-xl font-bold">Reset link missing</h2>
-          <p
-            role="alert"
-            className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800"
-          >
-            This page needs the one-time link from your password-reset
-            email. Request a fresh one from the{" "}
-            <Link href="/forgot-password" className="underline font-medium">
-              forgot-password page
-            </Link>
-            .
-          </p>
-        </div>
-      </Card>
-    );
-  }
-
   const handleSubmit = async (event: React.FormEvent) => {
     event.preventDefault();
     if (operation.isLocked()) return;
@@ -84,12 +61,16 @@ function ResetPasswordWorkspace({ token }: { token: string }) {
     if (!request) return;
     setIsSubmitting(true);
     try {
-      const { response, data } = await requestAuth("/api/v1/auth/reset-password", {
-        method: "POST",
-        signal: request.signal,
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ token, new_password: password }),
-      }, () => undefined);
+      const { response, data } = await requestAuth(
+        "/api/v1/auth/reset-password",
+        {
+          method: "POST",
+          signal: request.signal,
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ token, new_password: password }),
+        },
+        () => undefined,
+      );
       if (!operation.isCurrent(request)) return;
 
       if (response.status === 400) {
@@ -100,7 +81,9 @@ function ResetPasswordWorkspace({ token }: { token: string }) {
         return;
       }
       if (response.status === 422) {
-        setError(readAuthMessage(data) ?? "That password doesn't meet the policy.");
+        setError(
+          readAuthMessage(data) ?? "That password doesn't meet the policy.",
+        );
         return;
       }
       if (!response.ok) {
@@ -116,88 +99,127 @@ function ResetPasswordWorkspace({ token }: { token: string }) {
     }
   };
 
-  if (resetDone) {
-    return (
-      <Card className="p-6">
-        <div className="space-y-3">
-          <h2 className="text-xl font-bold">Password updated</h2>
-          <p role="status" className="text-sm text-gray-600">
-            Your password has been changed and any open sessions were
-            signed out. Sign in with your new password.
-          </p>
-          <Link
-            href="/login"
-            className="inline-block rounded-md bg-[#343a3e] px-4 py-2 text-sm font-semibold text-white hover:cursor-pointer hover:bg-[#22262a]"
-          >
-            Sign in
-          </Link>
-        </div>
-      </Card>
-    );
-  }
-
   return (
-    <Card className="p-6">
-      <div className="space-y-4">
-        <h2 className="text-xl font-bold">Choose a new password</h2>
+    <div className="min-h-screen bg-brand-surface px-4 py-6 text-brand-text sm:px-6 lg:px-8 lg:py-7">
+      <section className="mx-auto w-full max-w-280 space-y-6">
+        <PageHeader
+          title="Password reset"
+          subtitle="Set a new password to secure your practice workspace."
+        />
 
-        {error && (
-          <p
-            role="alert"
-            className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700"
-          >
-            {error}
-          </p>
-        )}
+        <article className="mx-auto max-w-xl rounded-2xl border border-brand-border/80 bg-white p-6 text-brand-text shadow-sm sm:p-8">
+          {/* JHEP-124 AC2: expired/used/unknown links never reach a working form. */}
+          {!token ? (
+            <div className="space-y-4">
+              <h2 className="text-2xl font-bold tracking-tight">
+                Reset link missing
+              </h2>
+              <p
+                role="alert"
+                className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800"
+              >
+                This page needs the one-time link from your password-reset
+                email. Request a fresh one from the{" "}
+                <Link
+                  href="/forgot-password"
+                  className="font-semibold underline underline-offset-4"
+                >
+                  forgot-password page
+                </Link>
+                .
+              </p>
+            </div>
+          ) : resetDone ? (
+            <div className="space-y-4">
+              <h2 className="text-2xl font-bold tracking-tight">
+                Password updated
+              </h2>
+              <p role="status" className="text-sm leading-6 text-brand-text/75">
+                Your password has been changed and any open sessions were signed
+                out. Sign in with your new password.
+              </p>
+              <div className="pt-1">
+                <Link
+                  href="/login"
+                  className="inline-flex min-h-11 items-center justify-center rounded-full bg-brand-accent px-8 py-2.5 text-sm font-semibold text-brand-text shadow-xs transition-colors hover:bg-brand-accent-tint"
+                >
+                  Sign in
+                </Link>
+              </div>
+            </div>
+          ) : (
+            <div className="space-y-5">
+              <div className="space-y-1">
+                <h2 className="text-2xl font-bold tracking-tight">
+                  Choose a new password
+                </h2>
+                <p className="text-sm text-brand-text/70">
+                  Enter and confirm your new password below.
+                </p>
+              </div>
 
-        <form onSubmit={handleSubmit} className="space-y-4">
-          <div className="space-y-1">
-            <FormInput
-              label="New password"
-              id="new-password"
-              name="new-password"
-              type="password"
-              passwordToggle
-              value={password}
-              onChange={(event: React.ChangeEvent<HTMLInputElement>) =>
-                setPassword(event.target.value)
-              }
-              autoComplete="new-password"
-              required
-              disabled={isSubmitting}
-            />
-            <p className="text-xs text-gray-500">
-              At least 8 characters, with an uppercase letter, a lowercase
-              letter, and a digit.
-            </p>
-          </div>
+              {error && (
+                <p
+                  role="alert"
+                  className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700"
+                >
+                  {error}
+                </p>
+              )}
 
-          <div className="space-y-1">
-            <FormInput
-              label="Confirm new password"
-              id="confirm-password"
-              name="confirm-password"
-              type="password"
-              passwordToggle
-              value={confirm}
-              onChange={(event: React.ChangeEvent<HTMLInputElement>) =>
-                setConfirm(event.target.value)
-              }
-              autoComplete="new-password"
-              required
-              disabled={isSubmitting}
-            />
-          </div>
+              <form onSubmit={handleSubmit} className="space-y-4">
+                <div className="space-y-1.5">
+                  <FormInput
+                    label="New password"
+                    id="new-password"
+                    name="new-password"
+                    type="password"
+                    passwordToggle
+                    value={password}
+                    onChange={(event: React.ChangeEvent<HTMLInputElement>) =>
+                      setPassword(event.target.value)
+                    }
+                    autoComplete="new-password"
+                    required
+                    disabled={isSubmitting}
+                  />
+                  <p className="text-xs text-brand-text/65">
+                    At least 8 characters, with an uppercase letter, a lowercase
+                    letter, and a digit.
+                  </p>
+                </div>
 
-          <button
-            type="submit"
-            disabled={isSubmitting}
-            className="w-full rounded-md bg-[#343a3e] px-4 py-2 text-sm font-semibold text-white hover:cursor-pointer hover:bg-[#22262a] disabled:cursor-not-allowed disabled:opacity-50"
-          >
-            {isSubmitting ? "Updating..." : "Update password"}
-          </button>
-        </form>
-      </div>
-    </Card>
+                <div className="space-y-1.5">
+                  <FormInput
+                    label="Confirm new password"
+                    id="confirm-password"
+                    name="confirm-password"
+                    type="password"
+                    passwordToggle
+                    value={confirm}
+                    onChange={(event: React.ChangeEvent<HTMLInputElement>) =>
+                      setConfirm(event.target.value)
+                    }
+                    autoComplete="new-password"
+                    required
+                    disabled={isSubmitting}
+                  />
+                </div>
+
+                <div className="pt-1">
+                  <button
+                    type="submit"
+                    disabled={isSubmitting}
+                    className="min-h-11 w-full cursor-pointer rounded-full bg-brand-accent px-8 py-2.5 text-sm font-semibold text-brand-text shadow-xs transition-colors hover:bg-brand-accent-tint disabled:cursor-not-allowed disabled:opacity-50 sm:w-auto"
+                  >
+                    {isSubmitting ? "Updating..." : "Update password"}
+                  </button>
+                </div>
+              </form>
+            </div>
+          )}
+        </article>
+      </section>
+    </div>
   );
 }
