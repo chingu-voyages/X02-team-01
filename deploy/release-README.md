@@ -4,7 +4,7 @@
 
 Requires a Linux server with Docker Engine, Docker Compose v2, shell access, Internet access, a dedicated DNS hostname, and reachable TCP ports 80/443. Start with 2–4 vCPU and 4–8 GB RAM, then validate actual capacity. This is a source-inclusive release; Docker downloads base images and dependencies during the build. See `RELEASE_INFO.txt` for the source revision. Use a new directory for each extraction.
 
-Before extraction, verify the archive against its separately supplied `.sha256` file (`sha256sum -c <archive>.sha256`). After extraction, run `sha256sum -c MANIFEST.sha256` from this directory. Checksums detect corruption; obtain the archive/checksum from a trusted release channel.
+Before extraction, verify the archive against its separately supplied `.sha256` file (`sha256sum -c <archive>.sha256`). Extract into a private parent directory using `tar --same-permissions -xzf /path/to/archive.tar.gz -C /path/to/new-directory` (create the destination first). Preserve packaged source permissions for non-root container users. After extraction, run `sha256sum -c MANIFEST.sha256` from this directory. Checksums detect corruption; obtain the archive/checksum from a trusted release channel.
 
 1. Create the configuration file (only if absent):
 

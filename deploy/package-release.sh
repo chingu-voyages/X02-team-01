@@ -96,6 +96,14 @@ for dirname, content in {
     (directory / 'README.md').write_text(content)
 (root / 'RELEASE_INFO.txt').write_text(f'Version: {version}\nSource commit: {sha}\nDistribution: source-inclusive Docker Compose (online build/pull)\nApproval and test evidence must be recorded separately for this exact commit.\n')
 
+# The staging parent remains private (umask 077), but packaged source must
+# be traversable/readable by non-root container runtime users.
+for path in [root, *root.rglob('*')]:
+    if path.is_dir():
+        path.chmod(0o755)
+    elif path.is_file():
+        path.chmod(0o755 if path.stat().st_mode & 0o111 else 0o644)
+
 # Conservative tripwires for common real credential formats. Not a complete secret audit.
 patterns = [re.compile(rb'-----BEGIN (?:RSA |EC |OPENSSH |DSA |ENCRYPTED )?PRIVATE KEY-----'), re.compile(rb'\b(?:gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{40,}|sk-(?:proj-|svcacct-)?[A-Za-z0-9_-]{32,}|AKIA[A-Z0-9]{16}|re_[A-Za-z0-9_]{30,})\b')]
 files = sorted(p for p in root.rglob('*') if p.is_file())
@@ -112,6 +120,7 @@ with (root / 'MANIFEST.sha256').open('w') as f:
         with path.open('rb') as src:
             digest = hashlib.file_digest(src, 'sha256').hexdigest()
         f.write(f'{digest}  {rel}\n')
+(root / 'MANIFEST.sha256').chmod(0o644)
 print(f'Packaged {len(files)} files; excluded {len(excluded)} tracked entries by safety rules.')
 for name in excluded:
     print(f'Excluded: {name}')
@@ -122,7 +131,11 @@ tar --sort=name --mtime="@$epoch" --owner=0 --group=0 --numeric-owner --format=g
 (cd "$publish" && sha256sum "$name" > "$name.sha256")
 # Verify a fresh extraction before publishing; no Docker services touched here.
 mkdir "$work/verify"
-tar -xzf "$publish/$name" -C "$work/verify"
+tar --same-permissions -xzf "$publish/$name" -C "$work/verify"
+# Check directory traversal as well as content checksums.
+if [[ -n $(find "$work/verify" -type d ! -perm -005 -print -quit) ]]; then
+  echo "Release contains inaccessible directories." >&2; exit 1
+fi
 (cd "$work/verify" && sha256sum --quiet -c MANIFEST.sha256)
 ln -- "$publish/$name" "$out/$name"
 if ! ln -- "$publish/$name.sha256" "$out/$name.sha256"; then
