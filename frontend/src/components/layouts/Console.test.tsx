@@ -107,51 +107,41 @@ describe("Console layout shell", () => {
     },
   );
 
-  it("renders distinct pill indicators and icons across desktop and mobile headers for each role", () => {
+  it("renders unified brand-accent role pills without icons across desktop and mobile headers", () => {
     const { rerender } = render(
       <Console>
         <div>Content</div>
       </Console>,
     );
 
-    const learnerBadges = screen.getAllByText("LEARNER CONSOLE");
-    expect(learnerBadges).toHaveLength(2);
-    for (const label of learnerBadges) {
-      const badge = label.closest("span[data-role-badge]");
-      expect(badge).toHaveClass("rounded-full", "bg-white/10");
-      expect(badge?.querySelector("svg.lucide-graduation-cap")).not.toBeNull();
-    }
+    const cases = [
+      { role: null, label: "LEARNER CONSOLE" },
+      { role: "contributor" as const, label: "CONTRIBUTOR CONSOLE" },
+      { role: "administrator" as const, label: "ADMIN CONSOLE" },
+    ];
 
-    setAuthState("contributor");
-    rerender(
-      <Console>
-        <div>Content</div>
-      </Console>,
-    );
-    const contributorBadges = screen.getAllByText("CONTRIBUTOR CONSOLE");
-    expect(contributorBadges).toHaveLength(2);
-    for (const label of contributorBadges) {
-      const badge = label.closest("span[data-role-badge]");
-      expect(badge).toHaveClass("rounded-full", "bg-brand-secondary/15");
-      expect(badge?.querySelector("svg.lucide-pen-tool")).not.toBeNull();
-    }
+    for (const { role, label } of cases) {
+      if (role) {
+        setAuthState(role);
+        rerender(
+          <Console>
+            <div>Content</div>
+          </Console>,
+        );
+      }
 
-    setAuthState("administrator");
-    rerender(
-      <Console>
-        <div>Content</div>
-      </Console>,
-    );
-    const adminBadges = screen.getAllByText("ADMIN CONSOLE");
-    expect(adminBadges).toHaveLength(2);
-    for (const label of adminBadges) {
-      const badge = label.closest("span[data-role-badge]");
-      expect(badge).toHaveClass(
-        "rounded-full",
-        "bg-brand-accent",
-        "text-brand-text",
-      );
-      expect(badge?.querySelector("svg.lucide-shield")).not.toBeNull();
+      const badges = screen.getAllByText(label);
+      expect(badges).toHaveLength(2);
+      for (const textEl of badges) {
+        const badge = textEl.closest("span[data-role-badge]");
+        expect(badge).toHaveClass(
+          "rounded-full",
+          "border-brand-accent",
+          "bg-brand-accent",
+          "text-brand-text",
+        );
+        expect(badge?.querySelector("svg")).toBeNull();
+      }
     }
   });
 

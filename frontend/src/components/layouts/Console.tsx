@@ -30,9 +30,9 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import BrandLogo from "@/components/ui/BrandLogo";
-import ConsoleRoleBadge from "./ConsoleRoleBadge";
 import { useAuth, type UserRole } from "@/features/auth/AuthProvider";
 import { isEnrollmentOnlyToken } from "@/features/auth/session-scope";
+import ConsoleRoleBadge from "./ConsoleRoleBadge";
 
 type NavItem = {
   label: string;
@@ -230,7 +230,7 @@ export default function Console({ children }: { children: React.ReactNode }) {
   const sidebarContent = (
     <div className="flex h-full flex-col bg-[#14133d] bg-[radial-gradient(circle_at_85%_95%,rgba(108,102,226,0.28),transparent_48%),linear-gradient(180deg,#14133d_0%,#1d1c5e_55%,#282678_100%)] text-white">
       {/* Brand Header */}
-      <div className="px-5 pb-6 pt-6">
+      <div className="shrink-0 px-5 pb-4 pt-5 lg:pb-3.5 lg:pt-4">
         <Link
           href="/categories"
           onClick={() => setMobileOpen(false)}
@@ -242,107 +242,110 @@ export default function Console({ children }: { children: React.ReactNode }) {
         <ConsoleRoleBadge role={role} />
       </div>
 
-      {/* Role-Filtered Navigation Sections */}
-      <nav
-        aria-label="Main navigation"
-        className="flex-1 space-y-6 overflow-y-auto px-3 pb-6"
-      >
-        {visibleSections.map((section) => (
-          <div key={section.title}>
-            <p className="mb-2 px-3 text-[10px] font-semibold uppercase tracking-[0.12em] text-white/55">
-              {section.title}
-            </p>
-            <div className="space-y-1">
-              {section.items.map((item) => {
-                const Icon = item.icon;
-                const isActive =
-                  !item.disabled &&
-                  Boolean(item.href) &&
-                  (pathname === item.href ||
-                    (item.href !== "/admin" &&
-                      pathname.startsWith(`${item.href}/`)));
+      {/* Unified Scroll Area */}
+      <div className="sidebar-scroll flex min-h-0 flex-1 flex-col overflow-y-auto">
+        {/* Role-Filtered Navigation Sections */}
+        <nav
+          aria-label="Main navigation"
+          className="space-y-4 px-3 pb-4 lg:space-y-3"
+        >
+          {visibleSections.map((section) => (
+            <div key={section.title}>
+              <p className="mb-1.5 px-3 text-[10px] font-semibold uppercase tracking-[0.12em] text-white/55">
+                {section.title}
+              </p>
+              <div className="space-y-0.5">
+                {section.items.map((item) => {
+                  const Icon = item.icon;
+                  const isActive =
+                    !item.disabled &&
+                    Boolean(item.href) &&
+                    (pathname === item.href ||
+                      (item.href !== "/admin" &&
+                        pathname.startsWith(`${item.href}/`)));
 
-                if (item.disabled || !item.href) {
+                  if (item.disabled || !item.href) {
+                    return (
+                      <div
+                        key={item.label}
+                        aria-disabled="true"
+                        title="Coming soon"
+                        className="flex min-h-11 cursor-not-allowed items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium text-white/45 select-none lg:min-h-8.5 lg:py-1.5"
+                      >
+                        <Icon className="size-4 shrink-0" aria-hidden="true" />
+                        <span>{item.label}</span>
+                      </div>
+                    );
+                  }
+
                   return (
-                    <div
+                    <Link
                       key={item.label}
-                      aria-disabled="true"
-                      title="Coming soon"
-                      className="flex cursor-not-allowed items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium text-white/45 select-none"
+                      href={item.href}
+                      aria-current={pathname === item.href ? "page" : undefined}
+                      prefetch={
+                        item.href === "/history" || item.href === "/journal"
+                          ? false
+                          : undefined
+                      }
+                      onClick={() => setMobileOpen(false)}
+                      className={`flex min-h-11 items-center gap-3 rounded-lg px-3 py-2 text-sm transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white lg:min-h-8.5 lg:py-1.5 ${
+                        isActive
+                          ? "bg-brand-accent font-semibold text-brand-text shadow-xs"
+                          : "font-medium text-white/90 hover:bg-white/10 hover:text-white"
+                      }`}
                     >
                       <Icon className="size-4 shrink-0" aria-hidden="true" />
                       <span>{item.label}</span>
-                    </div>
+                    </Link>
                   );
-                }
-
-                return (
-                  <Link
-                    key={item.label}
-                    href={item.href}
-                    aria-current={pathname === item.href ? "page" : undefined}
-                    prefetch={
-                      item.href === "/history" || item.href === "/journal"
-                        ? false
-                        : undefined
-                    }
-                    onClick={() => setMobileOpen(false)}
-                    className={`flex min-h-11 items-center gap-3 rounded-lg px-3 py-2.5 text-sm transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white ${
-                      isActive
-                        ? "bg-brand-accent font-semibold text-brand-text shadow-xs"
-                        : "font-medium text-white/90 hover:bg-white/10 hover:text-white"
-                    }`}
-                  >
-                    <Icon className="size-4 shrink-0" aria-hidden="true" />
-                    <span>{item.label}</span>
-                  </Link>
-                );
-              })}
+                })}
+              </div>
             </div>
-          </div>
-        ))}
-      </nav>
+          ))}
+        </nav>
 
-      {/* Bottom Account Section */}
-      <div className="mt-auto border-t border-white/10 px-3 py-4">
-        <p className="mb-2 px-3 text-[10px] font-semibold uppercase tracking-[0.12em] text-white/55">
-          ACCOUNT
-        </p>
-        <div className="space-y-1">
-          {(role === "administrator" || role === "contributor") && (
-            <Link
-              href="/account/security"
-              onClick={() => setMobileOpen(false)}
-              className={`flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition-colors ${
-                pathname.startsWith("/account/security")
-                  ? "bg-brand-accent text-brand-text"
-                  : "text-white/90 hover:bg-white/10 hover:text-white"
-              }`}
+        {/* Bottom Account Section */}
+        <div className="mt-auto border-t border-white/10 px-3 py-3.5 lg:py-2.5">
+          <p className="mb-1.5 px-3 text-[10px] font-semibold uppercase tracking-[0.12em] text-white/55">
+            ACCOUNT
+          </p>
+          <div className="space-y-0.5">
+            {(role === "administrator" || role === "contributor") && (
+              <Link
+                href="/account/security"
+                onClick={() => setMobileOpen(false)}
+                className={`flex min-h-11 items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium transition-colors lg:min-h-8.5 lg:py-1.5 ${
+                  pathname.startsWith("/account/security")
+                    ? "bg-brand-accent text-brand-text"
+                    : "text-white/90 hover:bg-white/10 hover:text-white"
+                }`}
+              >
+                <ShieldCheck className="size-4 shrink-0" aria-hidden="true" />
+                <span>Account Security</span>
+              </Link>
+            )}
+            <div
+              aria-disabled="true"
+              title="Coming soon"
+              className="flex min-h-11 cursor-not-allowed items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium text-white/45 select-none lg:min-h-8.5 lg:py-1.5"
             >
-              <ShieldCheck className="size-4 shrink-0" aria-hidden="true" />
-              <span>Account Security</span>
-            </Link>
-          )}
-          <div
-            aria-disabled="true"
-            title="Coming soon"
-            className="flex cursor-not-allowed items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium text-white/45 select-none"
-          >
-            <UserCircle className="size-4 shrink-0" aria-hidden="true" />
-            <span>My Account</span>
-          </div>
+              <UserCircle className="size-4 shrink-0" aria-hidden="true" />
+              <span>My Account</span>
+            </div>
 
-          <button
-            type="button"
-            onClick={() => {
-              setMobileOpen(false);
-              logout();
-            }}
-            className="flex w-full cursor-pointer items-center gap-3 rounded-lg px-3 py-2.5 text-left text-sm font-medium text-white/90 transition-colors hover:bg-white/10 hover:text-white"
-          >
-            <LogOut className="size-4 shrink-0" aria-hidden="true" />
-            <span>Log Out</span>
-          </button>
+            <button
+              type="button"
+              onClick={() => {
+                setMobileOpen(false);
+                logout();
+              }}
+              className="flex min-h-11 w-full cursor-pointer items-center gap-3 rounded-lg px-3 py-2 text-left text-sm font-medium text-white/90 transition-colors hover:bg-white/10 hover:text-white lg:min-h-8.5 lg:py-1.5"
+            >
+              <LogOut className="size-4 shrink-0" aria-hidden="true" />
+              <span>Log Out</span>
+            </button>
+          </div>
         </div>
       </div>
     </div>
@@ -423,7 +426,7 @@ export default function Console({ children }: { children: React.ReactNode }) {
       <div
         className={
           showConsole
-            ? "lg:grid lg:min-h-screen lg:grid-cols-[240px_minmax(0,1fr)]"
+            ? "lg:grid lg:min-h-screen lg:grid-cols-[256px_minmax(0,1fr)]"
             : "contents"
         }
       >

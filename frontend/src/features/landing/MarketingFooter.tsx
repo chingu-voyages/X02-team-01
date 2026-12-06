@@ -1,13 +1,11 @@
 import Link from "next/link";
-import { Laptop } from "lucide-react";
+import { ArrowUpRight } from "lucide-react";
 import BrandLogo from "@/components/ui/BrandLogo";
-import { footerColumns, TeamMembers } from "./landing-data";
+import { footerColumns, teamMembers } from "./landing-data";
 import { Suspense } from "react";
 import CopyrightYear from "./CopyrightYear";
 
 export default function MarketingFooter() {
-
-
   return (
     <footer className="border-t border-brand-border bg-brand-surface text-brand-text">
       {/* 10A · MarketingFooter */}
@@ -120,24 +118,48 @@ export default function MarketingFooter() {
               ))}
             </div>
 
-            <div className="mt-8 grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-5">
-              {TeamMembers.map((member) => (
-                <div
-                  key={member.name}
-                  className="flex flex-col items-center text-center"
-                >
-                  <div className="flex size-14 items-center justify-center rounded-2xl bg-brand-primary-dark text-white">
-                    <Laptop className="size-6" aria-hidden="true" />
-                  </div>
-                  <p className="mt-3 text-sm font-bold text-brand-primary-dark">
-                    {member.name}
-                  </p>
-                  <p className="mt-1 text-xs leading-4 text-brand-text/70">
-                    {member.workspaceContribution}
-                  </p>
-                </div>
-              ))}
-            </div>
+            <ul className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-5">
+              {teamMembers.map((member) => {
+                const content = (
+                  <>
+                    <span
+                      aria-hidden="true"
+                      className="mx-auto block h-0.5 w-6 rounded-full bg-brand-accent transition-all duration-200 group-hover:w-10"
+                    />
+                    <p className="inline-flex items-center justify-center gap-1 text-sm font-bold text-brand-text transition-colors group-hover:text-brand-primary">
+                      <span>{member.name}</span>
+                      {member.linkedinUrl && (
+                        <ArrowUpRight
+                          aria-hidden="true"
+                          className="size-3.5 shrink-0 text-brand-text/45 transition-transform duration-200 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 group-hover:text-brand-primary"
+                        />
+                      )}
+                    </p>
+                    <p className="text-xs leading-5 text-brand-text/70">
+                      {member.workspaceContribution}
+                    </p>
+                  </>
+                );
+
+                return (
+                  <li key={member.name} className="text-center">
+                    {member.linkedinUrl ? (
+                      <a
+                        href={member.linkedinUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        aria-label={`${member.name} on LinkedIn (opens in a new tab)`}
+                        className="group block space-y-1.5 rounded-xl p-2 transition-colors hover:bg-brand-surface/80 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-primary"
+                      >
+                        {content}
+                      </a>
+                    ) : (
+                      <div className="space-y-1.5 p-2">{content}</div>
+                    )}
+                  </li>
+                );
+              })}
+            </ul>
           </div>
         </div>
       </div>

@@ -8,7 +8,6 @@ import HowItWorksSection from "./HowItWorksSection";
 import MarketingFooter from "./MarketingFooter";
 import MarketingNavbar from "./MarketingNavbar";
 import ProductIntroduction from "./ProductIntroduction";
-import TeamSection from "./TeamSection";
 
 export default function LandingPage() {
   return (
@@ -23,7 +22,6 @@ export default function LandingPage() {
         <ContributorSection />
         <FAQAccordionSection />
         <FinalCTASection />
-        <TeamSection />
       </main>
       <MarketingFooter />
     </div>

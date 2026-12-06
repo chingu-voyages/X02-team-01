@@ -6,12 +6,13 @@ import Link from "next/link";
 import { useLayoutEffect, useState } from "react";
 import { useAuthOperation } from "../useAuthOperation";
 import { useAuth } from "../AuthProvider";
-import { AuthRequestError, authErrorMessage, requestAuth } from "./auth-request";
+import {
+  AuthRequestError,
+  authErrorMessage,
+  requestAuth,
+} from "./auth-request";
 
-type UserRole =
-  | "learner"
-  | "contributor"
-  | "administrator";
+type UserRole = "learner" | "contributor" | "administrator";
 
 type LoginResponse = {
   mfa_required?: boolean;
@@ -30,7 +31,10 @@ type LoginResponse = {
   };
 };
 
-function parseLoginResponse(data: unknown, allowChallenge: boolean): LoginResponse {
+function parseLoginResponse(
+  data: unknown,
+  allowChallenge: boolean,
+): LoginResponse {
   if (data === null || typeof data !== "object") {
     throw new Error("Invalid authentication response");
   }
@@ -39,13 +43,21 @@ function parseLoginResponse(data: unknown, allowChallenge: boolean): LoginRespon
     throw new Error("Invalid authentication response");
   }
   if (result.mfa_required === true) {
-    if (!allowChallenge || typeof result.challenge_id !== "string" || !result.challenge_id.trim()) {
+    if (
+      !allowChallenge ||
+      typeof result.challenge_id !== "string" ||
+      !result.challenge_id.trim()
+    ) {
       throw new Error("Invalid authentication challenge");
     }
     return result as LoginResponse;
   }
   const role = result.learner?.role;
-  if (role !== "learner" && role !== "contributor" && role !== "administrator") {
+  if (
+    role !== "learner" &&
+    role !== "contributor" &&
+    role !== "administrator"
+  ) {
     throw new Error("Invalid authentication role");
   }
   return result as LoginResponse;
@@ -57,7 +69,9 @@ export default function LoginForm() {
 }
 
 function LoginFormSession({
-  setToken, ready, token,
+  setToken,
+  ready,
+  token,
 }: ReturnType<typeof useAuth>) {
   const operation = useAuthOperation(token, ready);
 
@@ -66,22 +80,15 @@ function LoginFormSession({
     password: "",
   });
 
-  const [errors, setErrors] = useState<
-    Record<string, string>
-  >({});
+  const [errors, setErrors] = useState<Record<string, string>>({});
 
-  const [touched, setTouched] = useState<
-    Record<string, boolean>
-  >({});
+  const [touched, setTouched] = useState<Record<string, boolean>>({});
 
-  const [isSubmitting, setIsSubmitting] =
-    useState(false);
+  const [isSubmitting, setIsSubmitting] = useState(false);
 
   const [isSlow, setIsSlow] = useState(false);
 
-  const [authError, setAuthError] = useState<
-    string | null
-  >(null);
+  const [authError, setAuthError] = useState<string | null>(null);
 
   // JHEP-109: the second-factor phase — when the password stage
   // returns mfa_required, the form flips into the TOTP challenge and
@@ -119,13 +126,13 @@ function LoginFormSession({
       setMfaChallenge(null);
       setMfaCode("");
       setUseRecovery(false);
-      throw new AuthRequestError("Your browser could not save your sign-in session. Allow session storage and try signing in again.");
+      throw new AuthRequestError(
+        "Your browser could not save your sign-in session. Allow session storage and try signing in again.",
+      );
     }
   }
 
-  const handleChange = (
-    event: React.ChangeEvent<HTMLInputElement>,
-  ) => {
+  const handleChange = (event: React.ChangeEvent<HTMLInputElement>) => {
     const { name, value } = event.target;
 
     setFormData((previous) => ({
@@ -152,9 +159,7 @@ function LoginFormSession({
     }));
   };
 
-  const handleSubmit = async (
-    event: React.FormEvent<HTMLFormElement>,
-  ) => {
+  const handleSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (!ready || operation.isLocked()) return;
 
@@ -206,17 +211,10 @@ function LoginFormSession({
       if (!operation.isCurrent(request)) return;
 
       if (!response.ok) {
-        let message =
-          "Invalid email or password.";
+        let message = "Invalid email or password.";
 
-        if (
-          data !== null &&
-          typeof data === "object"
-        ) {
-          if (
-            "message" in data &&
-            typeof data.message === "string"
-          ) {
+        if (data !== null && typeof data === "object") {
+          if ("message" in data && typeof data.message === "string") {
             message = data.message;
           } else if (
             "detail" in data &&
@@ -245,8 +243,7 @@ function LoginFormSession({
       }
 
       const isStaff =
-        loginData.learner.role ===
-          "administrator" ||
+        loginData.learner.role === "administrator" ||
         loginData.learner.role === "contributor";
 
       // The login response declares the enrollment-only scope. A failed
@@ -256,14 +253,9 @@ function LoginFormSession({
         return;
       }
 
-      const destination = isStaff
-        ? "/admin/questions"
-        : "/categories";
+      const destination = isStaff ? "/admin/questions" : "/categories";
 
-      completeSignIn(
-        loginData.access_token,
-        destination,
-      );
+      completeSignIn(loginData.access_token, destination);
     } catch (error) {
       if (operation.isCurrent(request)) setAuthError(authErrorMessage(error));
     } finally {
@@ -284,28 +276,30 @@ function LoginFormSession({
     setIsSlow(false);
     setAuthError(null);
     try {
-      const { response, data } = await requestAuth("/api/v1/auth/mfa/verify", {
-        method: "POST",
-        signal: request.signal,
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${mfaChallenge.token}`,
+      const { response, data } = await requestAuth(
+        "/api/v1/auth/mfa/verify",
+        {
+          method: "POST",
+          signal: request.signal,
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${mfaChallenge.token}`,
+          },
+          body: JSON.stringify({
+            code: mfaCode.trim(),
+            recovery_code: useRecovery,
+          }),
         },
-        body: JSON.stringify({
-          code: mfaCode.trim(),
-          recovery_code: useRecovery,
-        }),
-      }, () => {
-        if (operation.isCurrent(request)) setIsSlow(true);
-      });
+        () => {
+          if (operation.isCurrent(request)) setIsSlow(true);
+        },
+      );
       if (!operation.isCurrent(request)) return;
       if (!response.ok) {
         let message = "That code didn't work.";
         if (data !== null && typeof data === "object") {
           const record = data as { message?: unknown; detail?: unknown };
-          if (
-            typeof record.message === "string"
-          ) {
+          if (typeof record.message === "string") {
             message = record.message;
           } else if (
             record.detail !== null &&
@@ -346,7 +340,7 @@ function LoginFormSession({
   if (mfaChallenge) {
     return (
       <div>
-        <h2 className="font-bold text-2xl">
+        <h2 className="text-2xl font-bold tracking-tight text-brand-text">
           Two-factor verification
         </h2>
         <p className="mt-2 text-sm text-brand-text/70">
@@ -356,7 +350,7 @@ function LoginFormSession({
 
         {authError && (
           <div
-            className="mt-4 p-3 bg-red-50 border border-red-200 text-red-700 text-sm rounded-sm"
+            className="mt-4 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700"
             role="alert"
           >
             {authError}
@@ -364,8 +358,12 @@ function LoginFormSession({
         )}
 
         {isSlow && (
-          <p role="status" className="rounded-md border border-brand-border bg-brand-accent-tint px-3.5 py-2.5 text-sm text-brand-text">
-            This is taking longer than expected. We are still connecting to the server.
+          <p
+            role="status"
+            className="mt-4 rounded-xl border border-brand-border bg-brand-accent-tint px-4 py-3 text-sm text-brand-text"
+          >
+            This is taking longer than expected. We are still connecting to the
+            server.
           </p>
         )}
 
@@ -374,12 +372,12 @@ function LoginFormSession({
             event.preventDefault();
             void handleMfaVerify();
           }}
-          className="mt-4 space-y-4"
+          className="mt-5 space-y-4"
         >
-          <div className="space-y-1">
+          <div className="space-y-1.5">
             <label
               htmlFor="mfa-code"
-              className="text-sm font-semibold"
+              className="block text-sm font-semibold text-brand-text"
             >
               {useRecovery ? "Recovery code" : "Authenticator code"}
             </label>
@@ -395,14 +393,14 @@ function LoginFormSession({
               }
               required
               disabled={mfaSubmitting}
-              className="w-full bg-white rounded-lg border border-brand-border px-3.5 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-brand-accent/30 focus:border-brand-accent"
+              className="w-full rounded-xl border border-brand-border bg-white px-3.5 py-2.5 text-sm text-brand-text focus:border-brand-accent focus:outline-none focus:ring-2 focus:ring-brand-accent/30"
             />
           </div>
 
           <button
             type="submit"
             disabled={mfaSubmitting}
-            className="w-full rounded-md bg-brand-accent px-4 py-2 text-sm font-semibold text-brand-text hover:cursor-pointer hover:bg-brand-accent-tint disabled:cursor-not-allowed disabled:opacity-50"
+            className="min-h-11 w-full cursor-pointer rounded-full bg-brand-accent px-7 py-2.5 text-sm font-semibold text-brand-text shadow-xs transition-colors hover:bg-brand-accent-tint disabled:cursor-not-allowed disabled:opacity-50 sm:w-auto"
           >
             {mfaSubmitting ? "Verifying..." : "Verify"}
           </button>
@@ -417,7 +415,7 @@ function LoginFormSession({
             setMfaCode("");
             setAuthError(null);
           }}
-          className="mt-3 text-sm text-brand-text/70 hover:underline hover:cursor-pointer"
+          className="mt-4 cursor-pointer text-sm font-medium text-brand-text/75 underline-offset-4 hover:text-brand-text hover:underline"
         >
           {useRecovery
             ? "Use an authenticator code instead"
@@ -440,7 +438,7 @@ function LoginFormSession({
 
       {authError && (
         <div
-          className="rounded-md border border-red-200 bg-red-50 px-3.5 py-2.5 text-sm text-red-700"
+          className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700"
           role="alert"
         >
           {authError}
@@ -448,8 +446,12 @@ function LoginFormSession({
       )}
 
       {isSlow && (
-        <p role="status" className="rounded-md border border-brand-border bg-brand-accent-tint px-3.5 py-2.5 text-sm text-brand-text">
-          This is taking longer than expected. We are still connecting to the server.
+        <p
+          role="status"
+          className="rounded-xl border border-brand-border bg-brand-accent-tint px-4 py-3 text-sm text-brand-text"
+        >
+          This is taking longer than expected. We are still connecting to the
+          server.
         </p>
       )}
 
@@ -491,21 +493,21 @@ function LoginFormSession({
           error={touched.password ? errors.password : undefined}
         />
 
-        <div className="pt-1">
+        <div className="pt-2">
           <Button
             type="submit"
             disabled={!ready || isSubmitting}
-            className="min-h-11 w-full cursor-pointer rounded-md bg-brand-accent px-6 text-sm font-semibold text-brand-text shadow-xs transition-colors hover:bg-brand-accent-tint focus-visible:ring-2 focus-visible:ring-brand-accent disabled:cursor-not-allowed disabled:opacity-50 sm:w-auto"
+            className="min-h-11 w-full cursor-pointer rounded-full bg-brand-accent px-8 text-sm font-semibold text-brand-text shadow-xs transition-colors hover:bg-brand-accent-tint focus-visible:ring-2 focus-visible:ring-brand-accent disabled:cursor-not-allowed disabled:opacity-50 sm:w-auto"
           >
             {isSubmitting ? "Signing in..." : "Sign in"}
           </Button>
         </div>
 
-        <div className="space-y-2 border-t border-brand-border pt-4 text-sm text-brand-text/75">
+        <div className="flex flex-col gap-2 border-t border-brand-border/80 pt-4 text-sm text-brand-text/75 sm:flex-row sm:items-center sm:justify-between">
           <p>
             <Link
               href="/forgot-password"
-              className="font-semibold text-brand-text underline-offset-4 hover:underline"
+              className="font-semibold text-brand-primary underline-offset-4 hover:underline"
             >
               Forgot your password?
             </Link>
@@ -514,7 +516,7 @@ function LoginFormSession({
             New to the platform?{" "}
             <Link
               href="/register"
-              className="font-semibold text-brand-text underline-offset-4 hover:underline"
+              className="font-semibold text-brand-primary underline-offset-4 hover:underline"
             >
               Create an account
             </Link>
