@@ -1,15 +1,99 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { featureShowCaseItems, type FeatureItem } from "./landing-data";
 
 type PlaybackMode = "loop" | "static" | "paused";
 
-function FeatureMediaCard({ caption }: { caption: string }) {
-  const [mode, setMode] = useState<PlaybackMode>("loop");
+function getVideoMimeType(src: string): string {
+  return src.toLowerCase().endsWith(".mp4") ? "video/mp4" : "video/webm";
+}
+
+function subscribeReducedMotion(callback: () => void) {
+  if (
+    typeof window === "undefined" ||
+    typeof window.matchMedia !== "function"
+  ) {
+    return () => {};
+  }
+  const mediaQuery = window.matchMedia("(prefers-reduced-motion: reduce)");
+  mediaQuery.addEventListener("change", callback);
+  return () => mediaQuery.removeEventListener("change", callback);
+}
+
+function getReducedMotionSnapshot() {
+  if (
+    typeof window === "undefined" ||
+    typeof window.matchMedia !== "function"
+  ) {
+    return false;
+  }
+  return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+}
+
+function getReducedMotionServerSnapshot() {
+  return false;
+}
+
+function FeatureMediaCard({
+  caption,
+  videoSrc,
+}: {
+  caption: string;
+  videoSrc?: string;
+}) {
+  const prefersReducedMotion = useSyncExternalStore(
+    subscribeReducedMotion,
+    getReducedMotionSnapshot,
+    getReducedMotionServerSnapshot,
+  );
+  const [userMode, setUserMode] = useState<PlaybackMode | null>(null);
+  const mode: PlaybackMode =
+    userMode ?? (prefersReducedMotion ? "static" : "loop");
+
+  const [isInView, setIsInView] = useState(true);
+  const containerRef = useRef<HTMLDivElement>(null);
+  const videoRef = useRef<HTMLVideoElement>(null);
+
+  // Pause off-screen videos to save CPU/battery while scrolling
+  useEffect(() => {
+    const node = containerRef.current;
+    if (!node || typeof IntersectionObserver === "undefined") return;
+
+    const observer = new IntersectionObserver(
+      ([entry]) => setIsInView(entry.isIntersecting),
+      { threshold: 0.3 },
+    );
+
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, []);
+
+  // Sync <video> element with active PlaybackMode & viewport visibility
+  useEffect(() => {
+    const video = videoRef.current;
+    if (!video || !videoSrc) return;
+
+    if (mode === "static") {
+      video.pause();
+      if (video.readyState >= 1) {
+        video.currentTime = 0;
+      }
+      return;
+    }
+
+    if (mode === "paused" || !isInView) {
+      video.pause();
+      return;
+    }
+
+    void video.play()?.catch(() => {
+      // Ignore autoplay blocks if browser policy restricts playback
+    });
+});
 
   return (
-    <div>
+    <div ref={containerRef}>
       <div className="relative overflow-hidden rounded-2xl border border-brand-border bg-white p-4 shadow-2xs sm:p-5">
         {/* Top loop progress indicator */}
         <div
@@ -27,7 +111,7 @@ function FeatureMediaCard({ caption }: { caption: string }) {
           />
         </div>
 
-        <span className="absolute top-3.5 right-3.5 rounded-md bg-brand-primary-dark px-2.5 py-1 text-[11px] font-semibold text-white">
+        <span className="absolute top-3.5 right-3.5 z-10 rounded-md bg-brand-primary-dark px-2.5 py-1 text-[11px] font-semibold text-white shadow-2xs">
           {mode === "loop"
             ? "Looping demo · muted"
             : mode === "paused"
@@ -35,23 +119,40 @@ function FeatureMediaCard({ caption }: { caption: string }) {
               : "Static preview"}
         </span>
 
-        {/* Simulated Feature UI */}
-        <div className="mt-4 flex aspect-16/10 flex-col justify-between rounded-xl border border-brand-border bg-brand-surface p-4 sm:p-5">
-          <div className="space-y-2.5 pt-2">
-            <div className="h-3 w-1/3 rounded-full bg-brand-secondary/70" />
-            <div className="h-3 w-4/5 rounded-full bg-brand-secondary/70" />
-            <div className="h-3 w-3/5 rounded-full bg-brand-secondary/50" />
-            <div className="pt-1">
+        {videoSrc ? (
+          <div className="mt-4 overflow-hidden rounded-xl border border-brand-border bg-brand-surface">
+            <video
+              key={videoSrc}
+              ref={videoRef}
+              muted
+              loop
+              playsInline
+              preload="metadata"
+              aria-label={caption}
+              className="aspect-16/10 w-full object-cover"
+            >
+              <source src={videoSrc} type={getVideoMimeType(videoSrc)} />
+            </video>
+          </div>
+        ) : (
+          /* Fallback skeleton UI when no videoSrc is configured */
+          <div className="mt-4 flex aspect-16/10 flex-col justify-between rounded-xl border border-brand-border bg-brand-surface p-4 sm:p-5">
+            <div className="space-y-2.5 pt-2">
+              <div className="h-3 w-1/3 rounded-full bg-brand-secondary/70" />
+              <div className="h-3 w-4/5 rounded-full bg-brand-secondary/70" />
+              <div className="h-3 w-3/5 rounded-full bg-brand-secondary/50" />
+              <div className="pt-1">
+                <div className="h-8 w-full rounded-lg border border-brand-border bg-white" />
+              </div>
               <div className="h-8 w-full rounded-lg border border-brand-border bg-white" />
+              <div className="h-6 w-24 rounded-md bg-brand-primary-dark/25" />
             </div>
-            <div className="h-8 w-full rounded-lg border border-brand-border bg-white" />
-            <div className="h-6 w-24 rounded-md bg-brand-primary-dark/25" />
-          </div>
 
-          <div className="rounded-lg border border-brand-border bg-white px-3 py-2 text-xs text-brand-text/75">
-            {caption}
+            <div className="rounded-lg border border-brand-border bg-white px-3 py-2 text-xs text-brand-text/75">
+              {caption}
+            </div>
           </div>
-        </div>
+        )}
       </div>
 
       {/* Mode Controls */}
@@ -73,7 +174,7 @@ function FeatureMediaCard({ caption }: { caption: string }) {
               key={control.id}
               type="button"
               aria-pressed={active}
-              onClick={() => setMode(control.id)}
+              onClick={() => setUserMode(control.id)}
               className={`cursor-pointer rounded-lg border px-3 py-1.5 text-xs font-semibold transition-colors ${
                 active
                   ? "border-brand-primary-dark bg-brand-primary-dark text-white"
@@ -129,7 +230,10 @@ function FeatureRow({
       <div
         className={`lg:col-span-7 ${mediaFirst ? "lg:order-1" : "lg:order-2"}`}
       >
-        <FeatureMediaCard caption={item.mediaCaption} />
+        <FeatureMediaCard
+          caption={item.mediaCaption}
+          videoSrc={item.videoSrc}
+        />
       </div>
     </div>
   );

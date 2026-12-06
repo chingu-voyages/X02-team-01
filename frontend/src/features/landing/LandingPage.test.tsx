@@ -1,13 +1,15 @@
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import LandingPage from "./LandingPage";
 
 describe("LandingPage", () => {
-  it("renders all major landmarks and sections in order", () => {
+  it("renders all major landmarks, sections, and footer team credits", () => {
     render(<LandingPage />);
 
     expect(screen.getByRole("banner")).toBeInTheDocument();
     expect(screen.getByRole("main")).toBeInTheDocument();
-    expect(screen.getByRole("contentinfo")).toBeInTheDocument();
+
+    const footer = screen.getByRole("contentinfo");
+    expect(footer).toBeInTheDocument();
 
     expect(
       screen.getByRole("heading", {
@@ -27,11 +29,22 @@ describe("LandingPage", () => {
         name: /have questions\?/i,
       }),
     ).toBeInTheDocument();
+
+    // Standalone TeamSection was removed in favor of footer team credits
     expect(
-      screen.getByRole("heading", {
-        level: 2,
+      screen.queryByRole("heading", {
         name: /meet the people behind the practice\./i,
       }),
-    ).toBeInTheDocument();
+    ).not.toBeInTheDocument();
+
+    for (const memberName of [
+      "Elizabeth Aferi",
+      "Yangchen Dema",
+      "Juan Guzman",
+      "John Ezekiel",
+      "Lilla Tóth",
+    ]) {
+      expect(within(footer).getByText(memberName)).toBeInTheDocument();
+    }
   });
 });

@@ -9,6 +9,7 @@ export interface FeatureItem {
   title: string;
   description: string;
   mediaCaption: string;
+  videoSrc?: string;
   conditionalBadge?: string;
   disclaimer?: string;
 }
@@ -28,6 +29,7 @@ export interface TeamMember {
   name: string;
   role: string;
   workspaceContribution: string;
+  linkedinUrl?: string;
 }
 
 export const navLinks: NavLinkItem[] = [
@@ -87,6 +89,7 @@ export const featureShowCaseItems: FeatureItem[] = [
     description:
       "Go beyond knowing whether an answer is correct. Review feedback and explanations to strengthen your understanding of the subject matter.",
     mediaCaption: "Media: learner answers a question and receives feedback.",
+    videoSrc: "/videos/answer-feedback.webm",
   },
   {
     id: "results-history",
@@ -95,6 +98,7 @@ export const featureShowCaseItems: FeatureItem[] = [
     description:
       "Review your exam results and revisit previous attempts to better understand your performance.",
     mediaCaption: "Media: exam completion, results summary and exam history.",
+    videoSrc: "/videos/results-and-history.mp4",
   },
   {
     id: "saved-journal",
@@ -104,6 +108,7 @@ export const featureShowCaseItems: FeatureItem[] = [
       "Save questions you want to revisit and return to them as part of your ongoing learning journey.",
     mediaCaption:
       "Media: learner saves a question and opens their saved question journal.",
+    videoSrc: "/videos/saved-question-journal.webm",
   },
   {
     id: "resume-practice",
@@ -112,6 +117,7 @@ export const featureShowCaseItems: FeatureItem[] = [
     description:
       "Take a break when you need to and return to your unfinished practice exam without starting over.",
     mediaCaption: "Media: learner resumes an incomplete practice exam.",
+    videoSrc: "/videos/resuming-a-practice-exam.webm",
   },
   {
     id: "short-answer-ai",
@@ -122,6 +128,7 @@ export const featureShowCaseItems: FeatureItem[] = [
       "Explore written-response questions and receive AI-assisted feedback to support your understanding.",
     mediaCaption:
       "Media: learner submits a short answer and receives AI-assisted feedback.",
+    videoSrc: "/videos/short-answer-response-with-AI.mp4",
     disclaimer:
       "AI-assisted feedback is supporting guidance, not a guaranteed assessment. Not every question type is graded automatically.",
   },
@@ -196,31 +203,37 @@ export const faqItems: FAQItem[] = [
   },
 ];
 
-export const TeamMembers: TeamMember[] = [
+export const teamMembers: TeamMember[] = [
   {
-    name: "Elizabeth",
+    name: "Elizabeth Aferi",
     role: "Product Owner",
     workspaceContribution: "Product strategy, wireframes & creative direction",
+    linkedinUrl: "linkedin.com/in/elizabeth-aferi",
   },
   {
-    name: "Yang",
+    name: "Yangchen Dema",
     role: "Scrum Master",
-    workspaceContribution: "Sprint planning & Agile collaboration",
+    workspaceContribution:
+      "Scrum Master, agile delivery, metrics & workflow automation",
+    linkedinUrl: "https://www.linkedin.com/in/yangchendema/",
   },
   {
-    name: "Juan",
+    name: "Juan Guzman",
     role: "Developer",
     workspaceContribution: "Backend infrastructure & AI functionality",
+    linkedinUrl: "https://www.linkedin.com/in/juanguzman-dev/",
   },
   {
-    name: "Omo",
+    name: "John Ezekiel",
     role: "Developer",
     workspaceContribution: "Software engineering",
+    linkedinUrl: "https://www.linkedin.com/in/john-ezekiel-dev/",
   },
   {
-    name: "Lilla",
+    name: "Lilla Tóth",
     role: "Developer",
     workspaceContribution: "Front-end development & interface implementation",
+    linkedinUrl: "https://www.linkedin.com/in/lillatoth216/",
   },
 ];
 
