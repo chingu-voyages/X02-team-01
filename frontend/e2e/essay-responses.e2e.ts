@@ -288,11 +288,11 @@ test("keyboard entry, draft navigation and flags remain independent", async ({ p
   await expectSavedDraft(page, readAttempt, essay, draft);
   await expect(essayField(page)).toHaveCSS("font-size", "16px");
   await essayField(page).press("Tab");
-  await expect(answerControls(page).getByRole("button", { name: index === 0 ? "Next without submitting" : "Previous", exact: true })).toBeFocused();
-  const flag = page.getByRole("button", { name: "Flag for Review", exact: true });
+  await expect(answerControls(page).getByRole("button", { name: index === 0 ? "Bookmark question" : "Previous", exact: true })).toBeFocused();
+  const flag = page.getByRole("button", { name: "Bookmark question", exact: true });
   await flag.focus();
   await flag.press("Enter");
-  await expect(page.getByRole("button", { name: "Flagged for Review", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByRole("button", { name: "Bookmarked", exact: true })).toHaveAttribute("aria-pressed", "true");
   await answerControls(page).getByRole("button", { name: "Next without submitting", exact: true }).press("Enter");
   await expectCurrentQuestion(page, attempt.questions[index + 1]);
   await answerControls(page).getByRole("button", { name: "Previous", exact: true }).press("Enter");
@@ -479,7 +479,7 @@ test("pending submission blocks duplicate clicks, edits and navigation", async (
     release();
   }
   await expect(page.getByRole("status").filter({ hasText: "Answer submitted. Pending feedback." })).toBeVisible();
-  await expect(answerControls(page).getByRole("button", { name: "Next Question", exact: true })).toBeFocused();
+  await expect(answerControls(page).getByRole("button", { name: "Next question", exact: true })).toBeFocused();
   await page.unroute(url, handler);
   expect(requests).toBe(1);
 });
@@ -674,7 +674,7 @@ test("lost Finish confirmation recovers on retry and completed attempts stay rea
   await expect(page.getByRole("status").filter({ hasText: "Answer submitted. View results for feedback." })).toBeVisible();
   await expect(page.getByRole("button", { name: "Submit answer", exact: true })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Finish Exam", exact: true })).toHaveCount(0);
-  await expect(page.getByRole("button", { name: "Flag for Review", exact: true })).toBeDisabled();
+  await expect(page.getByRole("button", { name: "Bookmark question", exact: true })).toBeDisabled();
   const closedWrite = await page.request.post(responsePath(attempt, essay), { headers, data: { text_response: "After finish" } });
   expect(closedWrite.status()).toBe(409);
   await page.getByRole("button", { name: "View results", exact: true }).click();

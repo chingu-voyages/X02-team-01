@@ -171,7 +171,7 @@ function questionButton(
 ) {
   return navigator(page).getByRole("button", {
     name: `Question ${number}${
-      flagged ? ", flagged for review" : ""
+      flagged ? ", bookmarked" : ""
     }`,
     exact: true,
   });
@@ -231,8 +231,8 @@ async function expectLegend(page: Page) {
     "Unanswered",
     "Selected but unsubmitted",
     "Submitted",
-    "Flagged for review",
-    "Submitted + flagged",
+    "Bookmarked",
+    "Submitted and bookmarked",
     "Current question",
   ]) {
     await expect(
@@ -248,8 +248,8 @@ async function setFlag(
   await page
     .getByRole("button", {
       name: flagged
-        ? "Flag for Review"
-        : "Flagged for Review",
+        ? "Bookmark question"
+        : "Bookmarked",
       exact: true,
       pressed: !flagged,
     })
@@ -258,8 +258,8 @@ async function setFlag(
   await expect(
     page.getByRole("button", {
       name: flagged
-        ? "Flagged for Review"
-        : "Flag for Review",
+        ? "Bookmarked"
+        : "Bookmark question",
       exact: true,
       pressed: flagged,
     }),
