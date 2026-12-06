@@ -18,6 +18,13 @@ COPY alembic ./alembic
 # Package operational entry points, not development seed or benchmark scripts.
 COPY scripts/__init__.py scripts/run_short_answer_ai_worker.py scripts/bootstrap_admin.py ./scripts/
 
+
+# Normalize copied code permissions independently of the build context's umask.
+# Source remains root-owned and non-root runtimes need only read/traverse access.
+RUN find /app/app /app/alembic /app/scripts -type d -exec chmod 0755 {} + \
+    && find /app/app /app/alembic /app/scripts -type f -exec chmod a+r,go-w {} + \
+    && chmod 0644 /app/alembic.ini
+
 EXPOSE 8000
 
 # Run database migrations, then start the API.
