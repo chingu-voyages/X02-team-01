@@ -15,8 +15,8 @@ RUN pip install --no-cache-dir -r requirements-runtime.txt
 COPY app ./app
 COPY alembic.ini .
 COPY alembic ./alembic
-# Package only the AI worker entry point, not development seed or benchmark scripts.
-COPY scripts/__init__.py scripts/run_short_answer_ai_worker.py ./scripts/
+# Package operational entry points, not development seed or benchmark scripts.
+COPY scripts/__init__.py scripts/run_short_answer_ai_worker.py scripts/bootstrap_admin.py ./scripts/
 
 EXPOSE 8000
 
