@@ -1,6 +1,6 @@
 # Feature inventory
 
-**Baseline:** `357da1f` (`origin/dev`, 2026-12-05)
+**Baseline:** `7151880` (`origin/dev`, 2026-12-05)
 **Purpose:** map every major product capability to its JHEP ticket(s), implementation, documentation and verification evidence, so an incoming owner can find, assess and extend the system.
 
 **Status legend**
@@ -18,11 +18,11 @@ Every capability below should be treated as "deploy verification pending" until 
 | Area | Capabilities | State |
 |---|---|---|
 | Accounts and security | Registration, verification, login/logout, password reset, MFA, roles, promotion, session revocation, throttling | Implemented |
-| Learner journey | Catalog, exam selection, generation, sitting, flagging, navigation, autosave/recovery, submission, results, history, review, journal | Implemented |
-| Grading | Automatic MCQ, manual written grading, rubrics, grading permissions, history, provisional AI | Implemented; AI opt-in |
+| Learner journey | Catalog, exam selection, generation, sitting, bookmarking, navigation, autosave/recovery, submission, results, history, review, journal | Implemented |
+| Grading | Automatic MCQ, manual written grading, rubrics, grading permissions, history, provisional AI with per-question opt-in | Implemented; AI opt-in |
 | Question bank | Authoring, versioning, review/publish workflow, images, retirement, bulk import, bulk publish | Implemented |
 | Administration | Users/roles, catalog, practice exams, dashboard, reports, audit log | Implemented |
-| UX and platform | Landing page, styling, frontend architecture, security hardening, concurrency/performance, cleanup, CI/CD | Implemented; capacity work open |
+| UX and platform | Landing page, styling, frontend architecture, role identification, security hardening, concurrency/performance, load/stress suite, cleanup, CI/CD | Implemented; production capacity validation open |
 
 ---
 
@@ -52,7 +52,7 @@ Every capability below should be treated as "deploy verification pending" until 
 | Practice exam selection | JHEP-126 | `endpoints/learner_practice_exams.py`, `services/published_exam_service.py`; `frontend/src/features/exams/exam-selection` | [Exam generation](../exam-generation.md) | `test_learner_published_exams.py`, `test_exam_category_selection.py` |
 | Randomized generation and configuration | JHEP-32/34/36, JHEP-29 | `services/exam_service.py`; `repositories/` selection; `example/config` snapshots | [Exam generation](../exam-generation.md), [integration contract](../exam-integration-contract.md) | `test_exam_service.py`, `test_exam_api_hardening.py`, `test_exam_generation_concurrency.py` |
 | Exact exam question mix (MCQ/short/essay) | JHEP-225 | `practice_exams` counts, `exam_attempts` snapshots, selection service; `frontend/src/features/admin/exam-management` | [Question mix](../JHEP-225-exam-question-mix.md) | `test_exam_question_mix_api.py`, `test_exam_question_mix_unit.py`; `frontend/e2e/exam-question-mix.e2e.ts` |
-| Sitting, navigation, flags, indicators | JHEP-31, JHEP-104, JHEP-105, JHEP-106, JHEP-202 | `endpoints/exams.py`, `services/exam_attempt_service.py`; `frontend/src/app/exams/[attemptId]`, `frontend/src/features/exams` | [Integration contract](../exam-integration-contract.md) | `test_exam_flags.py`, `test_exam_attempt_actions.py`; `frontend/e2e/exam-navigation.e2e.ts`, `exam-flags.e2e.ts`, `exam-states.e2e.ts` |
+| Sitting, navigation, bookmarks, indicators | JHEP-31, JHEP-104, JHEP-105, JHEP-106, JHEP-202, JHEP-253 | `endpoints/exams.py`, `services/exam_attempt_service.py`; `frontend/src/app/exams/[attemptId]`, `frontend/src/features/exams/BookmarkQuestionButton.tsx` | [Integration contract](../exam-integration-contract.md) | `test_exam_flags.py`, `test_exam_attempt_actions.py`, `BookmarkQuestionButton.test.tsx`; `frontend/e2e/exam-navigation.e2e.ts`, `exam-flags.e2e.ts`, `exam-states.e2e.ts` |
 | Autosave, durable recovery, conflict handling | JHEP-89 | `exam_attempts.recovery_revision`, resume/recovery endpoints/services; `frontend/src/lib/exam-recovery*`, `frontend/e2e/exam-recovery-final.e2e.ts` | [Exam recovery](../exam-recovery.md), [Auth stabilization](../auth-browser-stabilization.md) | `test_exam_resume.py`, `test_exam_resume_db.py`, `test_exam_db_hardening.py`; recovery E2E |
 | Attempt isolation | JHEP-203 | `services/exam_attempt_service.py`, attempt schema/migration; frontend session boundaries | [Developer handoff](../developer-handoff.md) | `test_jhep203_attempt_isolation.py`, `test_jhep203_attempt_schema.py`; `frontend/e2e/exam-attempt-isolation.e2e.ts` |
 | Atomic final submission | JHEP-35, JHEP-235, JHEP-248 | `services/grading_service.py`, `exam_attempt_service.py` | [Grading](../grading.md) | `test_exam_submission_atomicity.py`, `test_exam_submission_concurrency.py`, `test_exam_results_concurrency.py` |
@@ -64,7 +64,7 @@ Every capability below should be treated as "deploy verification pending" until 
 | Consolidated review navigation | JHEP-237 | Frontend review/results composition; legacy navigation preserved | [Completed review](../completed-exam-review.md) | `frontend/e2e/completed-exam-review.e2e.ts`; review tests |
 | Attempt history | JHEP-199 | `endpoints/exams.py` history, `services/exam_attempt_service.py`; `frontend/src/features/exam-history` | [Exam history](../exam-attempt-history.md) | `test_exam_history_*`; `frontend/e2e/exam-history.e2e.ts` |
 | Answer journal | JHEP-200 | `endpoints/journal.py`, `services/journal_service.py`; `frontend/src/features/answer-journal` | [Answer journal](../jhep-200-answer-journal.md), [journal E2E](../jhep-200-answer-journal-e2e.md) | `test_journal_*`; `frontend/e2e-journal/answer-journal.e2e.ts` |
-| Saved questions | Journal/flagging foundation | `models/saved_question.py`; journal UI | [Answer journal](../jhep-200-answer-journal.md) | Journal tests |
+| Saved questions | Journal/bookmark foundation | `models/saved_question.py`; journal UI | [Answer journal](../jhep-200-answer-journal.md) | Journal tests |
 
 ---
 
@@ -75,10 +75,10 @@ Every capability below should be treated as "deploy verification pending" until 
 | Automatic MCQ grading | JHEP-35 | `services/grading_service.py`; strict multi-select matching | [Grading](../grading.md) | `test_grading_service.py`, `test_grading_orchestration.py` |
 | Manual grading console | JHEP-122, manual-grading queue PR #130 | `endpoints/manual_grading.py`, `services/manual_grading_service.py`; `frontend/src/features/admin/manual-grading` | [Grading](../grading.md) | `test_manual_grading_api.py`, concurrency/queue tests; frontend manual-grading tests |
 | Manual grade revision history | JHEP-122, JHEP-235 | `models/manual_grade_history.py`; atomic recalculation | [Grading](../grading.md) | `test_manual_grading_*`, submission atomicity tests |
-| Markdown model answers and rubrics | JHEP-121 | `models/text_answer_key.py`, `rubric_criterion.py`; authoring services | [Grading](../grading.md) | `test_rubric_authoring_service.py`, `test_essay_contract.py` |
+| Markdown model answers and rubrics | JHEP-121, JHEP-251 | `models/text_answer_key.py`, `rubric_criterion.py`; authoring services. Short-answer model answers are optional for manual grading and required for AI. | [Grading](../grading.md) | `test_rubric_authoring_service.py`, `test_essay_contract.py`, `test_admin_question_edit_api.py` |
 | Essay responses | JHEP-120 | `question_versions.question_type`, essay response handling; frontend essay UI | [Essay acceptance](../qa/JHEP-120-essay-acceptance.md) | `test_essay_responses_db.py`, `test_essay_type_migration.py`; `frontend/e2e/essay-responses.e2e.ts` |
 | Grading permissions and race handling | JHEP-192 | `services/manual_grading_service.py`, admin user service, audit | [Grading](../grading.md), [Administrator security](../administrator-security.md) | `test_manual_grading_permission_race.py` |
-| Provisional AI short-answer feedback | JHEP-194 (219–224), JHEP-234 | `backend/app/services/ai_grading/`, `endpoints/ai_feedback.py`, `scripts/run_short_answer_ai_worker.py`, `models/ai_*`; `frontend/src/features/ai-feedback` | [Feasibility](../jhep-194-ai-feasibility.md), [evaluator](../jhep-194-evaluator.md), [persistence](../jhep-194-persistence.md), [worker](../jhep-194-worker.md), [feedback API](../jhep-194-feedback-api.md), [frontend](../jhep-194-frontend.md), [screening](../jhep-194-screening.md), [QA](../jhep-194-browser-qa.md), [final QA](../jhep-194-final-qa.md), [Render](../jhep-194-render.md) | `test_short_answer_ai_*`; `frontend/e2e-ai/short-answer-ai.e2e.ts` |
+| Provisional AI short-answer feedback | JHEP-194 (219–224), JHEP-234, JHEP-252 | `backend/app/services/ai_grading/`, `endpoints/ai_feedback.py`, `scripts/run_short_answer_ai_worker.py`, `models/ai_*`; `question_versions.ai_assistance_enabled`; `frontend/src/features/ai-feedback` | [Feasibility](../jhep-194-ai-feasibility.md), [evaluator](../jhep-194-evaluator.md), [persistence](../jhep-194-persistence.md), [worker](../jhep-194-worker.md), [feedback API](../jhep-194-feedback-api.md), [frontend](../jhep-194-frontend.md), [screening](../jhep-194-screening.md), [QA](../jhep-194-browser-qa.md), [final QA](../jhep-194-final-qa.md), [Render](../jhep-194-render.md) | `test_short_answer_ai_*`; `frontend/e2e-ai/short-answer-ai.e2e.ts` |
 | AI disable/rollback safety | JHEP-194 | Flags, worker suspension, separate tables, spending ledger | [AI Render runbook](../jhep-194-render.md) | Worker/limits tests; deploy verification pending |
 | Grading concurrency and result consistency | JHEP-235, JHEP-237, JHEP-248 | Transaction/locking in grading services; concurrency tests | [Performance audit](../JHEP-248-performance-concurrency-audit.md) | `test_manual_grading_concurrency*`, `test_exam_results_concurrency.py`; Chromium concurrency E2E |
 
@@ -125,13 +125,14 @@ Every capability below should be treated as "deploy verification pending" until 
 | UI styling / Innovator-Lapis integration | JHEP-232, JHEP-195, PR #134 | Feature modules under `frontend/src/features`, shared components/styles | [Frontend architecture](../frontend-architecture.md) | Frontend tests/build; responsive E2E |
 | Frontend architecture and maintainability | JHEP-233, JHEP-247 | Feature-oriented modules, shared libs/hooks | [Frontend architecture](../frontend-architecture.md), [Developer handoff](../developer-handoff.md) | Lint/typecheck/build; architecture audit script (`frontend/scripts/audit-architecture.mjs`) |
 | Application stabilization | JHEP-207 | Auth/session/MFA fixes across backend/frontend | [Administrator security](../administrator-security.md) | Regression suites; browser journeys |
+| Console role identification | JHEP-254 | `frontend/src/components/layouts/ConsoleRoleBadge.tsx`, `Console.tsx` | — | `ConsoleRoleBadge.test.tsx`, `Console.test.tsx` |
 | Security hardening | JHEP-230 (Stories 1 and 2) | Backend headers/docs gating/throttle; frontend CSP/HSTS; dependency audit | [Security review](../security-review-2026-11-28.md), [Configuration](../configuration.md) | `test_security_hardening_api.py`; frontend tests; `npm audit` warning-only |
 | Concurrency hardening | JHEP-235 | Locks, revisions, atomic transactions across auth/exam/grading/question/import | [Developer handoff](../developer-handoff.md) | Concurrency test suites |
 | Question review workflow hardening | JHEP-236 | Review state machine, role rules, stale-revision protection, UI statuses | [Developer handoff](../developer-handoff.md) | Review workflow tests + E2E |
 | Consolidated exam review | JHEP-237 | Results/review composition, legacy navigation compatibility | [Completed review](../completed-exam-review.md) | Review E2E + concurrency tests |
 | Codebase cleanup and developer handoff | JHEP-247 | Service/module splits, runtime/dev dependency separation, logging, docs | [Developer handoff](../developer-handoff.md) | CI + full regression reported in PR |
 | Performance and concurrency audit | JHEP-248 | N+1 removal, SQL aggregation, reporting index, pool config, query-count tests | [Performance audit](../JHEP-248-performance-concurrency-audit.md) | 1,974 backend, 1,683 frontend, 15 Chromium tests reported; re-run on baseline |
-| Load/stress/endurance testing | JHEP-249 | Branch `test/JHEP-249-load-stress-reliability` only | [Performance audit](../JHEP-248-performance-concurrency-audit.md#remaining-production-readiness-work) | **Open — not merged** |
+| Load/stress/endurance testing | JHEP-249 | Reusable `performance/` k6 scenarios, synthetic seeds, request admission control (`core/request_admission.py`) | [Load/stress audit](../JHEP-249-performance-reliability-audit.md), [runner guide](../../performance/README.md) | Local campaign passed through 200 exam VUs; 500/1,000 exceeded latency thresholds; production validation pending |
 | README and project documentation | JHEP-164 | `README.md`, `docs/` | [README](../../README.md) | — |
 | CI/CD pipelines | JHEP-56, JHEP-176 | `.github/workflows/ci-*.yml`, `cd-publish.yml`, `cd-deployment-status.yml` | [Environments](./environments.md#7-deployment-tracking-and-release-mechanics) | Workflow runs; live service IDs to verify |
 | Deployment migration-head recovery | PR #111, JHEP-248 | Migration graph merges, head checks | [Developer handoff](../developer-handoff.md) | `test_deployment_migration_graph.py`, essay migration graph tests |
@@ -157,7 +158,7 @@ Every capability below should be treated as "deploy verification pending" until 
 | JHEP-89 | Exam recovery | [Exam recovery](../exam-recovery.md), recovery tests/E2E |
 | JHEP-99 | Registration form compatibility | Auth UI/tests |
 | JHEP-102 | Email provider decision | Configuration docs, email service |
-| JHEP-104 | Flag practice questions | Exam flag model/endpoint/UI/E2E |
+| JHEP-104 | Flag/bookmark practice questions | Exam flag/bookmark model/endpoint/UI/E2E; terminology updated by JHEP-253 |
 | JHEP-105 | Numbered question navigator | Exam navigation UI/E2E |
 | JHEP-106 | Question state indicators | Exam state UI/tests |
 | JHEP-109 | TOTP MFA | MFA service/models/tests/docs |
@@ -210,7 +211,11 @@ Every capability below should be treated as "deploy verification pending" until 
 | JHEP-237 | Consolidated exam review | Results/review composition/tests/E2E |
 | JHEP-247 | Codebase cleanup and developer handoff | Service/module splits, dependency split, logging, [developer handoff](../developer-handoff.md) |
 | JHEP-248 | Performance/concurrency audit | Reporting index, aggregation, pool config, tests, [audit](../JHEP-248-performance-concurrency-audit.md) |
-| JHEP-249 | Load/stress/reliability | Branch only — **open**, not merged |
+| JHEP-249 | Load/stress/reliability | `performance/` k6 suite, synthetic seeds, request admission control, [audit](../JHEP-249-performance-reliability-audit.md) |
+| JHEP-251 | Optional short-answer model answers | Nullable `text_answer_keys.expected_answer`, authoring validation/UI, tests |
+| JHEP-252 | Configurable per-question AI assistance | `question_versions.ai_assistance_enabled`, migration, AI eligibility checks, authoring UI, tests |
+| JHEP-253 | Bookmark terminology/placement | `BookmarkQuestionButton.tsx`, exam card/navigation updates, tests |
+| JHEP-254 | Console role identification | `ConsoleRoleBadge.tsx`, console header updates, tests |
 
 PR-only work without a JHEP ticket in the subject includes the manual-grading queue enhancements (#130), auth/learner UI stabilization (#120), pill spacing (#134), and Render migration-head fixes (#111). Treat the PR history as the authoritative change log.
 
@@ -220,7 +225,7 @@ PR-only work without a JHEP ticket in the subject includes the manual-grading qu
 
 | Item | State | Notes |
 |---|---|---|
-| JHEP-249 load/stress/endurance suite | Branch `test/JHEP-249-load-stress-reliability`; not merged | Production capacity remains unproven; JHEP-248 explicitly lists load/stress/spike/endurance, resource sizing, HTTP connection exhaustion, production plans, monitoring and mobile verification as remaining |
+| Production capacity validation | Open | The local JHEP-249 suite is merged, but production-equivalent sizing, multi-worker enablement, shared throttling, real-provider AI load, monitoring, and mobile verification remain outstanding. See the [load/stress audit](../JHEP-249-performance-reliability-audit.md#production-recommendations-and-limitations) |
 | Shared/distributed auth throttling | Not implemented | Current limiter is process-local; required before scaling API instances |
 | Self-service MFA reset / encryption-key rotation | Not implemented | Operator-assisted recovery only |
 | Administrator demotion | Not implemented in UI | Promotion is one-way in the current UI/flow |

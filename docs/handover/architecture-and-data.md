@@ -1,6 +1,6 @@
 # Architecture and data model
 
-**Baseline:** `357da1f` (`origin/dev`, 2026-12-05)
+**Baseline:** `7151880` (`origin/dev`, 2026-12-05)
 **Companion documents:** [Developer onboarding](./developer-onboarding.md), [Wiring and integrations](./wiring-and-integrations.md), [Implementation reference](../developer-handoff.md), [API contract](../CONTRACT_API_JSON.md), [Question schema](../question-schema.md), [Configuration](../configuration.md), [Feature inventory](./feature-inventory.md)
 
 This guide explains how the deployed system fits together and how durable data is modelled. It is a map, not a replacement for the source. When code and this document disagree, the code on the current release commit wins; update this document in the same change.
@@ -56,6 +56,8 @@ flowchart LR
 The frontend never embeds the backend URL by default. Browser requests go to the same origin under `/api/v1/*`; the Next.js route handler reads `BACKEND_PROXY_TARGET` per request and forwards to FastAPI. This is deliberate: Render does not pass runtime env vars into Docker builds, so build-time rewrites would be unreliable.
 
 The AI worker is optional and disabled unless explicitly opted in. It is **not** started by the web API and is not tracked by the deployment-status workflow.
+
+All `/api/v1` routes also pass through a process-local async admission limit in `backend/app/core/request_admission.py`. Slots are derived from the database pool and capped at 20 per runtime; after five seconds of waiting the API returns `503` with `{"code":"SERVER_BUSY",...}` and `Retry-After: 1`. This protects the connection pool but is not a distributed rate limit.
 
 ---
 
@@ -209,6 +211,7 @@ Manual grading remains authoritative; AI never issues a final grade
 ```
 
 - Activation requires matching `AI_SHORT_ANSWER_ENABLED=true` and `AI_SHORT_ANSWER_START_AT` on API and worker.
+- A short-answer version is eligible only when `ai_assistance_enabled=true`, it is approved, and its model answer is non-empty. The model answer is optional for manual grading but required for AI evaluation.
 - `OPENAI_API_KEY` belongs on the worker only; use a restricted key with its own spending limit.
 - An interrupted claim is not automatically retried by the current worker; manual grading remains available.
 - AI data lives in `short_answer_ai_evaluations` (and dispatch/budget ledger in `short_answer_ai_dispatches`), separate from `exam_question_grades`.
@@ -253,7 +256,7 @@ The frontend architecture guide describes a longer-term target structure; not ev
 | `backend/app/api/v1/router.py` | Mounts auth, categories, questions, exams, review, admin, audit, grading, imports, dashboard, journal, AI feedback |
 | `backend/app/api/v1/endpoints/` | HTTP contracts and dependencies |
 | `backend/app/api/deps.py` | Current-user, role and permission dependencies |
-| `backend/app/core/` | Settings, JWT/password/MFA primitives, roles |
+| `backend/app/core/` | Settings, JWT/password/MFA primitives, roles, request admission |
 | `backend/app/db/session.py` | Engine/session factory with pool pre-ping and configurable limits |
 | `backend/app/models/` | SQLModel tables (see ERD) |
 | `backend/app/schemas/` | Request/response validation |
@@ -328,9 +331,9 @@ erDiagram
 | `certifications` | Top-level exam subject | unique code, passing threshold, feedback mode, publication flag |
 | `categories` | Grouping within a certification | `certification_id`, name, publication flag |
 | `questions` | Question identity and ownership | `certification_id`, logical `category_id`, difficulty, `created_by_id` |
-| `question_versions` | Immutable-ish content revision | `question_id`, version number, text/type, review status, publication status, flag, submitted/reviewed users and notes |
+| `question_versions` | Immutable-ish content revision | `question_id`, version number, text/type, review status, publication status, flag, short-answer `ai_assistance_enabled`, submitted/reviewed users and notes |
 | `answer_options` | MCQ choices | `question_version_id`, text, correct flag, position |
-| `text_answer_keys` | Written-answer model answer | `question_version_id`, expected answer, max points, criteria markdown |
+| `text_answer_keys` | Written-answer model answer | `question_version_id`, optional expected answer (required for AI, optional for manual grading), max points, criteria markdown |
 | `rubric_criteria` | Per-version scoring rubric | `question_version_id`, position, name, points |
 | `question_images` | Version-scoped media metadata | `question_version_id`, private `storage_key`, alt text, media type, position |
 | `practice_exams` | Configurable exam definition | `certification_id`, logical `category_id`, question/short-answer/essay counts, status |
@@ -371,7 +374,7 @@ Do not add cascading FKs to these without analysing historical retention and aud
 3. **Optimistic concurrency.** Autosave uses `recovery_revision`; admin/question review and exam configuration use their own expected-state checks. Stale writes conflict rather than overwrite.
 4. **Atomic outcomes.** Final exam submission, grading recalculation, import commit, audit registration, and promotion/revocation are transaction-coordinated. Partial success must not be reported as success.
 5. **Manual grade history is append-only.** Corrections add a `revised` row; they do not erase the prior grade record.
-6. **AI is separate and provisional.** AI feedback lives in its own tables and never mutates final grades. Provider claim/reservation commits before the call.
+6. **AI is separate and provisional.** A short-answer version must opt in with `ai_assistance_enabled`; AI feedback lives in its own tables and never mutates final grades. A non-empty model answer is required for AI but optional for manual grading. Provider claim/reservation commits before the call.
 7. **Images are immutable objects.** Replacement creates a new key; delete only when no stored row references the object. Never expose raw storage keys in API responses.
 8. **Audit integrity.** An uncertain commit must be verified before retry; do not generate fabricated outcomes.
 9. **Import staging.** Preview state, issue order, duplicate fingerprints, and commit/publish boundaries are part of the contract.

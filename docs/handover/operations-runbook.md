@@ -1,6 +1,6 @@
 # Operations runbook
 
-**Baseline:** `357da1f` (`origin/dev`, 2026-12-05)
+**Baseline:** `7151880` (`origin/dev`, 2026-12-05)
 **Audience:** whoever operates the deployed environments
 **Prerequisite:** complete [environments](./environments.md) first. Several commands below need real hostnames, service IDs and provider access that are still **TBC**.
 

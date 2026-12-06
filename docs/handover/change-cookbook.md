@@ -1,6 +1,6 @@
 # Change cookbook
 
-**Baseline:** `357da1f` (`origin/dev`, 2026-12-05)
+**Baseline:** `7151880` (`origin/dev`, 2026-12-05)
 **Purpose:** practical recipes for the changes a new maintainer is most likely to make.
 
 Read [wiring and integrations](./wiring-and-integrations.md) first for the request flow and process boundaries. Preserve the invariants in [developer-handoff](../developer-handoff.md#3-critical-invariants).
@@ -111,7 +111,8 @@ Preserve:
 - atomic submission/result updates;
 - manual grade history;
 - pinned question versions and snapshots;
-- the rule that AI feedback is provisional and manual grading is authoritative.
+- the rule that AI feedback is provisional and manual grading is authoritative;
+- the per-version `ai_assistance_enabled` opt-in and the requirement for a non-empty model answer before AI evaluation.
 
 Add focused service/API tests plus concurrency tests where the change can race. Update [grading](../grading.md), the API contract, and the feature inventory. Do not backfill historical final grades without an explicit, approved data migration.
 

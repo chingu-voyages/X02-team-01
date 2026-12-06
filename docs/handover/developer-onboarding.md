@@ -1,6 +1,6 @@
 # Developer onboarding
 
-**Baseline:** `357da1f` (`origin/dev`, 2026-12-05)
+**Baseline:** `7151880` (`origin/dev`, 2026-12-05)
 **Audience:** a developer who needs to run, understand, change, and verify JHEP
 **Goal:** get from a clean checkout to a working local system and a safe first change without needing the original team.
 
@@ -211,6 +211,8 @@ npx playwright test --workers=1
 ```
 
 Never point seed scripts, integration tests, or browser suites at a deployed environment. The default Playwright setup seeds disposable local data and expects the local API on port `8010` and frontend on port `3030`.
+
+Optional load/stress scenarios live in the [performance runner guide](../../performance/README.md). They require the isolated `jhep249-*` Docker resources and synthetic data; never target a deployed environment.
 
 ---
 

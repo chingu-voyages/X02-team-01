@@ -1,6 +1,6 @@
 # Environments and configuration
 
-**Baseline:** `357da1f` (`origin/dev`, 2026-12-05)
+**Baseline:** `7151880` (`origin/dev`, 2026-12-05)
 **Status:** local environment is documented; **development/production live facts are incomplete**. The deployment owner must complete section 9 before this document is authoritative.
 
 This guide is the environment inventory for the handover. It records variable **names** and verification steps, never secret values. For the full variable reference, see [Configuration and secrets](../configuration.md).

@@ -1,6 +1,6 @@
 # Wiring and integrations
 
-**Baseline:** `357da1f` (`origin/dev`, 2026-12-05)
+**Baseline:** `7151880` (`origin/dev`, 2026-12-05)
 **Purpose:** explain how requests, authentication, persistence, and optional providers connect, and where to wire a new capability.
 
 This describes the application contract. Live URLs, provider workspaces, production values, backups, and deployment mechanics belong to the deployment owner and are recorded in [environments](./environments.md) and the [operations runbook](./operations-runbook.md).
@@ -24,6 +24,8 @@ flowchart LR
 ```
 
 The Next.js app never calls a public backend hostname from the browser. Browser requests go to the same origin under `/api/v1/*`; the catch-all route in `frontend/src/app/api/v1/[...path]/route.ts` forwards them to `BACKEND_PROXY_TARGET` at request time. Do not replace this with a build-time rewrite or `NEXT_PUBLIC_API_URL`.
+
+FastAPI applies process-local admission control to every `/api/v1` route through `backend/app/core/request_admission.py`. The async slot count is based on the database pool and capped at 20 per runtime; a request that waits more than five seconds gets `503` with `SERVER_BUSY` and `Retry-After: 1`. This is not a distributed limit, so multi-worker or multi-instance deployment still needs shared throttling.
 
 ---
 
@@ -119,6 +121,7 @@ It processes committed short-answer responses outside the web request path. Keep
 - AI feedback is **provisional**. Manual grading remains authoritative.
 - Do not run migrations from the worker.
 - Activation requires matching API/worker flags and a valid start timestamp.
+- Each short-answer version must opt in with `ai_assistance_enabled`; it must also be approved and have a non-empty model answer. The model answer is optional for manual grading but required for AI.
 - The worker reserves claims and budget before provider calls; interrupted claims are not automatically retried by the current implementation.
 - Spend limits and provider keys are worker-only concerns. Never expose them to the frontend.
 - Keep AI disabled or suspended until explicitly approved.

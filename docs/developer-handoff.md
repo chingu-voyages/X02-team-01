@@ -1,6 +1,6 @@
 # Implementation reference
 
-**Baseline:** `357da1f` (`origin/dev`, 2026-12-05)
+**Baseline:** `7151880` (`origin/dev`, 2026-12-05)
 **Purpose:** the implementation map and non-negotiable invariants for maintainers.
 
 Start with [developer onboarding](./handover/developer-onboarding.md) to run the system, [wiring and integrations](./handover/wiring-and-integrations.md) to understand connections, and the [change cookbook](./handover/change-cookbook.md) for common tasks.
@@ -19,7 +19,7 @@ Start with [developer onboarding](./handover/developer-onboarding.md) to run the
 | `app/api/v1/endpoints/` | HTTP contracts, route dependencies and request handling |
 | `app/api/v1/router.py` | Route-group registration |
 | `app/api/deps.py` | Authentication, role and MFA dependencies |
-| `app/core/` | Settings and shared security primitives |
+| `app/core/` | Settings, shared security primitives, and request admission control |
 | `app/db/session.py` | Engine with connection pre-ping; request-scoped sessions |
 | `app/models/` | Persisted domain models |
 | `app/schemas/` | Request and response validation |
@@ -75,7 +75,7 @@ Backend dependency manifests separate runtime dependencies (`requirements-runtim
 - **Auditing:** `app/api/audit_route.py` and `app/services/audit_action_service.py` coordinate the explicitly registered atomic audit actions. Endpoint identity includes module and function name. Do not casually relocate audited handlers or independently commit business work. An uncertain commit must never be reported as a confirmed rollback or generate a fabricated failure event. See [audit log](JHEP-111-audit-log.md).
 - **Imports:** Preserve coherent preview state, issue order, duplicate fingerprints, role restrictions, and commit/publish transaction boundaries. See [import specification](question-import/SPECIFICATION-v2.md).
 - **Frontend mutations:** Preserve session generation boundaries, operation locks and stale-response guards. Refactoring a controller must not re-enable double submissions or let old responses overwrite a newer session. Conflict recovery should reload authoritative data, not guess a result.
-- **AI grading:** Preserve claim and budget reservation commits before provider calls; interrupted claims are not retried by the current worker. Keep provisional feedback separate from final grading. See [worker design](jhep-194-worker.md) and [grading](grading.md).
+- **AI grading:** Preserve claim and budget reservation commits before provider calls; interrupted claims are not retried by the current worker. Keep provisional feedback separate from final grading. AI eligibility is per short-answer version (`ai_assistance_enabled`), and a non-empty model answer is required for AI even though it is optional for manual grading. See [worker design](jhep-194-worker.md) and [grading](grading.md).
 
 ---
 
@@ -83,7 +83,7 @@ Backend dependency manifests separate runtime dependencies (`requirements-runtim
 
 | Follow-up | Why it matters |
 | --- | --- |
-| Capacity/load/stress testing | Determine actual safe concurrency and deployment sizing before January onboarding; not established by this cleanup. |
+| Production capacity validation | The local JHEP-249 suite is merged, but production-equivalent sizing, multi-worker enablement, and shared throttling still need validation before relying on higher concurrency. |
 | Multi-instance authentication throttling | Current limiter is process-local. Shared admission/reservation semantics are needed before scaling API workers/instances. |
 | Dependency reproducibility | Backend requirements are not fully pinned; introduce a reviewed locking strategy and test upgrades separately. |
 | Media commit/refresh failure edge | Verify whether a failed ORM refresh after a successful database commit can incorrectly trigger object cleanup; add fault-injection coverage before altering persistence. |
@@ -103,6 +103,7 @@ These items are not claimed resolved by JHEP-247. Evaluate production-impacting 
 - [Frontend architecture target](frontend-architecture.md), [administrator security](administrator-security.md), [security review](security-review-2026-11-28.md)
 - [Exam generation](exam-generation.md), [integration contract](exam-integration-contract.md), [recovery](exam-recovery.md), [completed review](completed-exam-review.md)
 - [Grading](grading.md), [AI worker](jhep-194-worker.md), [AI deployment](jhep-194-render.md)
+- [Performance/concurrency audit](JHEP-248-performance-concurrency-audit.md), [load/stress audit](JHEP-249-performance-reliability-audit.md), [performance runner](../performance/README.md)
 - [Question import specification](question-import/SPECIFICATION-v2.md), [audit log](JHEP-111-audit-log.md), [bulk import audit](JHEP-111-bulk-import-audit.md)
 
 Keep this guide current when service boundaries, transaction rules, or critical invariants change. Feature-specific contracts and source code remain the detailed references.

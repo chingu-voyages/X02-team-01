@@ -8515,6 +8515,11 @@
             "type": "boolean",
             "title": "Allows Multiple Answers"
           },
+          "ai_assistance_enabled": {
+            "type": "boolean",
+            "title": "Ai Assistance Enabled",
+            "default": false
+          },
           "explanation": {
             "anyOf": [
               {
@@ -8846,6 +8851,17 @@
             "title": "Allows Multiple Answers",
             "default": false
           },
+          "ai_assistance_enabled": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ai Assistance Enabled"
+          },
           "explanation": {
             "anyOf": [
               {
@@ -9014,6 +9030,17 @@
             "type": "boolean",
             "title": "Allows Multiple Answers",
             "default": false
+          },
+          "ai_assistance_enabled": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ai Assistance Enabled"
           },
           "explanation": {
             "anyOf": [

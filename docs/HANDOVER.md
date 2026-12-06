@@ -1,7 +1,7 @@
 # Project handover — The Job Hackers Practice Exam Engine
 
 **Repository:** [chingu-voyages/X02-team-01](https://github.com/chingu-voyages/X02-team-01)
-**Handover baseline:** `357da1f` (`origin/dev`, 2026-12-05)
+**Handover baseline:** `7151880` (`origin/dev`, 2026-12-05)
 **Audience:** incoming maintainers and the client/deployment owner
 **Status:** application and maintenance guidance are documented; **live deployment facts must be completed by the deployment owner**.
 
@@ -79,6 +79,7 @@ Full component, request-flow, ERD, and glossary detail: [architecture and data](
 | `frontend/` | Next.js app, feature modules, shared components, API proxy, Vitest/Playwright suites |
 | `docs/` | Product, API, security, feature, and handover documentation |
 | `.github/workflows/` | CI, production image publishing, and deployment verification |
+| `performance/` | Isolated k6 load/stress scenarios and synthetic seed scripts; never target deployed data |
 | `compose.yaml` | Local PostgreSQL 17 + Mailpit only (not the full application stack) |
 | `render.yaml` | Generic Render blueprint; **not** proof of the live workspace |
 | `.env.example`, `frontend/.env.example` | Local configuration templates (no secrets) |
@@ -136,12 +137,12 @@ Non-negotiable rules:
 
 | Area | State at this baseline |
 |---|---|
-| Application code | Feature-complete for the documented scope on `origin/dev` at `357da1f` |
+| Application code | Feature-complete for the documented scope on `origin/dev` at `7151880` |
 | Automated tests | Extensive backend, frontend, and E2E coverage; re-run on the final commit |
 | CI | Backend lint/format/test, PostgreSQL integration, frontend lint/typecheck/test/build, Docker builds |
 | Deployment | **Incomplete** — `render.yaml`, the README, and the deployment-status workflow disagree |
 | Backups / disaster recovery | **Not verified** — provider plan, retention, restore test, and RTO/RPO are TBC |
-| Capacity / load | **Not established** — correctness and concurrency are covered; HTTP capacity is not |
+| Capacity / load | **Local baseline only** — JHEP-249 load/stress/reliability suite is merged; production sizing and multi-worker validation remain open |
 | Account ownership transfer | **Open** — GitHub, Render, database, R2, email, AI, and project-board access must be transferred |
 | Security | OWASP review, headers, MFA, throttling, session revocation, and audit trails are implemented; see [security review](./security-review-2026-11-28.md) |
 | Monitoring / alerting | **Not included** — add provider metrics, alerts, log retention, and worker health checks |
@@ -210,7 +211,8 @@ Acceptance is complete only when the new owner can independently run the applica
 - [Environments](./handover/environments.md) — environment matrix, variable inventory, deployment-owner fill-in form.
 - [Operations runbook](./handover/operations-runbook.md) — deploy, rollback, backup/restore, rotation, incidents.
 - [AI deployment](./jhep-194-render.md) — worker deployment and activation.
-- [Performance/concurrency audit](./JHEP-248-performance-concurrency-audit.md) — evidence and remaining production-readiness work.
+- [Performance/concurrency audit](./JHEP-248-performance-concurrency-audit.md) — optimization evidence and remaining production-readiness work.
+- [Load/stress/reliability audit](./JHEP-249-performance-reliability-audit.md) — local capacity campaign, request-admission fix, limits, and production recommendations.
 
 ---
 

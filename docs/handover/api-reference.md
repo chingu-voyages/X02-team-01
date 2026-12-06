@@ -1,6 +1,6 @@
 # API reference
 
-**Baseline:** `357da1f` (`origin/dev`, 2026-12-05)
+**Baseline:** `7151880` (`origin/dev`, 2026-12-05)
 **Machine-readable spec:** [`docs/openapi.json`](../openapi.json)
 **Narrative contract:** [CONTRACT_API_JSON.md](../CONTRACT_API_JSON.md)
 
