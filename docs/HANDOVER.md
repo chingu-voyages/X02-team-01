@@ -28,6 +28,7 @@ The feature-level map is in the [feature inventory](./handover/feature-inventory
 | If you need to… | Read |
 |---|---|
 | Run the system locally | [Developer onboarding](./handover/developer-onboarding.md) |
+| Install on a client-owned Linux server | [Portable deployment](./portable-deployment.md), [external integrations](./docker-integrations.md), [administrator bootstrap and recovery](./docker-recovery.md) |
 | Understand how requests, auth, data, and providers connect | [Wiring and integrations](./handover/wiring-and-integrations.md) |
 | Make a safe change | [Change cookbook](./handover/change-cookbook.md) |
 | Find the code for a feature | [Feature inventory](./handover/feature-inventory.md) and [implementation map](./developer-handoff.md#1-where-to-make-changes) |
@@ -81,6 +82,7 @@ Full component, request-flow, ERD, and glossary detail: [architecture and data](
 | `.github/workflows/` | CI, production image publishing, and deployment verification |
 | `performance/` | Isolated k6 load/stress scenarios and synthetic seed scripts; never target deployed data |
 | `compose.yaml` | Local PostgreSQL 17 + Mailpit only (not the full application stack) |
+| `compose.production.yaml`, `proxy/`, `deploy/` | Standalone Docker deployment, HTTPS reverse proxy, configuration template and database recovery helpers |
 | `render.yaml` | Generic Render blueprint; **not** proof of the live workspace |
 | `.env.example`, `frontend/.env.example` | Local configuration templates (no secrets) |
 
@@ -138,10 +140,10 @@ Non-negotiable rules:
 | Area | State at this baseline |
 |---|---|
 | Application code | Feature-complete for the documented scope on `origin/dev` at `7151880` |
-| Automated tests | Extensive backend, frontend, and E2E coverage; re-run on the final commit |
+| Automated tests | Initial Chromium suite: 69 passed, 9 failed, 1 did not run; 8 bookmark scenarios passed on targeted rerun, then both image-import scenarios passed with isolated R2. Re-run against the final approved commit. See [portable deployment](./portable-deployment.md#verification-and-release-gates). |
 | CI | Backend lint/format/test, PostgreSQL integration, frontend lint/typecheck/test/build, Docker builds |
-| Deployment | **Incomplete** — `render.yaml`, the README, and the deployment-status workflow disagree |
-| Backups / disaster recovery | **Not verified** — provider plan, retention, restore test, and RTO/RPO are TBC |
+| Deployment | Standalone Docker stack verified locally (JHEP-250); public HTTPS, live Render inventory, client server and approved release remain to be verified |
+| Backups / disaster recovery | Disposable Docker backup/restore drill passed (JHEP-250); provider backups, off-host retention, production restore and RTO/RPO remain TBC |
 | Capacity / load | **Local baseline only** — JHEP-249 load/stress/reliability suite is merged; production sizing and multi-worker validation remain open |
 | Account ownership transfer | **Open** — GitHub, Render, database, R2, email, AI, and project-board access must be transferred |
 | Security | OWASP review, headers, MFA, throttling, session revocation, and audit trails are implemented; see [security review](./security-review-2026-11-28.md) |
@@ -153,7 +155,7 @@ The detailed technical follow-up list is in [developer-handoff](./developer-hand
 
 ## 8. Deployment boundary
 
-This handover explains the **application contract**: what the code expects, how it is wired, and how to verify it locally. It does not claim what the live infrastructure is.
+This handover explains the **application contract**: what the code expects, how it is wired, and how to verify it locally. It does not claim what the live infrastructure is. The [portable deployment guide](./portable-deployment.md) is the provider-independent installation path; Render remains a separate existing hosting option.
 
 The deployment owner must complete:
 
