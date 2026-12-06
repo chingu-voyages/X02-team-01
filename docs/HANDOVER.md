@@ -29,6 +29,7 @@ The feature-level map is in the [feature inventory](./handover/feature-inventory
 |---|---|
 | Run the system locally | [Developer onboarding](./handover/developer-onboarding.md) |
 | Install on a client-owned Linux server | [Portable deployment](./portable-deployment.md), [external integrations](./docker-integrations.md), [administrator bootstrap and recovery](./docker-recovery.md) |
+| Plan hosting costs and interpret tested capacity | [Hosting and costs](./hosting-and-operating-costs.md), [performance summary](./stakeholder-performance-summary.md) |
 | Understand how requests, auth, data, and providers connect | [Wiring and integrations](./handover/wiring-and-integrations.md) |
 | Make a safe change | [Change cookbook](./handover/change-cookbook.md) |
 | Find the code for a feature | [Feature inventory](./handover/feature-inventory.md) and [implementation map](./developer-handoff.md#1-where-to-make-changes) |
