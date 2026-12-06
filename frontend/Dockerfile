@@ -26,6 +26,11 @@ COPY --from=builder /app/public ./public
 COPY --from=builder --chown=nextjs:nodejs /app/.next/standalone ./
 COPY --from=builder --chown=nextjs:nodejs /app/.next/static ./.next/static
 
+# Normalize copied runtime permissions independently of the build context.
+# Keep the nextjs runtime user and preserve executable file bits.
+RUN find /app -type d -exec chmod 0755 {} + \
+    && find /app -type f -exec chmod a+r,go-w {} +
+
 USER nextjs
 EXPOSE 3000
 

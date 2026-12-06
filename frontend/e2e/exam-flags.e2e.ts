@@ -88,7 +88,7 @@ async function expectQuestion(page: Page, attempt: ExamCreatedResponse, number: 
 function questionButton(page: Page, number: number, flagged = false) {
   return page.getByRole("navigation", { name: "Question navigation", exact: true })
     .getByRole("button", {
-      name: `Question ${number}${flagged ? ", flagged for review" : ""}`,
+      name: `Question ${number}${flagged ? ", bookmarked" : ""}`,
       exact: true,
     });
 }
@@ -109,7 +109,7 @@ async function setFlag(
   keyboard = false,
 ) {
   const button = page.getByRole("button", {
-    name: flagged ? "Flag for Review" : "Flagged for Review",
+    name: flagged ? "Bookmark question" : "Bookmarked",
     exact: true,
     pressed: !flagged,
   });
@@ -134,7 +134,7 @@ async function setFlag(
     flagged_for_review: flagged,
   });
   await expect(page.getByRole("button", {
-    name: flagged ? "Flagged for Review" : "Flag for Review", exact: true, pressed: flagged,
+    name: flagged ? "Bookmarked" : "Bookmark question", exact: true, pressed: flagged,
   })).toBeEnabled();
 }
 
@@ -257,7 +257,7 @@ test.describe("JHEP-104 flag and unflag questions", () => {
     const nav = mobileNavigation(page);
     await expect(nav.trigger).toBeVisible();
     await nav.expectClosed();
-    await expect(page.getByRole("button", { name: "Flag for Review", exact: true, pressed: false })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Bookmark question", exact: true, pressed: false })).toBeVisible();
     await firstOption(page).click();
     await setFlag(page, attempt, 1, true);
     await nav.open();
@@ -282,7 +282,7 @@ test.describe("JHEP-104 flag and unflag questions", () => {
     await page.route(endpoint, async (route) => {
       await route.fulfill({ status: 503, contentType: "application/json", body: JSON.stringify({ detail: "Unable to save review flag" }) });
     }, { times: 1 });
-    const flaggedButton = page.getByRole("button", { name: "Flagged for Review", exact: true, pressed: true });
+    const flaggedButton = page.getByRole("button", { name: "Bookmarked", exact: true, pressed: true });
     await flaggedButton.click();
     const flagError = page.getByRole("alert").filter({ hasText: "Unable to save review flag" });
     await expect(flagError).toHaveText("Unable to save review flag");

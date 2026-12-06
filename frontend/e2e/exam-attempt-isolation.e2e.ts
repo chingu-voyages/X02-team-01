@@ -115,7 +115,7 @@ async function expectQuestion(page: Page, attempt: ExamCreatedResponse, number: 
 
 async function navigate(page: Page, attempt: ExamCreatedResponse, number: number, flagged = false) {
   await page.getByRole("navigation", { name: "Question navigation", exact: true })
-    .getByRole("button", { name: `Question ${number}${flagged ? ", flagged for review" : ""}`, exact: true })
+    .getByRole("button", { name: `Question ${number}${flagged ? ", bookmarked" : ""}`, exact: true })
     .click();
   await expectQuestion(page, attempt, number);
 }
@@ -147,7 +147,7 @@ async function flag(page: Page, attempt: ExamCreatedResponse, number: number) {
   const endpoint = `/api/v1/exams/${attempt.attempt_id}/questions/${attempt.questions[number - 1].id}/flag`;
   const [response] = await Promise.all([
     page.waitForResponse((response) => new URL(response.url()).pathname === endpoint && response.request().method() === "PUT"),
-    page.getByRole("button", { name: "Flag for Review", exact: true }).click(),
+    page.getByRole("button", { name: "Bookmark question", exact: true }).click(),
   ]);
   expect(response.ok(), "save flag").toBe(true);
   expect(await response.json()).toMatchObject({
@@ -155,7 +155,7 @@ async function flag(page: Page, attempt: ExamCreatedResponse, number: number) {
     question_version_id: attempt.questions[number - 1].id,
     flagged_for_review: true,
   });
-  await expect(page.getByRole("button", { name: "Flagged for Review", exact: true })).toBeEnabled();
+  await expect(page.getByRole("button", { name: "Bookmarked", exact: true })).toBeEnabled();
 }
 
 async function readAttempt(page: Page, headers: Headers, attempt: ExamCreatedResponse): Promise<ExamAttempt> {
@@ -232,7 +232,7 @@ test("JHEP-203: identical published exam configurations keep independent attempt
   await navigate(page, programming, matchingNumber);
   await expect(radio(page, true)).not.toBeChecked();
   await expect(radio(page, false)).not.toBeChecked();
-  await expect(page.getByRole("button", { name: "Flag for Review", exact: true })).toBeEnabled();
+  await expect(page.getByRole("button", { name: "Bookmark question", exact: true })).toBeEnabled();
   await answer(page, programming, matchingNumber, false);
   await navigate(page, programming, 3);
   await expectSavedPosition(page, headers, programming, 3);
@@ -255,7 +255,7 @@ test("JHEP-203: identical published exam configurations keep independent attempt
   await navigate(page, data, 1, true);
   await expect(radio(page, true)).toBeChecked();
   await expect(radio(page, true)).toBeDisabled();
-  await expect(page.getByRole("button", { name: "Flagged for Review", exact: true })).toBeEnabled();
+  await expect(page.getByRole("button", { name: "Bookmarked", exact: true })).toBeEnabled();
 
   for (const number of [2, 3]) {
     await navigate(page, data, number);
@@ -285,7 +285,7 @@ test("JHEP-203: identical published exam configurations keep independent attempt
   await navigate(page, programming, matchingNumber);
   await expect(radio(page, false)).toBeChecked();
   await expect(radio(page, false)).toBeDisabled();
-  await expect(page.getByRole("button", { name: "Flag for Review", exact: true })).toBeEnabled();
+  await expect(page.getByRole("button", { name: "Bookmark question", exact: true })).toBeEnabled();
   for (let number = 1; number <= fixture.question_count; number += 1) {
     if (number === matchingNumber) continue;
     await navigate(page, programming, number);

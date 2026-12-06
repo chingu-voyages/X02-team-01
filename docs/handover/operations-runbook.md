@@ -10,6 +10,12 @@ This runbook covers routine deployment, verification, rollback, backup/restore, 
 
 ---
 
+## Portable Docker operations (JHEP-250)
+
+For a self-hosted installation, follow [Portable deployment](../portable-deployment.md), [external integrations](../docker-integrations.md) and [administrator bootstrap and recovery](../docker-recovery.md). The provider-specific Render steps below apply only to the existing managed-hosting path.
+
+A local disposable Docker drill verified creation of the first administrator, mandatory MFA enrollment, persistence after container recreation, `pg_dump` backup and restoration into a new database, including the migration revision and synthetic administrator record. A restore targeting the active configured database was refused. This is not proof of production backup retention, recoverability of all records or RTO/RPO. The release owner must approve the final recovery targets and complete a production-like restore drill before launch. Preserve the matching release, original MFA encryption secret and R2 objects separately from database backups.
+
 ## 1. Non-negotiable rules
 
 1. **Verify the environment before any mutation.** Confirm provider/workspace, service, database, branch and commit. Repository files alone are not proof.

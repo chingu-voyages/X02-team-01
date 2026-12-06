@@ -30,6 +30,25 @@ A repository file cannot prove that a secret exists, that a service is live, or 
 | Development | `dev` | **TBC** | **TBC** | **TBC** | **TBC** | **TBC** | **TBC** (usually disabled/suspended) | Deployment owner to confirm |
 | Production | `main` | **TBC** | **TBC** | **TBC** | **TBC** (custom domain preferred) | **TBC** (real provider) | **TBC** (only after approval) | Deployment owner to confirm |
 
+### Portable stakeholder deployment
+
+The source checkout supports `compose.production.yaml`; the intended release archive uses the standalone configuration as its default `compose.yaml`. See [Portable deployment](../portable-deployment.md), [external integrations](../docker-integrations.md) and [database recovery](../docker-recovery.md).
+
+| Setting | Portable deployment |
+|---|---|
+| Server | Client-owned Linux VPS with Docker Engine, Compose and authorized SSH; provider/region/plan TBC |
+| Public endpoint | Dedicated HTTPS origin configured through `APP_ORIGIN`; actual domain/DNS TBC |
+| Frontend / API | Next.js on private port 3000; FastAPI on private port 8000; same-origin `/api/v1` proxy |
+| Database | PostgreSQL 17 on private port 5432; persistent Docker volume |
+| Reverse proxy | Caddy; ports 80/443 in production, persistent certificate/config volumes |
+| R2 | Client-owned bucket, scoped Object Read & Write credentials and public HTTPS delivery base; account/bucket TBC |
+| Email | Client-owned Resend or SMTP account; verified sending domain TBC |
+| AI | Optional Compose `ai` profile, disabled by default; client-owned project, approval and activation timestamp TBC |
+| Secrets | Private environment file and approved vault; no values in Git or the archive |
+| Evidence | Local HTTPS, private application ports, migration, bootstrap, persistence, restore and independent QA R2 imports passed; production infrastructure not yet validated |
+
+The existing Render rows above describe a separate environment inventory, not the portable installation. Do not copy the original team's provider credentials into the client environment. Record actual values and ownership after the client provisions its server/accounts.
+
 ### Known historical references (unverified)
 
 These values appear in the repository. They may be stale, may refer to a previous Render workspace, or may conflict. Do not use them for changes until confirmed.
