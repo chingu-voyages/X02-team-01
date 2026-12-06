@@ -10,7 +10,15 @@ describe("FeatureShowcaseSection", () => {
       expect(
         screen.getByRole("heading", { level: 3, name: item.title }),
       ).toBeInTheDocument();
-      expect(screen.getByText(item.mediaCaption)).toBeInTheDocument();
+
+      const video = screen.getByLabelText(item.mediaCaption);
+      expect(video).toBeInTheDocument();
+      if (item.videoSrc) {
+        expect(video.querySelector("source")).toHaveAttribute(
+          "src",
+          item.videoSrc,
+        );
+      }
     }
 
     expect(
