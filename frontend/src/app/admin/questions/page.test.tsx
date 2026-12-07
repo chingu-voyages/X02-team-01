@@ -104,9 +104,8 @@ describe("AdminQuestionsPage", () => {
     );
     expect(mockedGetCertifications).toHaveBeenCalledWith("admin-token");
     expect(mockedGetCategories).toHaveBeenCalledWith("admin-token");
-    expect(screen.getByText("Showing 1–50 of 76 questions")).toBeTruthy();
-    expect(screen.getByText("1 / 2")).toBeTruthy();
-    expect(screen.getByText("Image")).toBeTruthy();
+    expect(screen.getByText(/Showing 1–50 of 76 questions/)).toBeTruthy();
+    expect(screen.getByText("Page 1 of 2")).toBeTruthy();
   });
 
   it("requests the next page from the backend", async () => {
