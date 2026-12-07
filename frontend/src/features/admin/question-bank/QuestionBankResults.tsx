@@ -33,9 +33,9 @@ const mobileLabel =
 const actionLink =
   "inline-flex min-h-11 min-w-0 items-center justify-center gap-1.5 rounded-xl border border-brand-border bg-white px-3 py-2 text-xs font-semibold text-brand-text transition-colors hover:border-brand-primary/60 hover:bg-brand-surface hover:text-brand-primary focus-visible:ring-2 focus-visible:ring-brand-primary focus-visible:outline-none sm:text-sm";
 const pageButton =
-  "inline-flex min-h-11 min-w-11 cursor-pointer items-center justify-center rounded-xl border border-brand-border bg-white px-3 py-2 font-semibold text-brand-text transition-colors hover:border-brand-primary/60 hover:bg-brand-surface focus-visible:ring-2 focus-visible:ring-brand-primary focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-40";
+  "inline-flex min-h-11 cursor-pointer items-center justify-center gap-2 rounded-full border border-brand-border bg-white px-5 py-2 text-xs font-semibold text-brand-text transition-colors hover:border-brand-primary/60 hover:bg-brand-surface focus-visible:ring-2 focus-visible:ring-brand-primary focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-40 sm:text-sm";
 
-interface QuestionBankResultsProps {
+  interface QuestionBankResultsProps {
   items: AdminQuestionBankItem[];
   totalCount: number;
   page: number;
@@ -290,42 +290,38 @@ export default function QuestionBankResults({
       </div>
 
       {/* Pagination footer */}
-      <div className="flex min-w-0 flex-col gap-3 text-xs text-brand-text/75 sm:text-sm @min-[580px]/bank:flex-row @min-[580px]/bank:items-center @min-[580px]/bank:justify-between">
-        <p role="status">
-          Showing {start}–{end} of {totalCount} questions
-        </p>
+      <p role="status" className="sr-only">
+        Showing {start}–{end} of {totalCount} questions ({pageSize} per page)
+      </p>
 
-        <nav
-          aria-label="Question Bank pagination"
-          className="flex min-w-0 flex-wrap items-center gap-2"
+      <nav
+        aria-label="Question Bank pagination"
+        className="grid grid-cols-[1fr_auto_1fr] items-center gap-3 pt-1"
+      >
+        <button
+          type="button"
+          disabled={page <= 1}
+          onClick={() => onPageChange(Math.max(1, page - 1))}
+          className={`${pageButton} justify-self-start`}
         >
-          <button
-            type="button"
-            aria-label="Previous page"
-            disabled={page <= 1}
-            onClick={() => onPageChange(Math.max(1, page - 1))}
-            className={pageButton}
-          >
-            <ChevronLeft aria-hidden="true" className="size-4" />
-          </button>
+          <ChevronLeft aria-hidden="true" className="size-4" />
+          Previous page
+        </button>
 
-          <span className="min-w-14 text-center font-semibold text-brand-text">
-            {page} / {pageCount}
-          </span>
+        <span className="text-center text-xs font-medium text-brand-text/75 sm:text-sm">
+          Page {page} of {pageCount}
+        </span>
 
-          <button
-            type="button"
-            aria-label="Next page"
-            disabled={page >= pageCount}
-            onClick={() => onPageChange(Math.min(pageCount, page + 1))}
-            className={pageButton}
-          >
-            <ChevronRight aria-hidden="true" className="size-4" />
-          </button>
-
-          <span className="text-xs text-brand-text/65">{pageSize} / page</span>
-        </nav>
-      </div>
+        <button
+          type="button"
+          disabled={page >= pageCount}
+          onClick={() => onPageChange(Math.min(pageCount, page + 1))}
+          className={`${pageButton} justify-self-end`}
+        >
+          Next page
+          <ChevronRight aria-hidden="true" className="size-4" />
+        </button>
+      </nav>
     </div>
   );
 }

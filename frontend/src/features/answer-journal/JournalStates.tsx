@@ -89,25 +89,25 @@ export function JournalPagination({
   return (
     <nav
       aria-label="Journal pages"
-      className="flex flex-wrap items-center justify-between gap-3 pt-1"
+      className="grid grid-cols-[1fr_auto_1fr] items-center gap-3 pt-1"
     >
       <button
         type="button"
         disabled={offset === 0 || busy}
-        className={secondaryControlStyle}
+        className={`${secondaryControlStyle} justify-self-start`}
         onClick={() => onPageChange(Math.max(0, offset - journalPageSize))}
       >
         <ChevronLeft aria-hidden="true" className="size-4" />
         Previous page
       </button>
-      <span className="text-xs font-medium text-brand-text/75 sm:text-sm">
+      <span className="text-center text-xs font-medium text-brand-text/75 sm:text-sm">
         Page {Math.floor(offset / journalPageSize) + 1} of{" "}
         {Math.max(1, Math.ceil(total / journalPageSize))}
       </span>
       <button
         type="button"
         disabled={offset + itemCount >= total || busy}
-        className={secondaryControlStyle}
+        className={`${secondaryControlStyle} justify-self-end`}
         onClick={() => onPageChange(offset + journalPageSize)}
       >
         Next page
