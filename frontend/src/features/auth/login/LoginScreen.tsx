@@ -22,7 +22,7 @@ export default function LoginScreen() {
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
           <article className="flex flex-col justify-between rounded-2xl bg-[#14133d] bg-[radial-gradient(circle_at_85%_95%,rgba(108,102,226,0.32),transparent_52%),linear-gradient(180deg,#14133d_0%,#1d1c5e_55%,#282678_100%)] p-6 text-white shadow-sm sm:p-8 lg:col-span-5">
             <div>
-              <span className="inline-flex items-center rounded-full border border-white/15 bg-white/10 px-3 py-1 text-[11px] font-semibold uppercase tracking-[0.12em] text-brand-secondary">
+              <span className="inline-flex items-center rounded-full border border-brand-accent bg-brand-accent px-3 py-1 text-[11px] font-semibold uppercase tracking-[0.12em] text-brand-text">
                 Practice Exam Engine
               </span>
 
