@@ -214,7 +214,7 @@ export const teamMembers: TeamMember[] = [
     name: "Yangchen Dema",
     role: "Scrum Master",
     workspaceContribution:
-      "Scrum Master, agile delivery, metrics & workflow automation",
+      "Scrum Master, process governance, sprint planning, agile facilitation",
     linkedinUrl: "https://www.linkedin.com/in/yangchendema/",
   },
   {
