@@ -55,7 +55,7 @@ export default function ManualReviewScreen({
 
   if (state.status === "error") {
     return (
-      <div className="mx-auto max-w-5xl space-y-3 rounded-2xl border border-brand-border bg-white p-5 shadow-2xs">
+      <div className="mx-auto max-w-6xl space-y-3 rounded-2xl border border-brand-border bg-white p-5 shadow-2xs">
         <p role="alert" className="text-sm text-red-700">
           {state.message}
         </p>
@@ -69,7 +69,7 @@ export default function ManualReviewScreen({
   const detail = state.data;
 
   return (
-    <section className="mx-auto max-w-5xl space-y-6">
+    <section className="mx-auto max-w-6xl space-y-6">
       <div className="space-y-3">
         <Link
           href="/admin/manual-grading"

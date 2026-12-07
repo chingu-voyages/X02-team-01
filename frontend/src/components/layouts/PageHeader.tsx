@@ -72,7 +72,7 @@ export default function PageHeader({
   const hasStructuredActions = Boolean(primaryAction || secondaryAction);
 
   return (
-    <header className="relative flex min-w-0 flex-col justify-between gap-4 overflow-hidden rounded-2xl bg-[#171645] p-5 text-white shadow-sm sm:px-9 sm:py-7 md:flex-row md:items-center md:gap-8">
+    <header className="relative flex w-full min-w-0 flex-col justify-between gap-4 overflow-hidden rounded-2xl bg-[#171645] p-5 text-white shadow-sm sm:px-9 sm:py-7 md:flex-row md:items-center md:gap-8">
       {/* Ambient lavender and saffron glows */}
       <div
         aria-hidden="true"
@@ -93,10 +93,7 @@ export default function PageHeader({
         >
           <span>{title}</span>
           {status && (
-            <span
-              aria-hidden="true"
-              className="ml-2 font-normal text-white/90"
-            >
+            <span aria-hidden="true" className="ml-2 font-normal text-white/90">
               · {status}
             </span>
           )}

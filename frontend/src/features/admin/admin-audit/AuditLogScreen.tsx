@@ -21,7 +21,7 @@ export default function AuditLogScreen() {
   // Server routes independently enforce Administrator permissions.
   if (role !== "administrator") {
     return (
-      <section className="mx-auto max-w-5xl space-y-4 p-2">
+      <section className="mx-auto max-w-7xl space-y-4 p-2">
         <PageHeader
           title="Audit Log"
           subtitle="Administrator activity history"
