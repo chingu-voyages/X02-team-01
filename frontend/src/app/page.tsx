@@ -15,7 +15,7 @@ export default function Home() {
 
   useEffect(() => {
     router.replace(
-      "/login",
+      "/landing",
     );
   }, [
     router,
@@ -25,9 +25,9 @@ export default function Home() {
     <main className="flex min-h-screen items-center justify-center">
       <p
         role="status"
-        className="text-sm text-[#687178]"
+        className="text-sm text-brand-text"
       >
-        Opening sign in...
+        Loading...
       </p>
     </main>
   );
