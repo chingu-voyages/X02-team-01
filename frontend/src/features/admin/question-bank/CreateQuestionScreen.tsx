@@ -123,21 +123,13 @@ export default function CreateQuestionScreen() {
     return (
       <section className="mx-auto max-w-6xl min-w-0 space-y-6">
         <PageHeader
-          stepLabel="Admin Console · Question Management"
           title="Create Question"
           subtitle="Create a new question. Newly saved content remains a Draft."
-          action={
-            <Link
-              href="/admin/questions"
-              className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-brand-border bg-white px-5 py-2.5 text-sm font-semibold text-brand-text shadow-2xs transition-colors hover:border-brand-primary/60 hover:bg-brand-surface"
-            >
-              <ArrowLeft
-                aria-hidden="true"
-                className="size-4 text-brand-primary"
-              />
-              <span>Back to Question Bank</span>
-            </Link>
-          }
+          primaryAction={{
+            label: "Back to Question Bank",
+            href: "/admin/questions",
+            icon: <ArrowLeft aria-hidden="true" className="size-4" />,
+          }}
         />
 
         <div className="rounded-2xl border border-brand-border bg-white p-6 shadow-2xs sm:p-8">

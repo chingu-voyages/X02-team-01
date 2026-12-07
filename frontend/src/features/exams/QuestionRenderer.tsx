@@ -3,7 +3,10 @@ import { RadioGroup } from "@/components/ui/radio-group";
 import FeedbackCard from "./FeedbackCard";
 import QuestionMedia from "./QuestionMedia";
 import EssayResponseField from "./EssayResponseField";
-import type { ExamQuestionWithResponse, FeedbackEntry } from "@/types/exam-api.types";
+import type {
+  ExamQuestionWithResponse,
+  FeedbackEntry,
+} from "@/types/exam-api.types";
 
 interface QuestionRendererProps {
   question: ExamQuestionWithResponse;
@@ -22,14 +25,26 @@ interface QuestionRendererProps {
 }
 
 export default function QuestionRenderer({
-  question, selectedOptionIds, textValue, isSubmitted, isSubmitting,
-  isFinishing, submitError, feedback, readOnly = false,
-  submissionNotice = "", unsentDraft, onSelectOption, onTextChange,
+  question,
+  selectedOptionIds,
+  textValue,
+  isSubmitted,
+  isSubmitting,
+  isFinishing,
+  submitError,
+  feedback,
+  readOnly = false,
+  submissionNotice = "",
+  unsentDraft,
+  onSelectOption,
+  onTextChange,
 }: QuestionRendererProps) {
   const isShortAnswer = question.question_type === "short_answer";
   const isEssay = question.question_type === "essay";
   const isMultiple = question.allows_multiple_answers;
-  const optionFeedbackReleased = Boolean(feedback?.feedback_released && feedback.correct_option_ids.length > 0);
+  const optionFeedbackReleased = Boolean(
+    feedback?.feedback_released && feedback.correct_option_ids.length > 0,
+  );
   const optionsList = question.options.map((option) => (
     <OptionItem
       key={option.id}
@@ -42,7 +57,9 @@ export default function QuestionRenderer({
       isSubmitted={isSubmitted}
       disabled={isSubmitting || isFinishing || readOnly}
       feedbackReleased={optionFeedbackReleased}
-      correctOptionIds={optionFeedbackReleased ? feedback!.correct_option_ids : []}
+      correctOptionIds={
+        optionFeedbackReleased ? feedback!.correct_option_ids : []
+      }
     />
   ));
   return (
@@ -50,16 +67,25 @@ export default function QuestionRenderer({
       aria-labelledby="question-heading"
       className="min-w-0 rounded-2xl border border-brand-border bg-white p-4 text-brand-text shadow-xs sm:p-7"
     >
-      <h2 id="question-heading" className="mb-5 break-words text-lg font-bold leading-7 text-brand-text sm:text-xl">
+      <h2
+        id="question-heading"
+        className="mb-5 wrap-break-word text-lg font-bold leading-7 text-brand-text sm:text-xl"
+      >
         {question.question_text}
       </h2>
       <QuestionMedia images={question.images} />
-      {submissionNotice && <p role="status" className="mb-4 text-sm leading-6">{submissionNotice}</p>}
+      {submissionNotice && (
+        <p role="status" className="mb-4 text-sm leading-6">
+          {submissionNotice}
+        </p>
+      )}
       {isEssay ? (
         <EssayResponseField
           value={textValue}
           onChange={onTextChange}
-          submissionState={isSubmitted ? "submitted" : isSubmitting ? "submitting" : "draft"}
+          submissionState={
+            isSubmitted ? "submitted" : isSubmitting ? "submitting" : "draft"
+          }
           readOnly={isFinishing || readOnly}
           feedbackState={readOnly ? "results" : "pending"}
           submitError={submitError}
@@ -74,14 +100,36 @@ export default function QuestionRenderer({
           className="min-h-32 w-full rounded-xl border border-brand-border bg-white p-3.5 text-sm text-brand-text placeholder:text-brand-text/45 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-primary disabled:opacity-60"
         />
       ) : isMultiple ? (
-        <div role="group" aria-labelledby="question-heading" className="flex flex-col gap-3">{optionsList}</div>
+        <div
+          role="group"
+          aria-labelledby="question-heading"
+          className="flex flex-col gap-3"
+        >
+          {optionsList}
+        </div>
       ) : (
-        <RadioGroup value={selectedOptionIds[0] || ""} onValueChange={onSelectOption} aria-labelledby="question-heading" className="flex flex-col gap-3">
+        <RadioGroup
+          value={selectedOptionIds[0] || ""}
+          onValueChange={onSelectOption}
+          aria-labelledby="question-heading"
+          className="flex flex-col gap-3"
+        >
           {optionsList}
         </RadioGroup>
       )}
-      {isSubmitted && !isEssay && <FeedbackCard isShortAnswer={isShortAnswer} feedback={feedback} />}
-      {submitError && !isEssay && <p role="alert" className="mt-3 text-sm text-red-700">{submitError}</p>}
+      {isSubmitted && !isEssay && (
+        <FeedbackCard
+          isShortAnswer={isShortAnswer}
+          isMultiple={isMultiple}
+          selectedOptionIds={selectedOptionIds}
+          feedback={feedback}
+        />
+      )}
+      {submitError && !isEssay && (
+        <p role="alert" className="mt-3 text-sm text-red-700">
+          {submitError}
+        </p>
+      )}
       {isEssay && unsentDraft !== undefined && (
         <details className="mt-5 min-w-0 rounded-xl border border-brand-border bg-brand-surface p-4">
           <summary className="cursor-pointer text-sm font-semibold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-primary">
@@ -91,7 +139,9 @@ export default function QuestionRenderer({
             Another response was already saved. This draft has not replaced it.
             You can select and copy this text before leaving the page.
           </p>
-          <pre className="mt-3 whitespace-pre-wrap break-words font-sans text-base leading-7 [overflow-wrap:anywhere]">{unsentDraft}</pre>
+          <pre className="mt-3 whitespace-pre-wrap font-sans text-base leading-7 wrap-anywhere">
+            {unsentDraft}
+          </pre>
         </details>
       )}
     </section>

@@ -24,7 +24,10 @@ import {
   type OptionState,
   shortQuestionId,
 } from "@/lib/question-form-utils";
-import { useQuestionSubmission, type AdminQuestionFormProps } from "./useQuestionSubmission";
+import {
+  useQuestionSubmission,
+  type AdminQuestionFormProps,
+} from "./useQuestionSubmission";
 import QuestionEditConflict from "./QuestionEditConflict";
 import QuestionReviewFeedback from "./QuestionReviewFeedback";
 
@@ -52,7 +55,7 @@ export default function AdminQuestionForm(props: AdminQuestionFormProps) {
   );
   const [aiAssistanceEnabled, setAiAssistanceEnabled] = useState(
     initialQuestion?.question_type === "short_answer"
-      ? initialQuestion.ai_assistance_enabled ?? true
+      ? (initialQuestion.ai_assistance_enabled ?? true)
       : true,
   );
   const [options, setOptions] = useState<OptionState[]>(() =>
@@ -88,24 +91,28 @@ export default function AdminQuestionForm(props: AdminQuestionFormProps) {
     contentLocked,
     submitLabel,
     submit,
-  } = useQuestionSubmission(props, {
-    categoryId,
-    difficulty,
-    questionText,
-    questionType,
-    allowsMultipleAnswers,
-    aiAssistanceEnabled,
-    explanation,
-    options,
-    expectedAnswer,
-    rubric,
-    criteriaMarkdown,
-  }, {
-    selectedImage,
-    existingImage,
-    removeExistingImage,
-    imageAltText,
-  });
+  } = useQuestionSubmission(
+    props,
+    {
+      categoryId,
+      difficulty,
+      questionText,
+      questionType,
+      allowsMultipleAnswers,
+      aiAssistanceEnabled,
+      explanation,
+      options,
+      expectedAnswer,
+      rubric,
+      criteriaMarkdown,
+    },
+    {
+      selectedImage,
+      existingImage,
+      removeExistingImage,
+      imageAltText,
+    },
+  );
 
   const certifications = useMemo(() => {
     const grouped = new Map<
@@ -244,22 +251,15 @@ export default function AdminQuestionForm(props: AdminQuestionFormProps) {
     setRemoveExistingImage(false);
   }
 
-  const backAction = (
-    <Link
-      href={cancelHref}
-      className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-brand-border bg-white px-5 py-2.5 text-sm font-semibold text-brand-text shadow-2xs transition-colors hover:border-brand-primary/60 hover:bg-brand-surface"
-    >
-      <ArrowLeft aria-hidden="true" className="size-4 text-brand-primary" />
-      <span>
-        {mode === "edit" ? "Back to Question" : "Back to Question Bank"}
-      </span>
-    </Link>
-  );
+  const backAction = {
+    label: mode === "edit" ? "Back to Question" : "Back to Question Bank",
+    href: cancelHref,
+    icon: <ArrowLeft aria-hidden="true" className="size-4" />,
+  };
 
   return (
     <section className="mx-auto max-w-6xl min-w-0 space-y-6">
       <PageHeader
-        stepLabel="Admin Console · Question Management"
         title={pageTitle}
         subtitle={
           mode === "create"
@@ -268,7 +268,7 @@ export default function AdminQuestionForm(props: AdminQuestionFormProps) {
               ? "Changes to a published question create a new draft revision."
               : "Update this permitted Draft question. Saved changes remain unpublished."
         }
-        action={backAction}
+        primaryAction={backAction}
       />
 
       {initialQuestion?.publication_status === "draft" &&
@@ -307,11 +307,14 @@ export default function AdminQuestionForm(props: AdminQuestionFormProps) {
       {mediaConflictQuestionId && (
         <div className="space-y-2 rounded-2xl border border-brand-accent/40 bg-brand-accent-tint/75 p-4 text-sm text-amber-950">
           <div role="alert">
-            <p className="font-semibold">Question content saved; image operation stopped.</p>
+            <p className="font-semibold">
+              Question content saved; image operation stopped.
+            </p>
             <p>
               The question revision changed or could not be verified. Review the
-              latest question before making another image change. If you selected
-              a file, it remains in this editor; choose it again in a fresh editor.
+              latest question before making another image change. If you
+              selected a file, it remains in this editor; choose it again in a
+              fresh editor.
             </p>
           </div>
           <Link
@@ -425,7 +428,9 @@ export default function AdminQuestionForm(props: AdminQuestionFormProps) {
               selectedFile={selectedImage}
               altText={imageAltText}
               removeExisting={removeExistingImage}
-              disabled={saving || submissionComplete || Boolean(mediaConflictQuestionId)}
+              disabled={
+                saving || submissionComplete || Boolean(mediaConflictQuestionId)
+              }
               error={errors.image}
               onFileChange={chooseImage}
               onAltTextChange={setImageAltText}
@@ -513,11 +518,29 @@ export default function AdminQuestionForm(props: AdminQuestionFormProps) {
             questionId={initialQuestion.question_id}
             message={submitError}
             latestHref={cancelHref}
-            draft={{ categoryId, difficulty, questionText, questionType,
-              allowsMultipleAnswers, aiAssistanceEnabled, explanation, options, expectedAnswer,
-              rubric, criteriaMarkdown }}
-            categoryName={categories.find((category) => category.id === categoryId)?.name ?? "Not selected"}
-            media={{ selectedImage, existingImage, removeExistingImage, imageAltText }}
+            draft={{
+              categoryId,
+              difficulty,
+              questionText,
+              questionType,
+              allowsMultipleAnswers,
+              aiAssistanceEnabled,
+              explanation,
+              options,
+              expectedAnswer,
+              rubric,
+              criteriaMarkdown,
+            }}
+            categoryName={
+              categories.find((category) => category.id === categoryId)?.name ??
+              "Not selected"
+            }
+            media={{
+              selectedImage,
+              existingImage,
+              removeExistingImage,
+              imageAltText,
+            }}
           />
         )}
 
@@ -545,8 +568,11 @@ export default function AdminQuestionForm(props: AdminQuestionFormProps) {
           <button
             type="submit"
             disabled={
-              saving || submissionComplete || revisionConflict ||
-              Boolean(mediaConflictQuestionId) || categories.length === 0
+              saving ||
+              submissionComplete ||
+              revisionConflict ||
+              Boolean(mediaConflictQuestionId) ||
+              categories.length === 0
             }
             className="inline-flex min-h-11 cursor-pointer items-center justify-center gap-2 rounded-xl bg-brand-primary px-7 py-2.5 text-sm font-semibold text-white shadow-2xs transition-colors hover:bg-brand-primary-dark disabled:cursor-not-allowed disabled:opacity-50"
           >

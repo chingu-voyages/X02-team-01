@@ -3,7 +3,7 @@ import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
 import { fireEvent } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
-import ExamPerformancePage from "@/features/admin/ExamPerformancePage";
+import ExamPerformancePage from "@/features/admin/reports/exam-performance/ExamPerformancePage";
 import { useDemoSession } from "@/features/auth/AuthProvider";
 import { ApiError } from "@/lib/api-client";
 import { getExamPerformance } from "@/lib/admin-dashboard-api";

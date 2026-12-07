@@ -35,41 +35,70 @@ export default function OptionItem({
   // or verdict. React supplies a unique, server/client-stable label ID.
   const labelId = useId();
 
+  const isMultiple = questionType === "multiple";
+
   // Never infer correctness when the backend withheld its feedback.
-  const isCorrectOption =
-    isSubmitted && feedbackReleased && correctOptionIds.includes(id);
-  const isIncorrectSelection =
-    isSubmitted && feedbackReleased && isSelected && !isCorrectOption;
+  const hasFeedback = isSubmitted && feedbackReleased;
+  const isCorrectOption = hasFeedback && correctOptionIds.includes(id);
+  const isIncorrectSelection = hasFeedback && isSelected && !isCorrectOption;
+  const isMissedCorrectOption =
+    isMultiple && hasFeedback && !isSelected && isCorrectOption;
+  const isSelectedCorrectOption =
+    isMultiple && hasFeedback && isSelected && isCorrectOption;
+
   const isLocked = isSubmitted || disabled;
   const isMutedLocked =
-    isLocked && !isSelected && !isCorrectOption && !isIncorrectSelection;
+    isLocked &&
+    !isSelected &&
+    !isCorrectOption &&
+    !isIncorrectSelection &&
+    !isMissedCorrectOption;
 
   const choiceLabel =
     position && position >= 1 && position <= 26
       ? String.fromCharCode(64 + position)
       : null;
 
-  const appearance = isCorrectOption
-    ? "border-2 border-emerald-700 bg-emerald-50/75 text-brand-text"
-    : isIncorrectSelection
-      ? "border-2 border-red-700 bg-red-50/75 text-brand-text"
-      : isSelected
-        ? "border-2 border-brand-primary bg-brand-surface text-brand-text"
-        : isMutedLocked
-          ? "border border-brand-border/80 bg-white text-brand-text/45"
-          : "border border-brand-border bg-white text-brand-text";
+  const appearance = isMissedCorrectOption
+    ? "border-2 border-amber-600 bg-amber-50/80 text-amber-950"
+    : isCorrectOption
+      ? isMultiple
+        ? "border-2 border-emerald-700 bg-emerald-50/75 text-emerald-950"
+        : "border-2 border-emerald-700 bg-emerald-50/75 text-brand-text"
+      : isIncorrectSelection
+        ? "border-2 border-red-700 bg-red-50/75 text-brand-text"
+        : isSelected
+          ? "border-2 border-brand-primary bg-brand-surface text-brand-text"
+          : isMutedLocked
+            ? "border border-brand-border/80 bg-white text-brand-text/45"
+            : "border border-brand-border bg-white text-brand-text";
 
-  const letterBadgeAppearance = isCorrectOption
-    ? "bg-emerald-800 text-white"
-    : isIncorrectSelection
-      ? "bg-red-700 text-white"
-      : isSelected
-        ? "bg-brand-primary text-white"
-        : isMutedLocked
-          ? "bg-brand-surface/70 text-brand-primary/40"
-          : "bg-brand-surface text-brand-primary";
+  const letterBadgeAppearance = isMissedCorrectOption
+    ? "bg-amber-200/80 text-amber-900"
+    : isCorrectOption
+      ? "bg-emerald-800 text-white"
+      : isIncorrectSelection
+        ? "bg-red-700 text-white"
+        : isSelected
+          ? "bg-brand-primary text-white"
+          : isMutedLocked
+            ? "bg-brand-surface/70 text-brand-primary/40"
+            : "bg-brand-surface text-brand-primary";
 
-  const showVerdictIcon = isCorrectOption || isIncorrectSelection;
+  // Single-answer questions swap the radio input for circular verdict icons;
+  // multi-answer questions preserve the original checkbox states after submission.
+  const showSingleVerdictIcon =
+    !isMultiple && (isCorrectOption || isIncorrectSelection);
+
+  const checkboxStateStyle = isSelectedCorrectOption
+    ? "border-emerald-700 data-[state=checked]:border-emerald-700 data-[state=checked]:bg-emerald-700 data-[state=checked]:text-white"
+    : isMissedCorrectOption
+      ? "border-amber-700 bg-white"
+      : isIncorrectSelection
+        ? "border-red-700 data-[state=checked]:border-red-700 data-[state=checked]:bg-red-700 data-[state=checked]:text-white"
+        : `border-brand-secondary data-[state=checked]:border-brand-primary data-[state=checked]:bg-brand-primary data-[state=checked]:text-white ${
+            isMutedLocked ? "opacity-50" : ""
+          }`;
 
   const selectionControl =
     questionType === "single" ? (
@@ -80,7 +109,7 @@ export default function OptionItem({
         disabled={isLocked}
         onClick={(event) => event.stopPropagation()}
         className={
-          showVerdictIcon
+          showSingleVerdictIcon
             ? "sr-only"
             : `size-4.5 border-brand-secondary text-brand-primary focus-visible:ring-0 focus-visible:outline-none data-[state=checked]:border-brand-primary ${
                 isMutedLocked ? "opacity-50" : ""
@@ -95,13 +124,7 @@ export default function OptionItem({
         onCheckedChange={!isLocked ? onSelect : undefined}
         disabled={isLocked}
         onClick={(event) => event.stopPropagation()}
-        className={
-          showVerdictIcon
-            ? "sr-only"
-            : `size-4.5 border-brand-secondary focus-visible:ring-0 focus-visible:outline-none data-[state=checked]:border-brand-primary data-[state=checked]:bg-brand-primary data-[state=checked]:text-white ${
-                isMutedLocked ? "opacity-50" : ""
-              }`
-        }
+        className={`size-4.5 focus-visible:ring-0 focus-visible:outline-none disabled:opacity-100 ${checkboxStateStyle}`}
       />
     );
 
@@ -118,7 +141,7 @@ export default function OptionItem({
     >
       {selectionControl}
 
-      {isCorrectOption && (
+      {showSingleVerdictIcon && isCorrectOption && (
         <span
           aria-hidden="true"
           className="inline-flex size-4.5 shrink-0 items-center justify-center rounded-full border-[1.5px] border-emerald-700 text-emerald-700"
@@ -127,7 +150,7 @@ export default function OptionItem({
         </span>
       )}
 
-      {isIncorrectSelection && (
+      {showSingleVerdictIcon && isIncorrectSelection && (
         <span
           aria-hidden="true"
           className="inline-flex size-4.5 shrink-0 items-center justify-center rounded-full border-[1.5px] border-red-700 text-red-700"
@@ -139,7 +162,10 @@ export default function OptionItem({
       <div className="flex min-w-0 flex-1 flex-wrap items-center justify-between gap-2">
         <span
           className={`flex min-w-0 items-center gap-3 leading-5 ${
-            isSelected || isCorrectOption || isIncorrectSelection
+            isSelected ||
+            isCorrectOption ||
+            isIncorrectSelection ||
+            isMissedCorrectOption
               ? "font-semibold"
               : "font-normal"
           }`}
@@ -154,7 +180,11 @@ export default function OptionItem({
           <span id={labelId}>{option}</span>
         </span>
 
-        {isCorrectOption ? (
+        {isMissedCorrectOption ? (
+          <span className="text-xs font-bold text-amber-800">
+            Missed correct answer
+          </span>
+        ) : isCorrectOption ? (
           <span className="text-xs font-bold text-emerald-800">Correct</span>
         ) : isIncorrectSelection ? (
           <span className="text-xs font-bold text-red-700">Incorrect</span>

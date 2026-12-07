@@ -23,7 +23,10 @@ import { getManagedQuestion } from "@/lib/admin-question-api";
 import { ApiError } from "@/lib/api-client";
 import type { AdminQuestionDetail } from "@/types/admin-question-api.types";
 import { shortQuestionId } from "@/lib/question-form-utils";
-import { questionBankStatus as publicationLabel, questionReviewLabel } from "@/lib/question-workflow";
+import {
+  questionBankStatus as publicationLabel,
+  questionReviewLabel,
+} from "@/lib/question-workflow";
 import QuestionWorkflowBadge from "./QuestionWorkflowBadge";
 
 type LoadStatus = "loading" | "ready" | "error";
@@ -248,27 +251,22 @@ export default function QuestionDetailScreen() {
     question.publication_status === "inactive" ||
     question.review_status === "rejected";
 
-  const backAction = (
-    <Link
-      href="/admin/questions"
-      className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-brand-border bg-white px-5 py-2.5 text-sm font-semibold text-brand-text shadow-2xs transition-colors hover:border-brand-primary/60 hover:bg-brand-surface"
-    >
-      <ArrowLeft aria-hidden="true" className="size-4 text-brand-primary" />
-      <span>Back to Question Bank</span>
-    </Link>
-  );
+  const backAction = {
+    label: "Back to Question Bank",
+    href: "/admin/questions",
+    icon: <ArrowLeft aria-hidden="true" className="size-4" />,
+  };
 
   const spotlight = statusSpotlightClasses(question);
 
   return (
     <section className="mx-auto max-w-6xl min-w-0 space-y-6">
       <PageHeader
-        stepLabel="Admin Console · Question Management"
         title={`Question Details — ${shortQuestionId(question.question_id)}`}
         subtitle={`${question.certification_name}${
           question.category_name ? ` · ${question.category_name}` : ""
         }`}
-        action={backAction}
+        primaryAction={backAction}
       />
 
       <QuestionReviewActions

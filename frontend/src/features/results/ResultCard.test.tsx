@@ -46,7 +46,6 @@ describe("ResultCard", () => {
       />,
     );
 
-    expect(screen.getByText("Scrum Master · Practice Exam")).toBeTruthy();
     expect(
       screen.getByRole("heading", { name: "Practice exam complete" }),
     ).toBeTruthy();

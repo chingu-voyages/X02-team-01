@@ -162,7 +162,7 @@ const publicPaths = [
 ];
 
 // Use a consistent snapshot during server rendering and initial hydration.
-// The authenticated shell is rendered only after the browser session is ready.
+// The authenticated navigation is rendered only after the browser session is ready.
 const subscribeToHydration = () => () => {};
 const getClientSnapshot = () => true;
 const getServerSnapshot = () => false;
@@ -190,23 +190,23 @@ export default function Console({ children }: { children: React.ReactNode }) {
     (path) => pathname === path || pathname.startsWith(`${path}/`),
   );
 
-  // Keep the route segment mounted during prerendering and hydration.
-  // Gate only the console chrome, not the page itself. Protected pages
-  // and the backend retain their existing authentication checks.
+  // Keep the outer layout shell mounted on workspace routes from first paint
+  // so main content coordinates do not shift when session state resolves.
   const enrollmentOnly = hydrated && ready && isEnrollmentOnlyToken(token);
   const securityRoute =
     pathname === "/account/security" || pathname === "/account/security/";
   const blockedByEnrollment =
     enrollmentOnly && !isPublicRoute && !securityRoute;
-  const showConsole =
-    hydrated && ready && Boolean(token) && !isPublicRoute && !enrollmentOnly;
+  const useConsoleLayout = !isPublicRoute && !enrollmentOnly;
+  const showConsoleNav =
+    useConsoleLayout && hydrated && ready && Boolean(token);
 
   useEffect(() => {
     if (blockedByEnrollment) router.replace("/account/security");
   }, [blockedByEnrollment, router]);
 
   useEffect(() => {
-    if (!mobileOpen || !showConsole) return;
+    if (!mobileOpen || !showConsoleNav) return;
     drawerCloseRef.current?.focus();
     const handleEscape = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
@@ -216,7 +216,7 @@ export default function Console({ children }: { children: React.ReactNode }) {
     };
     document.addEventListener("keydown", handleEscape);
     return () => document.removeEventListener("keydown", handleEscape);
-  }, [mobileOpen, showConsole, closeMobileMenu]);
+  }, [mobileOpen, showConsoleNav, closeMobileMenu]);
 
   const visibleSections = navSections
     .map((section) => ({
@@ -314,11 +314,14 @@ export default function Console({ children }: { children: React.ReactNode }) {
             {(role === "administrator" || role === "contributor") && (
               <Link
                 href="/account/security"
+                aria-current={
+                  pathname.startsWith("/account/security") ? "page" : undefined
+                }
                 onClick={() => setMobileOpen(false)}
-                className={`flex min-h-11 items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium transition-colors lg:min-h-8.5 lg:py-1.5 ${
+                className={`flex min-h-11 items-center gap-3 rounded-lg px-3 py-2 text-sm transition-colors lg:min-h-8.5 lg:py-1.5 ${
                   pathname.startsWith("/account/security")
-                    ? "bg-brand-accent text-brand-text"
-                    : "text-white/90 hover:bg-white/10 hover:text-white"
+                    ? "bg-brand-accent font-semibold text-brand-text shadow-xs"
+                    : "font-medium text-white/90 hover:bg-white/10 hover:text-white"
                 }`}
               >
                 <ShieldCheck className="size-4 shrink-0" aria-hidden="true" />
@@ -354,46 +357,54 @@ export default function Console({ children }: { children: React.ReactNode }) {
   return (
     <div
       className={
-        showConsole
+        useConsoleLayout
           ? "min-h-screen bg-brand-surface text-brand-text"
           : "contents"
       }
     >
       {/* Mobile Top Header */}
-      {showConsole && (
-        <header className="sticky top-0 z-30 flex items-center justify-between bg-brand-primary-dark px-4 py-3 text-white lg:hidden">
-          <Link
-            href="/categories"
-            className="flex min-w-0 flex-col items-start text-white hover:opacity-90"
-          >
-            <BrandLogo className="h-4 w-auto" />
-            <ConsoleRoleBadge role={role} compact />
-          </Link>
+      {useConsoleLayout && (
+        <header className="sticky top-0 z-30 flex min-h-17 items-center justify-between bg-brand-primary-dark px-4 py-3 text-white lg:hidden">
+          {showConsoleNav ? (
+            <>
+              <Link
+                href="/categories"
+                className="flex min-w-0 flex-col items-start text-white hover:opacity-90"
+              >
+                <BrandLogo className="h-4 w-auto" />
+                <ConsoleRoleBadge role={role} compact />
+              </Link>
 
-          <button
-            type="button"
-            ref={menuToggleRef}
-            onClick={() =>
-              mobileOpen ? closeMobileMenu() : setMobileOpen(true)
-            }
-            aria-expanded={mobileOpen}
-            aria-controls={mobileOpen ? "mobile-navigation-drawer" : undefined}
-            aria-label={
-              mobileOpen ? "Close navigation menu" : "Open navigation menu"
-            }
-            className="flex min-h-11 min-w-11 items-center justify-center rounded-md p-2 text-white hover:bg-white/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
-          >
-            {mobileOpen ? (
-              <X className="size-5" />
-            ) : (
-              <Menu className="size-5" />
-            )}
-          </button>
+              <button
+                type="button"
+                ref={menuToggleRef}
+                onClick={() =>
+                  mobileOpen ? closeMobileMenu() : setMobileOpen(true)
+                }
+                aria-expanded={mobileOpen}
+                aria-controls={
+                  mobileOpen ? "mobile-navigation-drawer" : undefined
+                }
+                aria-label={
+                  mobileOpen ? "Close navigation menu" : "Open navigation menu"
+                }
+                className="flex min-h-11 min-w-11 items-center justify-center rounded-md p-2 text-white hover:bg-white/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
+              >
+                {mobileOpen ? (
+                  <X className="size-5" />
+                ) : (
+                  <Menu className="size-5" />
+                )}
+              </button>
+            </>
+          ) : (
+            <div aria-hidden="true" className="h-11" />
+          )}
         </header>
       )}
 
       {/* Mobile Slide-Over Drawer */}
-      {showConsole && mobileOpen && (
+      {showConsoleNav && mobileOpen && (
         <div className="fixed inset-0 z-40 flex lg:hidden">
           <div
             className="fixed inset-0 bg-black/50"
@@ -421,31 +432,33 @@ export default function Console({ children }: { children: React.ReactNode }) {
         </div>
       )}
 
-      {/* Stable page wrappers prevent the active page from remounting when
-          the session is restored. Public routes keep their original layout. */}
+      {/* Stable page wrappers prevent the active page from remounting or
+          shifting when the session is restored. Public routes keep their original layout. */}
       <div
         className={
-          showConsole
+          useConsoleLayout
             ? "lg:grid lg:min-h-screen lg:grid-cols-[256px_minmax(0,1fr)]"
             : "contents"
         }
       >
-        {showConsole && (
-          <aside className="hidden lg:sticky lg:top-0 lg:block lg:h-screen">
-            {sidebarContent}
+        {useConsoleLayout && (
+          <aside className="hidden bg-[#14133d] lg:sticky lg:top-0 lg:block lg:h-screen">
+            {showConsoleNav ? sidebarContent : null}
           </aside>
         )}
 
         <div
-          role={showConsole ? "main" : undefined}
+          role={useConsoleLayout ? "main" : undefined}
           className={
-            showConsole
+            useConsoleLayout
               ? "min-w-0 px-4 py-6 sm:px-6 lg:px-8 lg:py-7"
               : "contents"
           }
         >
           <div
-            className={showConsole ? "mx-auto w-full max-w-280" : "contents"}
+            className={
+              useConsoleLayout ? "mx-auto w-full max-w-280" : "contents"
+            }
           >
             {blockedByEnrollment ? (
               <p role="status" className="p-6 text-sm text-brand-text/70">

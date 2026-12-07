@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import {
+  ArrowLeft,
   ChevronRight,
   CircleCheck,
   CircleHelp,
@@ -255,11 +256,12 @@ export default function ExamHistoryScreen({
     <div className="min-w-0 space-y-5 sm:space-y-6">
       <PageHeader
         title="My History"
-        secondaryAction={{
+        subtitle="Revisit your completed practice exams, see your results and review your answers."
+        primaryAction={{
           label: "Back to practice exams",
           href: "/categories",
+          icon: <ArrowLeft aria-hidden="true" className="size-4" />,
         }}
-        subtitle="Revisit your completed practice exams, see your results and review your answers."
       />
       {result.status === "loading" ? (
         <p

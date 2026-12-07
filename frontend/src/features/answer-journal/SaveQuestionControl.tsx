@@ -137,16 +137,22 @@ function ScopedSaveQuestionControl({
   }
 
   const isSaved = state.kind === "ready" && state.value.saved;
+  const statusText =
+    state.kind === "loading"
+      ? "Loading saved status..."
+      : state.kind === "ready"
+        ? state.notice
+        : "";
 
   return (
     <section
       aria-label="Save this question"
-      className="overflow-hidden rounded-2xl border border-brand-border bg-white shadow-2xs"
+      className="rounded-2xl border border-brand-border bg-white px-4 py-3.5 shadow-2xs sm:px-5"
     >
-      <div className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between sm:px-5">
-        <div className="flex min-w-0 items-start gap-3">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex min-w-0 items-start gap-3 sm:items-center">
           <div
-            className={`mt-0.5 flex size-9 shrink-0 items-center justify-center rounded-xl transition-colors ${
+            className={`mt-0.5 flex size-9 shrink-0 items-center justify-center rounded-xl transition-colors sm:mt-0 ${
               isSaved
                 ? "bg-emerald-50 text-emerald-700"
                 : "bg-brand-surface text-brand-primary"
@@ -159,16 +165,37 @@ function ScopedSaveQuestionControl({
             )}
           </div>
           <div className="min-w-0">
-            <h2 className="text-sm font-bold text-brand-text sm:text-base">
-              Practice this question again later
-            </h2>
-            <p className="mt-0.5 text-xs text-brand-text/75 sm:text-sm">
+            <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5">
+              <h2 className="text-sm font-bold text-brand-text">
+                Practice this question again later
+              </h2>
+              <p
+                role="status"
+                aria-live="polite"
+                aria-atomic="true"
+                className={`text-xs font-medium ${
+                  isSaved ? "text-emerald-700" : "text-brand-text/65"
+                }`}
+              >
+                {statusText}
+              </p>
+            </div>
+            <p className="mt-0.5 text-xs text-brand-text/70">
               Save it to your journal without changing your answer or score.
             </p>
           </div>
         </div>
 
-        <div className="shrink-0">
+        <div className="flex flex-wrap items-center gap-2 sm:shrink-0">
+          <Link
+            href="/journal"
+            prefetch={false}
+            className="inline-flex min-h-11 min-w-11 items-center gap-1 rounded-xl px-3 py-2 text-xs font-semibold text-brand-primary transition-colors hover:bg-brand-surface/70 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-primary sm:text-sm"
+          >
+            Open journal
+            <ArrowUpRight aria-hidden="true" className="size-3.5" />
+          </Link>
+
           {state.kind === "loading" ? (
             <button
               type="button"
@@ -228,34 +255,11 @@ function ScopedSaveQuestionControl({
       {state.kind === "error" && (
         <p
           role="alert"
-          className="border-t border-rose-100 bg-rose-50/60 px-4 py-2 text-xs font-medium text-red-800 sm:px-5 sm:text-sm"
+          className="mt-2.5 rounded-xl border border-rose-200 bg-rose-50/70 px-3 py-2 text-xs font-medium text-red-800"
         >
           {state.message}
         </p>
       )}
-
-      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-brand-border/70 bg-brand-surface/40 px-4 py-2 sm:px-5">
-        <p
-          role="status"
-          aria-live="polite"
-          aria-atomic="true"
-          className="text-xs font-medium text-brand-text/75 sm:text-sm"
-        >
-          {state.kind === "loading"
-            ? "Loading saved status..."
-            : state.kind === "ready"
-              ? state.notice
-              : ""}
-        </p>
-        <Link
-          href="/journal"
-          prefetch={false}
-          className="inline-flex min-h-11 min-w-11 items-center gap-1 rounded-lg px-2 text-xs font-semibold text-brand-primary hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-primary sm:text-sm"
-        >
-          Open journal
-          <ArrowUpRight aria-hidden="true" className="size-3.5" />
-        </Link>
-      </div>
     </section>
   );
 }

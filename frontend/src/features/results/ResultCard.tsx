@@ -1,7 +1,9 @@
-import { Clock } from "lucide-react";
+import { ClipboardCheck, Clock } from "lucide-react";
+import PageHeader, {
+  type PageHeaderAction,
+} from "@/components/layouts/PageHeader";
 import { formatScorePercent } from "@/lib/format-score-percent";
 import CompactResultCard from "./CompactResultCard";
-import ResultNextSteps from "./ResultNextSteps";
 import ResultSummaryCard from "./ResultSummaryCard";
 
 interface ResultCardProps {
@@ -25,7 +27,6 @@ export default function ResultCard({
   incorrectCount,
   isPassed,
   passingScorePercent,
-  categoryTitle,
   onReviewAnswers,
   reviewHref,
   isGradingComplete = true,
@@ -36,49 +37,60 @@ export default function ResultCard({
   const totalQuestions = questionCount ?? correctCount + incorrectCount;
   const awaitingReview = !isGradingComplete;
 
+  const title = awaitingReview
+    ? "Written responses awaiting review"
+    : "Practice exam complete";
+
+  const reviewAction: PageHeaderAction | undefined = reviewHref
+    ? {
+        label: "Review Answers",
+        href: reviewHref,
+        icon: <ClipboardCheck aria-hidden="true" className="size-4" />,
+      }
+    : onReviewAnswers
+      ? {
+          label: "Review Answers",
+          onClick: onReviewAnswers,
+          icon: <ClipboardCheck aria-hidden="true" className="size-4" />,
+        }
+      : undefined;
+
   return (
-    <section
-      aria-labelledby="results-heading"
-      className="w-full bg-brand-surface space-y-6 text-brand-text"
-    >
-      <header className="space-y-1.5">
-        <p className="wrap-anywhere text-xs font-bold uppercase tracking-widest text-brand-primary">
-          {categoryTitle ? `${categoryTitle} · Practice Exam` : "Practice Exam"}
-        </p>
-
-        <h1
-          id="results-heading"
-          className="text-2xl font-bold tracking-tight text-brand-text sm:text-3xl"
-        >
-          {awaitingReview
-            ? "Written responses awaiting review"
-            : "Practice exam complete"}
-        </h1>
-
-        <p className="text-sm text-brand-text/70">
-          {awaitingReview
+    <section aria-label={title} className="w-full space-y-6 text-brand-text">
+      <PageHeader
+        title={title}
+        subtitle={
+          awaitingReview
             ? "Your final result will be available when grading is complete."
-            : "Results are based on graded answers and the exam's passing threshold."}
-        </p>
-      </header>
+            : "Results are based on graded answers and the exam's passing threshold."
+        }
+        secondaryAction={{
+          label: "Back to practice exams",
+          href: "/categories",
+        }}
+        primaryAction={reviewAction}
+      />
 
       {awaitingReview ? (
-        <div className="space-y-4 rounded-2xl border border-brand-border bg-white p-6 shadow-xs sm:p-8">
-          <p
-            role="status"
-            className="inline-flex items-center gap-2 rounded-full bg-amber-50 px-3 py-1 text-sm font-bold text-amber-800"
-          >
-            <Clock aria-hidden="true" className="size-4" />
-            Awaiting review
-          </p>
-          <p className="text-sm leading-6 text-brand-text/75">
-            {pendingManualGradingCount > 0
-              ? `${pendingManualGradingCount} written response${pendingManualGradingCount === 1 ? "" : "s"} must receive a final human grade before the result is complete.`
-              : "Grading is still in progress."}{" "}
-            Your final pass/fail result is withheld until grading is complete.
-          </p>
+        <div className="flex flex-col justify-between gap-3 rounded-2xl border border-amber-200/80 bg-amber-50/70 px-5 py-4 shadow-2xs sm:flex-row sm:items-center sm:gap-6">
+          <div className="flex min-w-0 flex-col gap-2 sm:flex-row sm:items-center sm:gap-3.5">
+            <p
+              role="status"
+              className="inline-flex w-fit shrink-0 items-center gap-1.5 rounded-full border border-amber-300/70 bg-amber-100/90 px-3 py-1 text-xs font-bold text-amber-900"
+            >
+              <Clock aria-hidden="true" className="size-3.5" />
+              Awaiting review
+            </p>
+            <p className="text-sm leading-6 text-amber-950/85">
+              {pendingManualGradingCount > 0
+                ? `${pendingManualGradingCount} written response${pendingManualGradingCount === 1 ? "" : "s"} must receive a final human grade before the result is complete.`
+                : "Grading is still in progress."}{" "}
+              Your final pass/fail result is withheld until grading is complete.
+            </p>
+          </div>
+
           {scorePercent !== null && (
-            <p className="text-sm font-semibold text-brand-text">
+            <p className="shrink-0 rounded-xl border border-amber-200 bg-white/90 px-3.5 py-2 text-sm font-semibold tabular-nums text-brand-text">
               Provisional score: {formatScorePercent(scorePercent)} (not final)
             </p>
           )}
@@ -104,10 +116,6 @@ export default function ResultCard({
           />
         </>
       )}
-      <ResultNextSteps
-        onReviewAnswers={onReviewAnswers}
-        reviewHref={reviewHref}
-      />
     </section>
   );
 }

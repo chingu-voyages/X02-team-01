@@ -4,7 +4,7 @@ import { useMemo, useState } from "react";
 import { Search } from "lucide-react";
 
 import { useDemoSession } from "@/features/auth/AuthProvider";
-import { useScopedReport } from "./useScopedReport";
+import { useScopedReport } from "../useScopedReport";
 import {
   type DashboardFilters,
   type DashboardPeriod,
