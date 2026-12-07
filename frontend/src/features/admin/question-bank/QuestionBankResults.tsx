@@ -10,7 +10,10 @@ import {
   Pencil,
 } from "lucide-react";
 import type { AdminQuestionBankItem } from "@/types/admin-question-api.types";
-import { canEditBankQuestion, questionBankStatus } from "@/lib/question-workflow";
+import {
+  canEditBankQuestion,
+  questionBankStatus,
+} from "@/lib/question-workflow";
 import QuestionWorkflowBadge from "./QuestionWorkflowBadge";
 
 export { canEditBankQuestion, questionBankStatus };
@@ -33,9 +36,9 @@ const mobileLabel =
 const actionLink =
   "inline-flex min-h-11 min-w-0 items-center justify-center gap-1.5 rounded-xl border border-brand-border bg-white px-3 py-2 text-xs font-semibold text-brand-text transition-colors hover:border-brand-primary/60 hover:bg-brand-surface hover:text-brand-primary focus-visible:ring-2 focus-visible:ring-brand-primary focus-visible:outline-none sm:text-sm";
 const pageButton =
-  "inline-flex min-h-11 cursor-pointer items-center justify-center gap-2 rounded-full border border-brand-border bg-white px-5 py-2 text-xs font-semibold text-brand-text transition-colors hover:border-brand-primary/60 hover:bg-brand-surface focus-visible:ring-2 focus-visible:ring-brand-primary focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-40 sm:text-sm";
+  "inline-flex min-h-11 min-w-11 cursor-pointer items-center justify-center gap-2 rounded-full border border-brand-border bg-white px-5 py-2 text-xs font-semibold text-brand-text transition-colors hover:border-brand-primary/60 hover:bg-brand-surface focus-visible:ring-2 focus-visible:ring-brand-primary focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-40 sm:text-sm";
 
-  interface QuestionBankResultsProps {
+interface QuestionBankResultsProps {
   items: AdminQuestionBankItem[];
   totalCount: number;
   page: number;
