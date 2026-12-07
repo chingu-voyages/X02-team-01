@@ -197,7 +197,7 @@ export default function Console({ children }: { children: React.ReactNode }) {
     pathname === "/account/security" || pathname === "/account/security/";
   const blockedByEnrollment =
     enrollmentOnly && !isPublicRoute && !securityRoute;
-  const useConsoleLayout = !isPublicRoute && !securityRoute && !enrollmentOnly;
+  const useConsoleLayout = !isPublicRoute && !enrollmentOnly;
   const showConsoleNav =
     useConsoleLayout && hydrated && ready && Boolean(token);
 
@@ -314,11 +314,14 @@ export default function Console({ children }: { children: React.ReactNode }) {
             {(role === "administrator" || role === "contributor") && (
               <Link
                 href="/account/security"
+                aria-current={
+                  pathname.startsWith("/account/security") ? "page" : undefined
+                }
                 onClick={() => setMobileOpen(false)}
-                className={`flex min-h-11 items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium transition-colors lg:min-h-8.5 lg:py-1.5 ${
+                className={`flex min-h-11 items-center gap-3 rounded-lg px-3 py-2 text-sm transition-colors lg:min-h-8.5 lg:py-1.5 ${
                   pathname.startsWith("/account/security")
-                    ? "bg-brand-accent text-brand-text"
-                    : "text-white/90 hover:bg-white/10 hover:text-white"
+                    ? "bg-brand-accent font-semibold text-brand-text shadow-xs"
+                    : "font-medium text-white/90 hover:bg-white/10 hover:text-white"
                 }`}
               >
                 <ShieldCheck className="size-4 shrink-0" aria-hidden="true" />
