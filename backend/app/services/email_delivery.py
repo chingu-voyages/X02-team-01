@@ -91,14 +91,76 @@ class SmtpSender:
 
 
 class ResendSender:
-    """Resend's HTTPS API transport (the JHEP-102-confirmed production
-    candidate). Selected with EMAIL_DELIVERY=resend + EMAIL_API_KEY."""
+    """Bounded retries with one provider idempotency key per logical send."""
+
+    _MAX_ATTEMPTS = 2
+    _TIMEOUT_SECONDS = 10
+    _MAX_RETRY_DELAY = 3
+    _RETRYABLE_STATUS = {408, 500, 502, 503, 504}
+    _KNOWN_ERRORS = {
+        "daily_quota_exceeded",
+        "monthly_quota_exceeded",
+        "rate_limit_exceeded",
+        "concurrent_idempotent_requests",
+        "invalid_idempotent_request",
+        "validation_error",
+        "missing_api_key",
+        "restricted_api_key",
+        "suspended_api_key",
+        "invalid_permission",
+        "application_error",
+        "service_unavailable",
+        "dns_lookup_failed",
+    }
+
+    @classmethod
+    def _error_name(cls, error):
+        # Provider bodies may contain private data. Log only recognized codes.
+        import json
+
+        try:
+            body = json.loads(error.read(4096))
+            name = body.get("name") if isinstance(body, dict) else None
+            return (
+                name
+                if isinstance(name, str) and name in cls._KNOWN_ERRORS
+                else "unknown"
+            )
+        except (ValueError, OSError):
+            return "unknown"
+
+    @classmethod
+    def _retry_delay(cls, header):
+        from datetime import UTC, datetime
+        from email.utils import parsedate_to_datetime
+
+        if header is None:
+            return 1.0
+        try:
+            seconds = int(header)
+        except (TypeError, ValueError):
+            try:
+                date = parsedate_to_datetime(header)
+                if date.tzinfo is None:
+                    date = date.replace(tzinfo=UTC)
+                seconds = (date - datetime.now(UTC)).total_seconds()
+            except (TypeError, ValueError, OverflowError):
+                return 1.0
+        # Do not retry earlier than the provider requested. Long delays
+        # belong to an explicit user retry (or future durable queue).
+        if seconds > cls._MAX_RETRY_DELAY:
+            return None
+        return max(1.0, seconds)
 
     def send(self, *, to: str, subject: str, body: str) -> None:
         import json
+        import ssl
+        import time
         import urllib.error
         import urllib.request
+        from uuid import uuid4
 
+        request_key = str(uuid4())
         request = urllib.request.Request(
             "https://api.resend.com/emails",
             data=json.dumps(
@@ -112,21 +174,69 @@ class ResendSender:
             headers={
                 "Authorization": f"Bearer {settings.email_api_key}",
                 "Content-Type": "application/json",
-                # api.resend.com sits behind a WAF that bans the default
-                # "Python-urllib/x.y" signature (Cloudflare error 1010 ->
-                # HTTP 403 on every send, verified live on Render).
-                # An explicit app User-Agent passes.
                 "User-Agent": "JHEP-backend/1.0 (resend adapter)",
+                "Idempotency-Key": request_key,
             },
             method="POST",
         )
-        try:
-            with urllib.request.urlopen(request, timeout=15) as response:
-                if response.status >= 400:
-                    raise RuntimeError(f"Resend delivery failed: {response.status}")
-        except urllib.error.HTTPError as exc:
-            detail = exc.read().decode("utf-8", errors="replace")[:300]
-            raise RuntimeError(f"Resend delivery failed: {exc.code} {detail}") from exc
+        for attempt in range(1, self._MAX_ATTEMPTS + 1):
+            retryable = False
+            retry_after = None
+            try:
+                with urllib.request.urlopen(
+                    request, timeout=self._TIMEOUT_SECONDS
+                ) as response:
+                    if not 200 <= response.status < 300:
+                        raise RuntimeError(
+                            f"Resend unexpected HTTP status: {response.status}"
+                        )
+                    logger.info(
+                        "Resend accepted email request: request_id=%s attempt=%s status=%s",
+                        request_key,
+                        attempt,
+                        response.status,
+                    )
+                    return
+            except urllib.error.HTTPError as exc:
+                try:
+                    code = self._error_name(exc)
+                    retry_after = (
+                        exc.headers.get("Retry-After") if exc.headers else None
+                    )
+                    status = exc.code
+                finally:
+                    exc.close()
+                failure = f"HTTP {status} ({code})"
+                retryable = (
+                    status in self._RETRYABLE_STATUS
+                    or (status == 429 and code == "rate_limit_exceeded")
+                    or (status == 409 and code == "concurrent_idempotent_requests")
+                )
+            except urllib.error.URLError as exc:
+                failure = f"transport {type(exc.reason).__name__}"
+                retryable = not isinstance(exc.reason, ssl.SSLError)
+            except (TimeoutError, ConnectionError) as exc:
+                failure = f"transport {type(exc).__name__}"
+                retryable = True
+
+            delay = self._retry_delay(retry_after) if retryable else None
+            if attempt == self._MAX_ATTEMPTS or delay is None:
+                logger.warning(
+                    "Resend email request failed: request_id=%s attempt=%s reason=%s",
+                    request_key,
+                    attempt,
+                    failure,
+                )
+                # Do not chain provider errors containing potentially private bodies.
+                raise RuntimeError(f"Resend delivery failed: {failure}") from None
+            logger.warning(
+                "Resend email retry: request_id=%s attempt=%s reason=%s delay=%s",
+                request_key,
+                attempt,
+                failure,
+                delay,
+            )
+            time.sleep(delay)
 
 
 def email_sender() -> EmailSender:
