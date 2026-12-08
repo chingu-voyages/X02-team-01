@@ -89,6 +89,7 @@ function LoginFormSession({
   const [isSlow, setIsSlow] = useState(false);
 
   const [authError, setAuthError] = useState<string | null>(null);
+  const [verificationPending, setVerificationPending] = useState(false);
 
   // JHEP-109: the second-factor phase — when the password stage
   // returns mfa_required, the form flips into the TOTP challenge and
@@ -113,6 +114,7 @@ function LoginFormSession({
       setIsSubmitting(false);
       setIsSlow(false);
       setAuthError(null);
+      setVerificationPending(false);
       setMfaChallenge(null);
       setMfaCode("");
       setUseRecovery(false);
@@ -149,6 +151,9 @@ function LoginFormSession({
 
     if (authError) {
       setAuthError(null);
+    }
+    if (name === "email") {
+      setVerificationPending(false);
     }
   };
 
@@ -189,6 +194,7 @@ function LoginFormSession({
     setIsSubmitting(true);
     setIsSlow(false);
     setAuthError(null);
+    setVerificationPending(false);
 
     try {
       const { response, data } = await requestAuth(
@@ -211,6 +217,21 @@ function LoginFormSession({
       if (!operation.isCurrent(request)) return;
 
       if (!response.ok) {
+        const detail =
+          data && typeof data === "object" && "detail" in data
+            ? data.detail
+            : null;
+        if (
+          response.status === 403 &&
+          detail &&
+          typeof detail === "object" &&
+          "code" in detail &&
+          detail.code === "ACCOUNT_NOT_VERIFIED"
+        ) {
+          setVerificationPending(true);
+          setAuthError("Verify your email before signing in.");
+          return;
+        }
         let message = "Invalid email or password.";
 
         if (data !== null && typeof data === "object") {
@@ -436,14 +457,32 @@ function LoginFormSession({
         </p>
       </div>
 
-      {authError && (
+      {verificationPending ? (
+        <div
+          className="space-y-1 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900"
+          role="alert"
+        >
+          <p className="font-semibold">Verify your email before signing in.</p>
+          <p>
+            Your account is awaiting verification. If you did not receive a
+            link or it no longer works, visit{" "}
+            <Link
+              href="/forgot-password"
+              className="font-semibold text-brand-primary underline underline-offset-4"
+            >
+              account recovery
+            </Link>{" "}
+            to request a new email.
+          </p>
+        </div>
+      ) : authError ? (
         <div
           className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700"
           role="alert"
         >
           {authError}
         </div>
-      )}
+      ) : null}
 
       {isSlow && (
         <p

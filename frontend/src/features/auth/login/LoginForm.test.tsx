@@ -371,6 +371,7 @@ describe("LoginForm Component", () => {
         ).toHaveTextContent(
           "Verify your email before signing in.",
         );
+        expect(screen.getByRole("link", { name: /account recovery/i })).toHaveAttribute("href", "/forgot-password");
 
         expect(
           mockSetToken,
@@ -620,4 +621,9 @@ it("explains a blocked browser session and allows another login attempt", async 
   } finally {
     global.fetch = originalFetch;
   }
+});
+
+it("keeps the resend action off the login screen", () => {
+  render(<LoginForm />);
+  expect(screen.queryByRole("button", { name: /resend verification email/i })).not.toBeInTheDocument();
 });

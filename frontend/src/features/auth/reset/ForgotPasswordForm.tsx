@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useLayoutEffect, useState } from "react";
 import { useAuthOperation } from "../useAuthOperation";
 import { authErrorMessage, requestAuth } from "../login/auth-request";
 import { readAuthMessage } from "../auth-response";
@@ -21,11 +21,26 @@ export default function ForgotPasswordForm() {
   const [error, setError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [requestSent, setRequestSent] = useState(false);
+  const [isResending, setIsResending] = useState(false);
+  const [verificationRequested, setVerificationRequested] = useState(false);
+  const isBusy = isSubmitting || isResending;
+
+  useLayoutEffect(() => {
+    return () => {
+      setEmail("");
+      setError(null);
+      setIsSubmitting(false);
+      setIsResending(false);
+      setRequestSent(false);
+      setVerificationRequested(false);
+    };
+  }, []);
 
   const handleSubmit = async (event: React.FormEvent) => {
     event.preventDefault();
     if (operation.isLocked()) return;
     setError(null);
+    setVerificationRequested(false);
 
     if (!email.trim()) {
       setError("Enter the email you registered with");
@@ -68,12 +83,50 @@ export default function ForgotPasswordForm() {
     }
   };
 
+  const handleResendVerification = async () => {
+    if (operation.isLocked()) return;
+    setError(null);
+    setVerificationRequested(false);
+    const address = email.trim();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(address)) {
+      setError("Enter a valid email address to request a verification link.");
+      return;
+    }
+    const request = operation.begin();
+    if (!request) return;
+    setIsResending(true);
+    try {
+      const { response } = await requestAuth(
+        "/api/v1/auth/resend-verification",
+        {
+          method: "POST",
+          signal: request.signal,
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ email: address }),
+        },
+        () => undefined,
+      );
+      if (!operation.isCurrent(request)) return;
+      if (response.status === 429) {
+        setError("Too many requests. Please wait before requesting another link.");
+      } else if (!response.ok) {
+        setError("Unable to request a verification email. Please try again.");
+      } else {
+        setVerificationRequested(true);
+      }
+    } catch (caught: unknown) {
+      if (operation.isCurrent(request)) setError(authErrorMessage(caught));
+    } finally {
+      if (operation.finish(request)) setIsResending(false);
+    }
+  };
+
   return (
     <div className="min-h-screen bg-brand-surface px-4 py-6 text-brand-text sm:px-6 lg:px-8 lg:py-7">
       <section className="mx-auto w-full max-w-280 space-y-6">
         <PageHeader
           title="Account recovery"
-          subtitle="Request a one-time password reset link for your account."
+          subtitle="Request a password reset or email verification link for your account."
         />
 
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
@@ -146,8 +199,8 @@ export default function ForgotPasswordForm() {
                     Forgot your password?
                   </h2>
                   <p className="text-sm text-brand-text/70">
-                    Enter the email you registered with and we&apos;ll send you
-                    a one-time reset link.
+                    Enter your registered email address to reset your password
+                    or request a new verification link.
                   </p>
                 </div>
 
@@ -173,25 +226,44 @@ export default function ForgotPasswordForm() {
                       type="email"
                       placeholder="you@example.com"
                       value={email}
-                      onChange={(event: React.ChangeEvent<HTMLInputElement>) =>
-                        setEmail(event.target.value)
-                      }
+                      onChange={(event: React.ChangeEvent<HTMLInputElement>) => {
+                        setEmail(event.target.value);
+                        setError(null);
+                        setVerificationRequested(false);
+                      }}
                       autoComplete="email"
                       required
-                      disabled={isSubmitting}
+                      disabled={isBusy}
                       className="w-full rounded-xl border border-brand-border bg-white px-3.5 py-2.5 text-sm text-brand-text focus:border-brand-accent focus:outline-none focus:ring-2 focus:ring-brand-accent/30"
                     />
                   </div>
 
-                  <div className="pt-1">
+                  <div className="flex flex-col gap-3 pt-1 sm:flex-row sm:flex-wrap sm:items-center">
                     <button
                       type="submit"
-                      disabled={isSubmitting}
+                      disabled={isBusy}
                       className="min-h-11 w-full cursor-pointer rounded-full bg-brand-accent px-8 py-2.5 text-sm font-semibold text-brand-text shadow-xs transition-colors hover:bg-brand-accent-tint disabled:cursor-not-allowed disabled:opacity-50 sm:w-auto"
                     >
                       {isSubmitting ? "Sending..." : "Send reset link"}
                     </button>
+                    <button
+                      type="button"
+                      disabled={isBusy}
+                      onClick={() => void handleResendVerification()}
+                      className="min-h-11 w-full cursor-pointer rounded-full border border-brand-border bg-white px-6 py-2.5 text-sm font-semibold text-brand-text transition-colors hover:bg-brand-surface focus-visible:ring-2 focus-visible:ring-brand-accent disabled:cursor-not-allowed disabled:opacity-50 sm:w-auto"
+                    >
+                      {isResending ? "Requesting email..." : "Resend verification email"}
+                    </button>
                   </div>
+                  {verificationRequested && (
+                    <p
+                      role="status"
+                      className="rounded-xl border border-brand-border bg-brand-surface px-4 py-3 text-sm text-brand-text"
+                    >
+                      Request received. If your account needs verification, check
+                      your inbox and spam folder. If already verified, try signing in.
+                    </p>
+                  )}
                 </form>
 
                 <p className="border-t border-brand-border/80 pt-4 text-sm text-brand-text/75">
