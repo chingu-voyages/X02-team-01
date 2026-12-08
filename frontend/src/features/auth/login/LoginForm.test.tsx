@@ -621,3 +621,104 @@ it("explains a blocked browser session and allows another login attempt", async 
     global.fetch = originalFetch;
   }
 });
+
+
+describe("Verification recovery from login", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockReady = true;
+  });
+
+  it("requests verification without a password or claiming delivery", async () => {
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => ({ message: "A verification email has been sent." }),
+    });
+    global.fetch = fetchMock;
+    render(<LoginForm />);
+    await userEvent.type(screen.getByLabelText(/email address/i), "pending@example.com");
+    await userEvent.click(screen.getByRole("button", { name: /resend verification email/i }));
+    expect(await screen.findByText(/request received/i)).toBeInTheDocument();
+    expect(screen.queryByText(/a verification email has been sent/i)).not.toBeInTheDocument();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock).toHaveBeenCalledWith(
+      "/api/v1/auth/resend-verification",
+      expect.objectContaining({
+        method: "POST",
+        body: JSON.stringify({ email: "pending@example.com" }),
+      }),
+    );
+    expect(mockSetToken).not.toHaveBeenCalled();
+  });
+
+  it("blocks resend without a valid email address", async () => {
+    const fetchMock = vi.fn();
+    global.fetch = fetchMock;
+    render(<LoginForm />);
+    await userEvent.click(screen.getByRole("button", { name: /resend verification email/i }));
+    expect(screen.getByText(/enter a valid email address/i)).toBeInTheDocument();
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("handles rate limiting without claiming an email was sent", async () => {
+    global.fetch = vi.fn().mockResolvedValue({
+      ok: false,
+      status: 429,
+      json: async () => ({ detail: { code: "RATE_LIMITED" } }),
+    });
+    render(<LoginForm />);
+    await userEvent.type(screen.getByLabelText(/email address/i), "pending@example.com");
+    await userEvent.click(screen.getByRole("button", { name: /resend verification email/i }));
+    expect(await screen.findByText(/too many requests/i)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /resend verification email/i })).toBeEnabled();
+  });
+
+  it("shows a recoverable error when the resend service is unavailable", async () => {
+    global.fetch = vi.fn().mockRejectedValue(new Error("network unavailable"));
+    render(<LoginForm />);
+    await userEvent.type(screen.getByLabelText(/email address/i), "pending@example.com");
+    await userEvent.click(screen.getByRole("button", { name: /resend verification email/i }));
+    expect(await screen.findByText(/unable to connect/i)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /resend verification email/i })).toBeEnabled();
+  });
+
+  it("clears a resend notice when the email address changes", async () => {
+    global.fetch = vi.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => ({ message: "Accepted" }),
+    });
+    render(<LoginForm />);
+    const email = screen.getByLabelText(/email address/i);
+    await userEvent.type(email, "pending@example.com");
+    await userEvent.click(screen.getByRole("button", { name: /resend verification email/i }));
+    expect(await screen.findByText(/request received/i)).toBeInTheDocument();
+    await userEvent.clear(email);
+    expect(screen.queryByText(/request received/i)).not.toBeInTheDocument();
+  });
+
+  it("prevents duplicate resends and sign-in while a resend is pending", async () => {
+    let resolveResponse!: (response: Response) => void;
+    const fetchMock = vi.fn<typeof fetch>().mockImplementation(
+      () => new Promise<Response>((resolve) => { resolveResponse = resolve; }),
+    );
+    global.fetch = fetchMock;
+    render(<LoginForm />);
+    const email = screen.getByLabelText(/email address/i);
+    await userEvent.type(email, "pending@example.com");
+    const resend = screen.getByRole("button", { name: /resend verification email/i });
+    act(() => {
+      fireEvent.click(resend);
+      fireEvent.click(resend);
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(email).toBeDisabled();
+    expect(screen.getByRole("button", { name: /^sign in$/i })).toBeDisabled();
+    await act(async () => {
+      resolveResponse(new Response(JSON.stringify({ message: "Accepted" }), { status: 200 }));
+    });
+    expect(await screen.findByText(/request received/i)).toBeInTheDocument();
+    expect(email).toBeEnabled();
+  });
+});

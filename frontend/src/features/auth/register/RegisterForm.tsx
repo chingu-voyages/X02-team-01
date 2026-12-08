@@ -197,10 +197,11 @@ export default function RegisterForm() {
       );
       if (!operation.isCurrent(request)) return;
       setResendMessage(
-        readAuthMessage(data) ||
-          (response.ok
-            ? "If the account exists and is unverified, a verification email has been sent."
-            : "Unable to resend the email. Please try again."),
+        response.ok
+          ? "Request received. If your account needs verification, check your inbox and spam folder."
+          : response.status === 429
+            ? "Too many requests. Please wait before requesting another link."
+            : readAuthMessage(data) || "Unable to request the email. Please try again.",
       );
     } catch (error) {
       if (operation.isCurrent(request))
@@ -216,12 +217,13 @@ export default function RegisterForm() {
         <h2 className="text-xl font-bold tracking-tight">Check your email</h2>
 
         <p className="text-sm leading-6 text-brand-text/80">
-          We sent a one-time verification link to{" "}
+          Your account has been created. A verification email was requested for{" "}
           <strong className="font-semibold text-brand-text">
             {pendingEmail}
           </strong>
-          . The link expires in 24 hours — click it to activate your account
-          before signing in.
+          . Check your inbox and spam folder for the link. Click it to activate
+          your account before signing in. If it does not arrive, request a
+          new email below.
         </p>
 
         {resendMessage ? (
