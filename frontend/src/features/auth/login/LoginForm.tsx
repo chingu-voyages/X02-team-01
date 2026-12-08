@@ -90,12 +90,6 @@ function LoginFormSession({
 
   const [authError, setAuthError] = useState<string | null>(null);
   const [verificationPending, setVerificationPending] = useState(false);
-  const [isResending, setIsResending] = useState(false);
-  const [resendFeedback, setResendFeedback] = useState<{
-    tone: "status" | "error";
-    message: string;
-  } | null>(null);
-  const isBusy = isSubmitting || isResending;
 
   // JHEP-109: the second-factor phase — when the password stage
   // returns mfa_required, the form flips into the TOTP challenge and
@@ -121,8 +115,6 @@ function LoginFormSession({
       setIsSlow(false);
       setAuthError(null);
       setVerificationPending(false);
-      setIsResending(false);
-      setResendFeedback(null);
       setMfaChallenge(null);
       setMfaCode("");
       setUseRecovery(false);
@@ -162,7 +154,6 @@ function LoginFormSession({
     }
     if (name === "email") {
       setVerificationPending(false);
-      setResendFeedback(null);
     }
   };
 
@@ -204,7 +195,6 @@ function LoginFormSession({
     setIsSlow(false);
     setAuthError(null);
     setVerificationPending(false);
-    setResendFeedback(null);
 
     try {
       const { response, data } = await requestAuth(
@@ -293,66 +283,6 @@ function LoginFormSession({
       if (operation.finish(request)) {
         setIsSlow(false);
         setIsSubmitting(false);
-      }
-    }
-  };
-
-  const handleResendVerification = async () => {
-    if (!ready || operation.isLocked()) return;
-    const email = formData.email.trim();
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
-      setTouched((previous) => ({ ...previous, email: true }));
-      setErrors((previous) => ({
-        ...previous,
-        email: "Enter a valid email address to request a verification link.",
-      }));
-      return;
-    }
-
-    const request = operation.begin();
-    if (!request) return;
-    setIsResending(true);
-    setIsSlow(false);
-    setResendFeedback(null);
-    try {
-      const { response } = await requestAuth(
-        "/api/v1/auth/resend-verification",
-        {
-          method: "POST",
-          signal: request.signal,
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ email }),
-        },
-        () => {
-          if (operation.isCurrent(request)) setIsSlow(true);
-        },
-      );
-      if (!operation.isCurrent(request)) return;
-      if (response.status === 429) {
-        setResendFeedback({
-          tone: "error",
-          message: "Too many requests. Please wait before requesting another link.",
-        });
-      } else if (!response.ok) {
-        setResendFeedback({
-          tone: "error",
-          message: "Unable to request a verification email. Please try again.",
-        });
-      } else {
-        setResendFeedback({
-          tone: "status",
-          message:
-            "Request received. If your account needs verification, check your inbox and spam folder. If you have already verified your email, try signing in.",
-        });
-      }
-    } catch (error) {
-      if (operation.isCurrent(request)) {
-        setResendFeedback({ tone: "error", message: authErrorMessage(error) });
-      }
-    } finally {
-      if (operation.finish(request)) {
-        setIsSlow(false);
-        setIsResending(false);
       }
     }
   };
@@ -535,7 +465,14 @@ function LoginFormSession({
           <p className="font-semibold">Verify your email before signing in.</p>
           <p>
             Your account is awaiting verification. If you did not receive a
-            link or it no longer works, request a new email below.
+            link or it no longer works, visit{" "}
+            <Link
+              href="/forgot-password"
+              className="font-semibold text-brand-primary underline underline-offset-4"
+            >
+              account recovery
+            </Link>{" "}
+            to request a new email.
           </p>
         </div>
       ) : authError ? (
@@ -574,7 +511,7 @@ function LoginFormSession({
           spellCheck={false}
           placeholder="you@example.com"
           value={formData.email}
-          disabled={!ready || isBusy}
+          disabled={!ready || isSubmitting}
           onChange={handleChange}
           onBlur={() => handleBlur("email")}
           error={touched.email ? errors.email : undefined}
@@ -589,7 +526,7 @@ function LoginFormSession({
           passwordToggle
           placeholder="Enter your password"
           value={formData.password}
-          disabled={!ready || isBusy}
+          disabled={!ready || isSubmitting}
           onChange={handleChange}
           onBlur={() => handleBlur("password")}
           error={touched.password ? errors.password : undefined}
@@ -598,36 +535,11 @@ function LoginFormSession({
         <div className="pt-2">
           <Button
             type="submit"
-            disabled={!ready || isBusy}
+            disabled={!ready || isSubmitting}
             className="min-h-11 w-full cursor-pointer rounded-full bg-brand-accent px-8 text-sm font-semibold text-brand-text shadow-xs transition-colors hover:bg-brand-accent-tint focus-visible:ring-2 focus-visible:ring-brand-accent disabled:cursor-not-allowed disabled:opacity-50 sm:w-auto"
           >
             {isSubmitting ? "Signing in..." : "Sign in"}
           </Button>
-        </div>
-
-        <div className="space-y-2 text-sm">
-          <p className="text-brand-text/75">Need a new verification link?</p>
-          <Button
-            type="button"
-            variant="outline"
-            disabled={!ready || isBusy}
-            onClick={() => void handleResendVerification()}
-            className="min-h-11 w-full cursor-pointer rounded-full border-brand-border bg-white px-6 text-sm font-semibold text-brand-text hover:bg-brand-surface focus-visible:ring-2 focus-visible:ring-brand-accent disabled:cursor-not-allowed disabled:opacity-50 sm:w-auto"
-          >
-            {isResending ? "Requesting email..." : "Resend verification email"}
-          </Button>
-          {resendFeedback && (
-            <p
-              role={resendFeedback.tone === "error" ? "alert" : "status"}
-              className={
-                resendFeedback.tone === "error"
-                  ? "rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700"
-                  : "rounded-xl border border-brand-border bg-brand-surface px-4 py-3 text-sm text-brand-text"
-              }
-            >
-              {resendFeedback.message}
-            </p>
-          )}
         </div>
 
         <div className="flex flex-col gap-2 border-t border-brand-border/80 pt-4 text-sm text-brand-text/75 sm:flex-row sm:items-center sm:justify-between">

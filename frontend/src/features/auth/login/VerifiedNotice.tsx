@@ -17,7 +17,7 @@ export function verificationNoticeMessage(
     return {
       tone: "warning",
       message:
-        "That verification link is invalid, expired, or already used. If you already verified your email, try signing in. Otherwise, enter your email below and request a new verification link.",
+        "That verification link is invalid, expired, or already used. If you already verified your email, try signing in. Otherwise, open Forgot your password? below to request a new verification link.",
     };
   }
   return null;
