@@ -5,8 +5,8 @@ Registration/verification (JHEP-24):
   verification email flow (AC2). Top-level coded errors: EMAIL_TAKEN 409,
   WEAK_PASSWORD 422 (JHEP-99 form-compat: `data.message` reads the text).
 - GET  /auth/verify?token=… — consume the emailed one-time link (AC2):
-  flips is_verified once; invalid/used/expired → INVALID_OR_EXPIRED_TOKEN
-  400.
+  flips is_verified once and redirects to login; valid replays of consumed
+  links for already verified accounts show success without mutation.
 - POST /auth/resend-verification — rate-limited (AC2), generic response
   so the endpoint never reveals whether an email exists.
 
@@ -86,6 +86,7 @@ from app.services.password_reset_service import (
     RateLimitError as ResetRateLimitError,
 )
 from app.services.registration_service import (
+    AlreadyVerifiedTokenError,
     EmailTakenError,
     InvalidVerificationTokenError,
     RateLimitError,
@@ -200,12 +201,15 @@ def verify(
     """Consume the emailed one-time activation link (AC2).
 
     The link is opened by a human in a browser, so both outcomes land on
-    the login screen: `?verified=1` on success, `?verification=invalid`
-    for unknown/expired/already-used tokens.
+    the login screen: `?verified=1` on success or an unexpired replay for
+    an already verified account, `?verification=invalid` otherwise.
     """
     login_screen = f"{settings.frontend_base_url}/login"
     try:
         service.activate(raw_token=token)
+    except AlreadyVerifiedTokenError:
+        # The token was not consumed again; only the browser feedback changes.
+        pass
     except InvalidVerificationTokenError:
         return RedirectResponse(
             f"{login_screen}?verification=invalid",
@@ -241,8 +245,8 @@ def resend_verification(
         ) from exc
 
     return {
-        "message": "If the account exists and is unverified, a verification "
-        "email has been sent."
+        "message": "Request received. If your account needs verification, "
+        "check your inbox and spam folder."
     }
 
 
@@ -305,8 +309,8 @@ def _login_with_capacity(
             status_code=status.HTTP_403_FORBIDDEN,
             detail={
                 "code": "ACCOUNT_NOT_VERIFIED",
-                "message": "Verify your email before signing in — the "
-                "verification link was sent to your address.",
+                "message": "Verify your email before signing in. "
+                "Request a new verification link if you need one.",
             },
         )
 

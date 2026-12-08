@@ -47,6 +47,10 @@ class InvalidVerificationTokenError(Exception):
     """The emailed link is unknown, expired, or already used (AC2)."""
 
 
+class AlreadyVerifiedTokenError(InvalidVerificationTokenError):
+    """A consumed, unexpired link belongs to an already verified account."""
+
+
 def validate_password(password: str) -> None:
     """AC1 policy — one error per submission: the FIRST failed rule is
     raised so the learner fixes it one step at a time."""
@@ -178,9 +182,11 @@ class RegistrationService:
         return raw
 
     def activate(self, *, raw_token: str) -> User:
-        """Consume the emailed one-time link (AC2). Unknown, expired, or
-        already-used tokens are all safe failures of one class — no
-        data probing."""
+        """Consume a one-time link; never reactivate using a consumed token.
+
+        A replay of an unexpired consumed token for a verified account
+        has a distinct outcome for accurate browser feedback only.
+        """
         digest = _token_hash(raw_token)
         # Resolve ownership without a token lock. All account mutations
         # lock the user first, then reload the token under that lock.
@@ -212,14 +218,16 @@ class RegistrationService:
         ).first()
         if row is None:
             raise InvalidVerificationTokenError("Verification link is invalid")
-        if row.used_at is not None:
-            raise InvalidVerificationTokenError("Verification link already used")
         # SQLite hands back naive expires_at; normalise to aware UTC.
         expires_at = row.expires_at
         if expires_at.tzinfo is None:
             expires_at = expires_at.replace(tzinfo=UTC)
-        if expires_at < _utcnow():
+        if expires_at <= _utcnow():
             raise InvalidVerificationTokenError("Verification link expired")
+        if row.used_at is not None:
+            if user.is_verified:
+                raise AlreadyVerifiedTokenError("Email already verified")
+            raise InvalidVerificationTokenError("Verification link already used")
 
         row.used_at = _utcnow()
         self._session.add(row)

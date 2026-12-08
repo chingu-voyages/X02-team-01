@@ -2,13 +2,14 @@
 
 import json
 import re
+from datetime import UTC, datetime, timedelta
 
 import pytest
 from sqlalchemy import StaticPool, create_engine
 from sqlmodel import Session, SQLModel, select
 
 from app import models  # noqa: F401
-from app.models import User
+from app.models import EmailVerificationToken, User
 from app.services import registration_service as registration_module
 from app.services.registration_service import (
     EmailTakenError,
@@ -190,13 +191,60 @@ def test_verify_consumes_one_time_token(register_api, sqlite_session):
         ).one()
         assert stored.is_verified is True
 
-    # One-time semantics: replay redirects to the login screen with an
-    # invalid flag (the emailed link is always human-clicked).
+    with Session(sqlite_session.get_bind()) as fresh:
+        consumed_at = fresh.exec(select(EmailVerificationToken)).one().used_at
+        assert consumed_at is not None
+
+    # A browser retry or link scanner may have consumed the token first.
+    # Report the true account state without consuming it again.
     replay = client.get(
         "/api/v1/auth/verify", params={"token": str(token_raw)}, follow_redirects=False
     )
     assert replay.status_code == 303
-    assert replay.headers["location"].endswith("/login?verification=invalid")
+    assert replay.headers["location"].endswith("/login?verified=1")
+    with Session(sqlite_session.get_bind()) as fresh:
+        assert fresh.exec(select(EmailVerificationToken)).one().used_at == consumed_at
+        assert fresh.exec(select(User)).one().is_verified is True
+
+
+@pytest.mark.parametrize(
+    "condition", ["unknown", "expired", "used_unverified", "expired_used"]
+)
+def test_invalid_verification_never_reactivates_account(
+    register_api, sqlite_session, condition
+):
+    client, service = register_api
+    user = service.register(
+        email="invalid-link@example.com",
+        full_name="Invalid Link",
+        password="Str0ngEn0ugh1",
+    )
+    token_raw = _captured_raw_token(sqlite_session)
+    token = sqlite_session.exec(select(EmailVerificationToken)).one()
+    if condition == "unknown":
+        token_raw = "unknown-token"
+    if condition in {"expired", "expired_used"}:
+        token.expires_at = datetime.now(UTC) - timedelta(hours=1)
+    if condition in {"used_unverified", "expired_used"}:
+        token.used_at = datetime.now(UTC) - timedelta(hours=2)
+    if condition == "expired_used":
+        user.is_verified = True
+    expected_verified = user.is_verified
+    sqlite_session.add(token)
+    sqlite_session.add(user)
+    sqlite_session.commit()
+
+    response = client.get(
+        "/api/v1/auth/verify", params={"token": token_raw}, follow_redirects=False
+    )
+    assert response.status_code == 303
+    assert response.headers["location"].endswith("/login?verification=invalid")
+    with Session(sqlite_session.get_bind()) as fresh:
+        assert fresh.exec(select(User)).one().is_verified is expected_verified
+        stored = fresh.exec(select(EmailVerificationToken)).one()
+        assert (stored.used_at is not None) == (
+            condition in {"used_unverified", "expired_used"}
+        )
 
 
 def test_resend_is_rate_limited_enumeration_safe(register_api, sqlite_session):
@@ -218,7 +266,8 @@ def test_resend_is_rate_limited_enumeration_safe(register_api, sqlite_session):
         json={"email": "ghost-unknown@example.com"},
     )
     assert unknown.status_code == 200
-    assert "a verification email has been sent" in unknown.json()["message"]
+    assert unknown.json()["message"].startswith("Request received.")
+    assert "has been sent" not in unknown.json()["message"]
 
 
 def _captured_raw_token(sqlite_session):
@@ -510,7 +559,14 @@ def test_resend_survives_a_failing_email_transport(
         json={"email": "resend-fail@example.com"},
     )
     assert response.status_code == 200
-    assert "has been sent" in response.json()["message"]
+    assert response.json()["message"].startswith("Request received.")
+    assert "has been sent" not in response.json()["message"]
+    unknown = client.post(
+        "/api/v1/auth/resend-verification",
+        json={"email": "unknown-resend-fail@example.com"},
+    )
+    assert unknown.status_code == 200
+    assert unknown.json() == response.json()
 
 
 def _login_token(client, email: str) -> str:

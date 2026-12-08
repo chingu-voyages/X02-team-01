@@ -53,7 +53,7 @@
           "auth"
         ],
         "summary": "Verify",
-        "description": "Consume the emailed one-time activation link (AC2).\n\nThe link is opened by a human in a browser, so both outcomes land on\nthe login screen: `?verified=1` on success, `?verification=invalid`\nfor unknown/expired/already-used tokens.",
+        "description": "Consume the emailed one-time activation link (AC2).\n\nThe link is opened by a human in a browser, so both outcomes land on\nthe login screen: `?verified=1` on success or an unexpired replay for\nan already verified account, `?verification=invalid` otherwise.",
         "operationId": "verify_api_v1_auth_verify_get",
         "parameters": [
           {
