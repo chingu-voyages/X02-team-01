@@ -208,7 +208,7 @@ export const teamMembers: TeamMember[] = [
     name: "Elizabeth Aferi",
     role: "Product Owner",
     workspaceContribution: "Product strategy, wireframes & creative direction",
-    linkedinUrl: "linkedin.com/in/elizabeth-aferi",
+    linkedinUrl: "https://www.linkedin.com/in/elizabeth-aferi/",
   },
   {
     name: "Yangchen Dema",
