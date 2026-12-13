@@ -1,5 +1,5 @@
 import AboutOrganizationSection from "./AboutOrganizationSection";
-import ContributorSection from "./ContributorSection";
+import MissionSection from "./MissionSection";
 import FAQAccordionSection from "./FAQAccordionSection";
 import FeatureShowcaseSection from "./FeatureShowcaseSection";
 import FinalCTASection from "./FinalCTASection";
@@ -19,7 +19,7 @@ export default function LandingPage() {
         <HowItWorksSection />
         <FeatureShowcaseSection />
         <AboutOrganizationSection />
-        <ContributorSection />
+        <MissionSection />
         <FAQAccordionSection />
         <FinalCTASection />
       </main>

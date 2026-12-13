@@ -1,166 +1,184 @@
 import Link from "next/link";
 import { ArrowUpRight } from "lucide-react";
+import { Suspense } from "react";
+
 import BrandLogo from "@/components/ui/BrandLogo";
 import { footerColumns, teamMembers } from "./landing-data";
-import { Suspense } from "react";
 import CopyrightYear from "./CopyrightYear";
+
+const footerLinkClass =
+  "inline-block text-sm leading-relaxed text-white/80 " +
+  "transition-colors hover:text-white hover:underline " +
+  "underline-offset-4 focus-visible:outline-2 " +
+  "focus-visible:outline-offset-4 focus-visible:outline-brand-accent";
 
 export default function MarketingFooter() {
   return (
-    <footer className="border-t border-brand-border bg-brand-surface text-brand-text">
-      {/* 10A · MarketingFooter */}
-      <div className="mx-auto max-w-7xl px-4 pt-14 pb-10 sm:px-6 lg:px-8">
-        <div className="grid grid-cols-1 gap-10 lg:grid-cols-12">
-          {/* Brand column */}
-          <div className="lg:col-span-5">
+    <footer className="bg-brand-primary-dark text-white">
+      <div className="mx-auto w-full max-w-[1440px] px-5 pt-14 pb-8 sm:px-8 sm:pt-20 lg:w-[80%] lg:px-0">
+
+        {/* Primary footer */}
+        <div className="grid grid-cols-1 gap-x-10 gap-y-10 sm:grid-cols-3 lg:grid-cols-[1.65fr_1fr_1fr_1fr]">
+
+          {/* Brand */}
+          <div className="min-w-0 sm:col-span-3 lg:col-span-1">
             <Link
               href="/"
               aria-label="The Job Hackers Practice Engine"
-              className="inline-flex items-center text-brand-primary-dark"
+              className="inline-flex max-w-full items-center text-white focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-brand-accent"
             >
-              <BrandLogo className="h-9 w-auto" />
+              <BrandLogo className="h-auto w-60 max-w-full" />
             </Link>
 
-            <p className="mt-4 max-w-sm text-sm leading-6 text-brand-text/80">
-              [Short brand statement, supplied by The Job Hackers]
+            <p className="mt-5 max-w-xs text-sm leading-[1.8] text-white/75">
+              Practice with purpose. Prepare with confidence.
+              Build your knowledge and take the next step
+              in your learning journey.
             </p>
 
-            <div className="mt-5 flex items-center gap-3">
-              {["S1", "S2", "S3"].map((social) => (
-                <a
-                  key={social}
-                  href="#about"
-                  aria-label={`Social link ${social}`}
-                  className="flex size-9 items-center justify-center rounded-full border border-brand-border bg-white text-xs font-semibold text-brand-primary-dark transition-colors hover:border-brand-primary-dark hover:bg-brand-primary-dark hover:text-white"
-                >
-                  {social}
-                </a>
-              ))}
-            </div>
+            <a
+              href="https://www.thejobhackers.org"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="mt-5 inline-flex items-center gap-2 text-sm font-semibold text-brand-secondary transition-colors hover:text-white focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-brand-accent"
+            >
+              Visit The Job Hackers
+
+              <ArrowUpRight
+                className="size-4"
+                aria-hidden="true"
+              />
+            </a>
           </div>
 
-          {/* Link columns */}
-          <div className="grid grid-cols-2 gap-8 sm:grid-cols-3 lg:col-span-7">
-            {footerColumns.map((column) => (
-              <div key={column.heading}>
-                <h2 className="text-xs font-bold uppercase tracking-[0.14em] text-brand-primary-dark">
-                  {column.heading}
-                </h2>
-                <ul className="mt-4 space-y-2.5">
-                  {column.links.map((link) => (
-                    <li key={link.label}>
-                      {link.href.startsWith("#") ? (
-                        <a
-                          href={link.href}
-                          className="text-sm text-brand-text/80 underline decoration-brand-secondary underline-offset-4 transition-colors hover:text-brand-primary-dark hover:decoration-brand-primary-dark"
-                        >
-                          {link.label}
-                        </a>
-                      ) : (
-                        <Link
-                          href={link.href}
-                          className="text-sm text-brand-text/80 underline decoration-brand-secondary underline-offset-4 transition-colors hover:text-brand-primary-dark hover:decoration-brand-primary-dark"
-                        >
-                          {link.label}
-                        </Link>
-                      )}
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            ))}
-          </div>
+          {/* Footer navigation groups */}
+          {footerColumns.map((column) => (
+            <div
+              key={column.heading}
+              className="min-w-0"
+            >
+              <h2 className="text-xs font-bold uppercase tracking-[0.14em] text-brand-secondary">
+                {column.heading}
+              </h2>
+
+              <ul className="mt-5 space-y-3.5">
+                {column.links.map((link) => (
+                  <li key={link.label}>
+                    {(link.href.startsWith("#") || link.href.startsWith("mailto:")) ? (
+                      <a
+                        href={link.href}
+                        className={footerLinkClass}
+                      >
+                        {link.label}
+                      </a>
+                    ) : (
+                      <Link
+                        href={link.href}
+                        className={footerLinkClass}
+                      >
+                        {link.label}
+                      </Link>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ))}
         </div>
 
-        {/* Bottom Copyright Row */}
-        <div className="mt-12 flex flex-col items-center justify-between gap-4 border-t border-brand-border pt-6 text-xs text-brand-text/70 sm:flex-row">
-          <p>
+        {/* Project team credits */}
+        <section
+          aria-labelledby="footer-team-heading"
+          className="mt-14 border-t border-white/15 pt-10 sm:mt-16 sm:pt-12"
+        >
+          <div className="text-center">
+            <h2
+              id="footer-team-heading"
+              className="text-xs font-bold uppercase tracking-[0.18em] text-brand-accent"
+            >
+              Built by the team
+            </h2>
+
+            <p className="mt-3 text-sm leading-relaxed text-white/70">
+              The people behind the Practice Engine.
+            </p>
+          </div>
+
+          <ul className="mt-8 grid grid-cols-1 gap-3 sm:grid-cols-2 md:grid-cols-3 xl:grid-cols-5">
+            {teamMembers.map((member) => {
+              const content = (
+                <>
+                  <span
+                    aria-hidden="true"
+                    className="mx-auto mb-4 block h-0.5 w-7 rounded-full bg-brand-accent transition-all duration-200 group-hover:w-10 motion-reduce:transition-none"
+                  />
+
+                  <p className="flex items-center justify-center gap-1.5 font-[family-name:var(--font-poppins)] text-sm font-semibold leading-snug text-white">
+                    <span>{member.name}</span>
+
+                    {member.linkedinUrl && (
+                      <ArrowUpRight
+                        aria-hidden="true"
+                        className="size-3.5 shrink-0 text-brand-secondary transition-colors group-hover:text-brand-accent"
+                      />
+                    )}
+                  </p>
+
+                  <p className="mt-2 text-[11px] font-bold uppercase tracking-[0.1em] text-brand-secondary">
+                    {member.role}
+                  </p>
+
+                  <p className="mt-3 text-xs leading-relaxed text-white/75">
+                    {member.workspaceContribution}
+                  </p>
+                </>
+              );
+
+              const cardClass =
+                "group block h-full rounded-xl " +
+                "border border-white/10 bg-white/[0.035] " +
+                "px-4 py-6 text-center transition-colors " +
+                "hover:border-brand-secondary/40 " +
+                "hover:bg-white/[0.075] " +
+                "focus-visible:outline-2 " +
+                "focus-visible:outline-offset-4 " +
+                "focus-visible:outline-brand-accent";
+
+              return (
+                <li
+                  key={member.name}
+                  className="min-w-0"
+                >
+                  {member.linkedinUrl ? (
+                    <a
+                      href={member.linkedinUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      aria-label={`${member.name} on LinkedIn (opens in a new tab)`}
+                      className={cardClass}
+                    >
+                      {content}
+                    </a>
+                  ) : (
+                    <div className={cardClass}>
+                      {content}
+                    </div>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+        </section>
+
+        {/* Copyright */}
+        <div className="mt-10 border-t border-white/15 pt-6 text-center sm:mt-12">
+          <p className="text-xs leading-relaxed text-white/70">
             ©{" "}
             <Suspense fallback={null}>
               <CopyrightYear />
             </Suspense>{" "}
-            The Job Hackers. All rights reserved. [Legal wording TBC]
+            The Job Hackers. All rights reserved.
           </p>
-          <div className="flex items-center gap-5">
-            <Link
-              href="/privacy"
-              className="underline decoration-brand-secondary underline-offset-4 hover:text-brand-primary-dark"
-            >
-              Privacy Policy
-            </Link>
-            <Link
-              href="/terms"
-              className="underline decoration-brand-secondary underline-offset-4 hover:text-brand-primary-dark"
-            >
-              Terms of Use
-            </Link>
-          </div>
-        </div>
-      </div>
-
-      {/* 10B · TeamWorkspaceIllustration */}
-      <div className="border-t border-dashed border-brand-border bg-brand-surface py-10">
-        <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
-          <div className="rounded-2xl border border-dashed border-brand-border bg-white p-6">
-            <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-              {[
-                "Floating app interfaces",
-                "Product wireframes",
-                "Sprint board",
-                "Collaborative tech elements",
-              ].map((label) => (
-                <div
-                  key={label}
-                  className="rounded-xl border border-dashed border-brand-border bg-brand-surface px-3 py-4 text-center text-[11px] font-medium text-brand-text/70"
-                >
-                  {label}
-                </div>
-              ))}
-            </div>
-
-            <ul className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-5">
-              {teamMembers.map((member) => {
-                const content = (
-                  <>
-                    <span
-                      aria-hidden="true"
-                      className="mx-auto block h-0.5 w-6 rounded-full bg-brand-accent transition-all duration-200 group-hover:w-10"
-                    />
-                    <p className="inline-flex items-center justify-center gap-1 text-sm font-bold text-brand-text transition-colors group-hover:text-brand-primary">
-                      <span>{member.name}</span>
-                      {member.linkedinUrl && (
-                        <ArrowUpRight
-                          aria-hidden="true"
-                          className="size-3.5 shrink-0 text-brand-text/45 transition-transform duration-200 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 group-hover:text-brand-primary"
-                        />
-                      )}
-                    </p>
-                    <p className="text-xs leading-5 text-brand-text/70">
-                      {member.workspaceContribution}
-                    </p>
-                  </>
-                );
-
-                return (
-                  <li key={member.name} className="text-center">
-                    {member.linkedinUrl ? (
-                      <a
-                        href={member.linkedinUrl}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        aria-label={`${member.name} on LinkedIn (opens in a new tab)`}
-                        className="group block space-y-1.5 rounded-xl p-2 transition-colors hover:bg-brand-surface/80 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-primary"
-                      >
-                        {content}
-                      </a>
-                    ) : (
-                      <div className="space-y-1.5 p-2">{content}</div>
-                    )}
-                  </li>
-                );
-              })}
-            </ul>
-          </div>
         </div>
       </div>
     </footer>

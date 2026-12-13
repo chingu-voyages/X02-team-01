@@ -1,8 +1,13 @@
 import { fireEvent, render, screen } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import HeroSection from "./HeroSection";
 
 describe("HeroSection", () => {
-  it("renders the hero headline, description, and primary registration CTA", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it("renders the headline and registration CTA", () => {
     render(<HeroSection />);
 
     expect(
@@ -17,30 +22,53 @@ describe("HeroSection", () => {
     ).toHaveAttribute("href", "/register");
   });
 
-  it("toggles walkthrough playback, mute, and captions controls", () => {
+  it("renders an optimized video without autoplay", () => {
     render(<HeroSection />);
 
-    expect(screen.getByText("0:00 / 0:40")).toBeInTheDocument();
+    const video = screen.getByLabelText(
+      "Practice Engine walkthrough",
+    );
 
-    fireEvent.click(screen.getByRole("button", { name: /watch demo/i }));
-    expect(screen.getByText("0:12 / 0:40")).toBeInTheDocument();
+    expect(video).toHaveAttribute(
+      "src",
+      "/videos/hero-walkthrough.mp4",
+    );
+
+    expect(video).toHaveAttribute(
+      "poster",
+      "/images/hero-poster.webp",
+    );
+
+    expect(video).toHaveAttribute("preload", "none");
+    expect(video).toHaveAttribute("controls");
+    expect(video).not.toHaveAttribute("autoplay");
+  });
+
+  it("starts playback from both demo buttons", () => {
+    const play = vi
+      .spyOn(HTMLMediaElement.prototype, "play")
+      .mockResolvedValue(undefined);
+
+    render(<HeroSection />);
 
     fireEvent.click(
-      screen.getByRole("button", { name: /pause walkthrough preview/i }),
+      screen.getByRole("button", { name: /watch demo/i }),
     );
-    expect(screen.getByText("0:00 / 0:40")).toBeInTheDocument();
 
-    const muteButton = screen.getByRole("button", { name: /^mute$/i });
-    fireEvent.click(muteButton);
+    fireEvent.click(
+      screen.getByRole("button", { name: /play walkthrough/i }),
+    );
+
+    expect(play).toHaveBeenCalledTimes(2);
+
+    fireEvent.play(
+      screen.getByLabelText("Practice Engine walkthrough"),
+    );
+
     expect(
-      screen.getByRole("button", { name: /^unmute$/i }),
-    ).toBeInTheDocument();
-
-    const captionsButton = screen.getByRole("button", {
-      name: /toggle captions/i,
-    });
-    expect(captionsButton).toHaveAttribute("aria-pressed", "true");
-    fireEvent.click(captionsButton);
-    expect(captionsButton).toHaveAttribute("aria-pressed", "false");
+      screen.queryByRole("button", {
+        name: /play walkthrough/i,
+      }),
+    ).not.toBeInTheDocument();
   });
 });

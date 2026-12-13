@@ -10,7 +10,6 @@ export interface FeatureItem {
   description: string;
   mediaCaption: string;
   videoSrc?: string;
-  conditionalBadge?: string;
   disclaimer?: string;
 }
 
@@ -36,7 +35,6 @@ export const navLinks: NavLinkItem[] = [
   { label: "About", href: "#about" },
   { label: "How It Works", href: "#how-it-works" },
   { label: "Features", href: "#features" },
-  { label: "Contribute", href: "#contribute" },
   { label: "FAQ", href: "#faq" },
 ];
 
@@ -121,7 +119,6 @@ export const featureShowCaseItems: FeatureItem[] = [
   },
   {
     id: "short-answer-ai",
-    conditionalBadge: "CONDITIONAL · pending PO validation & release readiness",
     eyebrow: "SHORT ANSWER · AI-ASSISTED",
     title: "Go beyond multiple choice.",
     description:
@@ -131,27 +128,6 @@ export const featureShowCaseItems: FeatureItem[] = [
     videoSrc: "/videos/short-answer-response-with-AI.mp4",
     disclaimer:
       "AI-assisted feedback is supporting guidance, not a guaranteed assessment. Not every question type is graded automatically.",
-  },
-];
-
-export const contributorSteps: StepItem[] = [
-  {
-    step: "STEP 01",
-    title: "Become a Contributor",
-    description:
-      "Register or obtain contributor access to the Practice Engine.",
-  },
-  {
-    step: "STEP 02",
-    title: "Create Questions",
-    description:
-      "Share your expertise by creating practice exam questions, answers and explanations.",
-  },
-  {
-    step: "STEP 03",
-    title: "Submit for Review",
-    description:
-      "Submit questions for administrator review and approval before publication.",
   },
 ];
 
@@ -189,17 +165,7 @@ export const faqItems: FAQItem[] = [
   {
     question: "Does it cost anything to use the Practice Engine?",
     answer:
-      "Placeholder copy: Confirm final pricing and access details with The Job Hackers stakeholders before launch.",
-  },
-  {
-    question: "How can I become a contributor?",
-    answer:
-      "Select 'Become a Contributor' to request or register for contributor access. Note that standard learner registration does not automatically grant contributor permissions.",
-  },
-  {
-    question: "Can contributors publish questions directly?",
-    answer:
-      "No. Every submitted question goes through administrator review and approval before it becomes available to learners.",
+      "Please contact The Job Hackers for current information about access and any applicable fees.",
   },
 ];
 
@@ -245,22 +211,20 @@ export const footerColumns = [
       { label: "How It Works", href: "#how-it-works" },
       { label: "Features", href: "#features" },
       { label: "Start Practicing", href: "/register" },
-      { label: "Contribute", href: "#contribute" },
+      { label: "Become a Contributor", href: "/register?role=contributor" },
     ],
   },
   {
     heading: "ORGANIZATION",
     links: [
       { label: "The Job Hackers", href: "#about" },
-      { label: "Contact", href: "#about" },
+      { label: "Contact", href: "mailto:info@thejobhackers.org" },
     ],
   },
   {
     heading: "RESOURCES",
     links: [
       { label: "FAQ", href: "#faq" },
-      { label: "Privacy Policy", href: "/privacy" },
-      { label: "Terms of Use", href: "/terms" },
     ],
   },
 ];

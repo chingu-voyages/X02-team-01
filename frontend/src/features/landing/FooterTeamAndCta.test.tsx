@@ -21,7 +21,7 @@ describe("FinalCTASection", () => {
 });
 
 describe("MarketingFooter", () => {
-  it("renders footer link groups, legal links, and workspace contributions", () => {
+  it("renders footer link groups, contact information, and workspace contributions", () => {
     render(<MarketingFooter />);
 
     for (const column of footerColumns) {
@@ -31,11 +31,16 @@ describe("MarketingFooter", () => {
     }
 
     expect(
-      screen.getAllByRole("link", { name: /privacy policy/i })[0],
-    ).toHaveAttribute("href", "/privacy");
+      screen.getByRole("link", { name: /^contact$/i }),
+    ).toHaveAttribute("href", "mailto:info@thejobhackers.org");
+
     expect(
-      screen.getAllByRole("link", { name: /terms of use/i })[0],
-    ).toHaveAttribute("href", "/terms");
+      screen.queryByRole("link", { name: /privacy policy/i }),
+    ).not.toBeInTheDocument();
+
+    expect(
+      screen.queryByRole("link", { name: /terms of use/i }),
+    ).not.toBeInTheDocument();
 
     for (const member of teamMembers) {
       expect(

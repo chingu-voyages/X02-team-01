@@ -1,29 +1,29 @@
-import { cleanup, render, screen } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
+
+import { redirect } from "next/navigation";
 import Home from "./page";
 
-const replaceMock = vi.fn();
-
 vi.mock("next/navigation", () => ({
-  useRouter: () => ({
-    replace: replaceMock,
-  }),
+  redirect: vi.fn(),
 }));
 
 describe("Home page", () => {
-  beforeEach(() => {
-    replaceMock.mockClear();
-  });
+  it("redirects directly to the landing page", () => {
+    const redirectSignal = new Error("NEXT_REDIRECT");
 
-  afterEach(() => {
-    cleanup();
-  });
+    vi.mocked(redirect).mockImplementationOnce(() => {
+      throw redirectSignal;
+    });
 
-  it("renders a loading status and redirects to /landing", () => {
-    render(<Home />);
+    expect(() => Home()).toThrow(redirectSignal);
 
-    expect(screen.getByRole("status")).toHaveTextContent("Loading...");
-    expect(replaceMock).toHaveBeenCalledTimes(1);
-    expect(replaceMock).toHaveBeenCalledWith("/landing");
+    expect(redirect).toHaveBeenCalledExactlyOnceWith(
+      "/landing",
+    );
   });
 });
