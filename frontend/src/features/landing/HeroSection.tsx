@@ -1,51 +1,56 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
-import {
-  Captions,
-  Maximize2,
-  Pause,
-  Play,
-  Volume2,
-  VolumeX,
-} from "lucide-react";
+import { useRef, useState } from "react";
+import { ArrowRight, Play } from "lucide-react";
 
 export default function HeroSection() {
-  const [isPlaying, setIsPlaying] = useState(false);
-  const [isMuted, setIsMuted] = useState(false);
-  const [captionsOn, setCaptionsOn] = useState(true);
+  const videoRef = useRef<HTMLVideoElement>(null);
+  const [hasStarted, setHasStarted] = useState(false);
+  const [playbackError, setPlaybackError] = useState(false);
+
+  function playDemo() {
+    const video = videoRef.current;
+    if (!video) return;
+
+    setPlaybackError(false);
+
+    void video.play().catch(() => {
+      setPlaybackError(true);
+    });
+  }
 
   return (
-    <section className="relative overflow-hidden bg-white py-14 sm:py-20 lg:py-24">
-      <div className="mx-auto grid max-w-7xl grid-cols-1 items-center gap-10 px-4 sm:px-6 lg:grid-cols-12 lg:gap-12 lg:px-8">
+    <section className="relative isolate overflow-hidden bg-brand-primary-dark bg-[radial-gradient(ellipse_at_top_right,#ff99334d_0%,transparent_36%),linear-gradient(115deg,#161641_0%,#242465_55%,#333399_100%)] pt-10 pb-36 sm:pt-16 sm:pb-44 lg:pt-24 lg:pb-60 after:pointer-events-none after:absolute after:inset-x-0 after:bottom-0 after:h-36 sm:after:h-44 lg:after:h-64 after:bg-[linear-gradient(to_bottom,transparent_0%,#e5e4f310_15%,#e5e4f340_35%,#e5e4f380_55%,#e5e4f3c9_77%,#e5e4f3_100%)]">
+      <div className="relative z-10 mx-auto grid w-full max-w-[1440px] grid-cols-1 items-start gap-10 px-5 sm:px-8 lg:w-[80%] lg:grid-cols-12 lg:gap-12 lg:px-0">
         {/* Copy Column */}
-        <div className="lg:col-span-6">
-          <p className="text-xs font-bold uppercase tracking-[0.14em] text-brand-primary">
+        <div className="min-w-0 lg:col-span-5">
+          <p className="text-xs font-bold uppercase tracking-[0.16em] text-brand-accent">
             THE JOB HACKERS PRACTICE ENGINE
           </p>
 
-          <h1 className="mt-3 text-4xl font-bold tracking-tight text-brand-primary-dark sm:text-5xl lg:text-[3.35rem] lg:leading-[1.1]">
+          <h1 className="mt-5 max-w-xl font-[family-name:var(--font-poppins)] text-[2rem] font-semibold leading-[1.12] tracking-[-0.035em] text-white sm:text-[2.75rem] lg:max-w-[13ch] lg:text-[clamp(2.75rem,4vw,3.6rem)]">
             Practice with purpose. Prepare with confidence.
           </h1>
 
-          <p className="mt-5 max-w-xl text-base leading-7 text-brand-text/80 sm:text-lg">
+          <p className="mt-6 max-w-[27rem] text-base leading-[1.8] text-white/85">
             Strengthen your knowledge, learn from your answers and build the
             confidence to take your next certification exam.
           </p>
 
-          <div className="mt-8 flex flex-wrap items-center gap-3.5">
+          <div className="mt-8 flex flex-wrap items-center gap-3">
             <Link
               href="/register"
-              className="inline-flex min-h-12 items-center justify-center rounded-xl bg-brand-accent px-6 py-3 text-sm font-semibold text-brand-text shadow-xs transition-colors hover:bg-brand-accent-tint focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-primary-dark sm:text-base"
+              className="inline-flex min-h-12 items-center justify-center gap-3 rounded-[10px] bg-brand-accent px-6 py-3 bg-linear-to-br from-[#ffb65c] to-brand-accent text-sm font-semibold text-brand-text shadow-[0_8px_24px_#ff993340] transition-colors hover:bg-brand-accent-tint focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white sm:text-base"
             >
               Start Practicing
+              <ArrowRight className="size-4" aria-hidden="true" />
             </Link>
 
             <button
               type="button"
-              onClick={() => setIsPlaying((prev) => !prev)}
-              className="inline-flex min-h-12 cursor-pointer items-center justify-center gap-2 rounded-xl border border-brand-primary-dark bg-white px-6 py-3 text-sm font-semibold text-brand-primary-dark transition-colors hover:bg-brand-surface focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-primary-dark sm:text-base"
+              onClick={playDemo}
+              className="inline-flex min-h-12 cursor-pointer items-center justify-center gap-2 rounded-lg border border-white/50 bg-white/10 px-6 py-3 text-sm font-semibold text-white transition-colors hover:bg-white/20 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white sm:text-base"
             >
               <Play className="size-4 fill-current" aria-hidden="true" />
               Watch Demo
@@ -53,119 +58,64 @@ export default function HeroSection() {
           </div>
         </div>
 
-        {/* Walkthrough Media Player Column */}
-        <div className="lg:col-span-6">
-          <div className="relative overflow-hidden rounded-2xl border border-brand-border bg-brand-surface p-4 shadow-sm sm:p-5">
-            <span className="absolute top-3.5 right-3.5 z-10 rounded-md bg-brand-primary-dark px-2.5 py-1 text-[11px] font-semibold tracking-wide text-white">
-              Poster image
-            </span>
+        {/* Product walkthrough */}
+        <figure className="min-w-0 lg:col-span-7">
+          <div className="relative isolate overflow-hidden rounded-2xl border border-white/25 bg-brand-primary-dark shadow-xl">
+            <div
+              aria-hidden="true"
+              className="flex h-8 items-center gap-1.5 bg-[#eeecf8] px-4"
+            >
+              <span className="size-2 rounded-full bg-brand-secondary" />
+              <span className="size-2 rounded-full bg-brand-secondary" />
+              <span className="size-2 rounded-full bg-brand-secondary" />
+              <span className="ml-3 h-4 flex-1 rounded-md bg-white/90" />
+            </div>
 
-            {/* Simulated App Frame */}
-            <div className="relative flex aspect-16/10 flex-col justify-between overflow-hidden rounded-xl border border-brand-border bg-white p-4 sm:p-6">
-              <div className="flex h-full gap-4">
-                <div className="hidden w-1/4 rounded-lg bg-brand-surface sm:block" />
-                <div className="flex flex-1 flex-col justify-center gap-3">
-                  <div className="h-3 w-2/5 rounded-full bg-brand-secondary/60" />
-                  <div className="h-3 w-4/5 rounded-full bg-brand-secondary/60" />
-                  <div className="h-3 w-3/5 rounded-full bg-brand-secondary/40" />
-                  <div className="mt-2 h-8 w-full rounded-lg bg-brand-surface" />
-                  <div className="h-8 w-full rounded-lg bg-brand-surface" />
-                  <div className="mt-1 h-7 w-28 rounded-lg bg-brand-primary-dark/20" />
-                </div>
-              </div>
-
-              {/* Center Play Button Overlay */}
-              <button
-                type="button"
-                aria-label={
-                  isPlaying
-                    ? "Pause walkthrough preview"
-                    : "Play walkthrough preview"
-                }
-                onClick={() => setIsPlaying((prev) => !prev)}
-                className="absolute top-1/2 left-1/2 flex size-16 -translate-x-1/2 -translate-y-1/2 cursor-pointer items-center justify-center rounded-full border-2 border-brand-primary-dark bg-white text-brand-primary-dark shadow-md transition-transform hover:scale-105 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-primary-dark"
+            <div className="relative">
+              <video
+                ref={videoRef}
+                src="/videos/hero-walkthrough.mp4"
+                poster="/images/hero-poster.webp"
+                preload="none"
+                controls
+                playsInline
+                aria-label="Practice Engine walkthrough"
+                onPlay={() => {
+                  setHasStarted(true);
+                  setPlaybackError(false);
+                }}
+                onError={() => setPlaybackError(true)}
+                className="block aspect-video w-full bg-brand-primary-dark object-contain"
               >
-                {isPlaying ? (
-                  <Pause className="size-6 fill-current" />
-                ) : (
-                  <Play className="ml-0.5 size-6 fill-current" />
-                )}
-              </button>
+                Your browser does not support video playback.
+              </video>
 
-              <div className="relative z-10 rounded-lg border border-brand-border bg-brand-surface px-3 py-1.5 text-xs text-brand-text/75">
-                Media: product walkthrough video, about 30–45 s
-              </div>
+              {!hasStarted && (
+                <button
+                  type="button"
+                  aria-label="Play walkthrough"
+                  onClick={playDemo}
+                  className="absolute top-1/2 left-1/2 flex size-16 -translate-x-1/2 -translate-y-1/2 cursor-pointer items-center justify-center rounded-full bg-linear-to-br from-[#ffb65c] to-brand-accent text-brand-primary-dark shadow-[0_8px_24px_#ff993340] transition-transform hover:scale-105 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-white motion-reduce:transition-none sm:size-20"
+                >
+                  <Play
+                    className="ml-1 size-7"
+                    aria-hidden="true"
+                  />
+                </button>
+              )}
             </div>
           </div>
 
-          {/* Player Control Bar */}
-          <div className="mt-3 flex flex-wrap items-center gap-2.5">
-            <button
-              type="button"
-              aria-label={isPlaying ? "Pause" : "Play"}
-              onClick={() => setIsPlaying((prev) => !prev)}
-              className="inline-flex size-9 cursor-pointer items-center justify-center rounded-lg border border-brand-border bg-white text-brand-primary-dark hover:bg-brand-surface"
-            >
-              {isPlaying ? (
-                <Pause className="size-4" />
-              ) : (
-                <Play className="size-4" />
-              )}
-            </button>
+          <figcaption className="mt-3 text-xs leading-relaxed text-white/80">
+            Take a closer look at the Practice Engine.
+          </figcaption>
 
-            <div className="h-1.5 min-w-28 flex-1 overflow-hidden rounded-full bg-brand-border">
-              <div
-                className={`h-full rounded-full bg-brand-primary-dark transition-all duration-500 ${
-                  isPlaying ? "w-1/3" : "w-0"
-                }`}
-              />
-            </div>
-
-            <span className="font-mono text-xs text-brand-text/70">
-              {isPlaying ? "0:12" : "0:00"} / 0:40
-            </span>
-
-            <button
-              type="button"
-              aria-label={isMuted ? "Unmute" : "Mute"}
-              onClick={() => setIsMuted((prev) => !prev)}
-              className="inline-flex size-9 cursor-pointer items-center justify-center rounded-lg border border-brand-border bg-white text-brand-primary-dark hover:bg-brand-surface"
-            >
-              {isMuted ? (
-                <VolumeX className="size-4" />
-              ) : (
-                <Volume2 className="size-4" />
-              )}
-            </button>
-
-            <button
-              type="button"
-              aria-pressed={captionsOn}
-              aria-label="Toggle captions"
-              onClick={() => setCaptionsOn((prev) => !prev)}
-              className={`inline-flex h-9 cursor-pointer items-center justify-center rounded-lg border px-2.5 text-xs font-semibold ${
-                captionsOn
-                  ? "border-brand-primary-dark bg-brand-surface text-brand-primary-dark"
-                  : "border-brand-border bg-white text-brand-text/70"
-              }`}
-            >
-              <Captions className="size-4" />
-            </button>
-
-            <button
-              type="button"
-              aria-label="Fullscreen preview"
-              className="inline-flex size-9 cursor-pointer items-center justify-center rounded-lg border border-brand-border bg-white text-brand-primary-dark hover:bg-brand-surface"
-            >
-              <Maximize2 className="size-4" />
-            </button>
-          </div>
-
-          <p className="mt-2 text-xs text-brand-text/70">
-            Simulated player · final asset: approx. 30–45 s walkthrough of the
-            Practice Engine
-          </p>
-        </div>
+          {playbackError && (
+            <p role="status" className="mt-2 text-sm text-white">
+              Unable to start the video. Please try the player controls.
+            </p>
+          )}
+        </figure>
       </div>
     </section>
   );

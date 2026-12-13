@@ -1,13 +1,38 @@
 "use client";
 
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { featureShowCaseItems, type FeatureItem } from "./landing-data";
+import {
+  useEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
+
+import {
+  Bookmark,
+  CircleHelp,
+  Clock,
+  Image as ImageIcon,
+  Lightbulb,
+  Pause,
+  Play,
+  Sparkles,
+  TrendingUp,
+} from "lucide-react";
+
+import {
+  featureShowCaseItems,
+  type FeatureItem,
+} from "./landing-data";
 
 type PlaybackMode = "loop" | "static" | "paused";
 
-function getVideoMimeType(src: string): string {
-  return src.toLowerCase().endsWith(".mp4") ? "video/mp4" : "video/webm";
-}
+const featureIcons = {
+  "answer-feedback": Lightbulb,
+  "results-history": TrendingUp,
+  "saved-journal": Bookmark,
+  "resume-practice": Clock,
+  "short-answer-ai": Sparkles,
+};
 
 function subscribeReducedMotion(callback: () => void) {
   if (
@@ -16,177 +41,247 @@ function subscribeReducedMotion(callback: () => void) {
   ) {
     return () => {};
   }
-  const mediaQuery = window.matchMedia("(prefers-reduced-motion: reduce)");
-  mediaQuery.addEventListener("change", callback);
-  return () => mediaQuery.removeEventListener("change", callback);
+
+  const query = window.matchMedia(
+    "(prefers-reduced-motion: reduce)",
+  );
+
+  query.addEventListener("change", callback);
+
+  return () => query.removeEventListener("change", callback);
 }
 
 function getReducedMotionSnapshot() {
-  if (
-    typeof window === "undefined" ||
-    typeof window.matchMedia !== "function"
-  ) {
-    return false;
-  }
-  return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  return (
+    typeof window !== "undefined" &&
+    typeof window.matchMedia === "function" &&
+    window.matchMedia("(prefers-reduced-motion: reduce)").matches
+  );
 }
 
 function getReducedMotionServerSnapshot() {
   return false;
 }
 
+function getVideoMimeType(src: string) {
+  return src.toLowerCase().endsWith(".mp4")
+    ? "video/mp4"
+    : "video/webm";
+}
+
+function getPosterSrc(src: string) {
+  const filename = src.split("/").pop() ?? "";
+
+  return `/images/features/${filename.replace(/\.[^.]+$/, ".webp")}`;
+}
+
 function FeatureMediaCard({
-  caption,
-  videoSrc,
+  item,
 }: {
-  caption: string;
-  videoSrc?: string;
+  item: FeatureItem;
 }) {
+  const { videoSrc, mediaCaption, title } = item;
+
   const prefersReducedMotion = useSyncExternalStore(
     subscribeReducedMotion,
     getReducedMotionSnapshot,
     getReducedMotionServerSnapshot,
   );
-  const [userMode, setUserMode] = useState<PlaybackMode | null>(null);
-  const mode: PlaybackMode =
+
+  const [userMode, setUserMode] =
+    useState<PlaybackMode | null>(null);
+
+  const mode =
     userMode ?? (prefersReducedMotion ? "static" : "loop");
 
-  const [isInView, setIsInView] = useState(true);
+  const [isInView, setIsInView] = useState(false);
+  const [isPlaying, setIsPlaying] = useState(false);
+  const [hasError, setHasError] = useState(false);
+
   const containerRef = useRef<HTMLDivElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
 
-  // Pause off-screen videos to save CPU/battery while scrolling
+  // Only play recordings when sufficiently visible.
   useEffect(() => {
     const node = containerRef.current;
-    if (!node || typeof IntersectionObserver === "undefined") return;
+
+    if (
+      !node ||
+      typeof IntersectionObserver === "undefined"
+    ) {
+      return;
+    }
 
     const observer = new IntersectionObserver(
-      ([entry]) => setIsInView(entry.isIntersecting),
+      ([entry]) => {
+        setIsInView(
+          entry.isIntersecting &&
+          entry.intersectionRatio >= 0.3,
+        );
+      },
       { threshold: 0.3 },
     );
 
     observer.observe(node);
+
     return () => observer.disconnect();
   }, []);
 
-  // Sync <video> element with active PlaybackMode & viewport visibility
+  // Synchronize playback only when relevant values change.
   useEffect(() => {
     const video = videoRef.current;
+
     if (!video || !videoSrc) return;
 
     if (mode === "static") {
       video.pause();
+
       if (video.readyState >= 1) {
         video.currentTime = 0;
       }
+
       return;
     }
 
-    if (mode === "paused" || !isInView) {
+    if (mode === "paused" || !isInView || hasError) {
       video.pause();
       return;
     }
 
+    if (video.paused) {
+      void video.play()?.catch(() => {
+        // Manual playback remains available.
+      });
+    }
+  }, [mode, isInView, videoSrc, hasError]);
+
+  function togglePlayback() {
+    const video = videoRef.current;
+
+    if (!video) return;
+
+    if (isPlaying) {
+      setUserMode("paused");
+      video.pause();
+      return;
+    }
+
+    setUserMode("loop");
+    setHasError(false);
+
+    // Permit explicit playback without observer support.
+    if (typeof IntersectionObserver === "undefined") {
+      setIsInView(true);
+    }
+
     void video.play()?.catch(() => {
-      // Ignore autoplay blocks if browser policy restricts playback
+      setHasError(true);
     });
-});
+  }
 
   return (
-    <div ref={containerRef}>
-      <div className="relative overflow-hidden rounded-2xl border border-brand-border bg-white p-4 shadow-2xs sm:p-5">
-        {/* Top loop progress indicator */}
-        <div
-          aria-hidden="true"
-          className="absolute inset-x-0 top-0 h-1 bg-brand-surface"
-        >
-          <div
-            className={`h-full bg-brand-primary-dark transition-all ${
-              mode === "loop"
-                ? "w-2/3 animate-pulse"
-                : mode === "paused"
-                  ? "w-1/2"
-                  : "w-0"
-            }`}
-          />
-        </div>
-
-        <span className="absolute top-3.5 right-3.5 z-10 rounded-md bg-brand-primary-dark px-2.5 py-1 text-[11px] font-semibold text-white shadow-2xs">
-          {mode === "loop"
-            ? "Looping demo · muted"
-            : mode === "paused"
-              ? "Loop paused"
-              : "Static preview"}
-        </span>
-
+    <figure className="min-w-0">
+      <div
+        ref={containerRef}
+        className="relative isolate overflow-hidden rounded-2xl border border-brand-border bg-brand-surface shadow-[0_12px_36px_#16164112]"
+      >
         {videoSrc ? (
-          <div className="mt-4 overflow-hidden rounded-xl border border-brand-border bg-brand-surface">
+          <>
             <video
               key={videoSrc}
               ref={videoRef}
+              poster={getPosterSrc(videoSrc)}
               muted
               loop
               playsInline
-              preload="metadata"
-              aria-label={caption}
-              className="aspect-16/10 w-full object-cover"
+              preload="none"
+              aria-label={mediaCaption}
+              onPlay={() => {
+                setIsPlaying(true);
+                setHasError(false);
+              }}
+              onPause={() => setIsPlaying(false)}
+              onEnded={() => setIsPlaying(false)}
+              onError={() => {
+                setHasError(true);
+                setIsPlaying(false);
+              }}
+              className="block aspect-[16/10] w-full bg-brand-primary-dark object-contain"
             >
-              <source src={videoSrc} type={getVideoMimeType(videoSrc)} />
+              <source
+                src={videoSrc}
+                type={getVideoMimeType(videoSrc)}
+              />
             </video>
-          </div>
-        ) : (
-          /* Fallback skeleton UI when no videoSrc is configured */
-          <div className="mt-4 flex aspect-16/10 flex-col justify-between rounded-xl border border-brand-border bg-brand-surface p-4 sm:p-5">
-            <div className="space-y-2.5 pt-2">
-              <div className="h-3 w-1/3 rounded-full bg-brand-secondary/70" />
-              <div className="h-3 w-4/5 rounded-full bg-brand-secondary/70" />
-              <div className="h-3 w-3/5 rounded-full bg-brand-secondary/50" />
-              <div className="pt-1">
-                <div className="h-8 w-full rounded-lg border border-brand-border bg-white" />
-              </div>
-              <div className="h-8 w-full rounded-lg border border-brand-border bg-white" />
-              <div className="h-6 w-24 rounded-md bg-brand-primary-dark/25" />
-            </div>
 
-            <div className="rounded-lg border border-brand-border bg-white px-3 py-2 text-xs text-brand-text/75">
-              {caption}
+            {/* Playback status */}
+            <span className="absolute bottom-3 left-3 max-w-[65%] rounded-md bg-brand-primary-dark/95 px-3 py-1.5 text-xs font-bold text-white">
+              {isPlaying
+                ? "Looping demo · muted"
+                : mode === "static"
+                  ? "Static preview"
+                  : "Demo paused"}
+            </span>
+
+            {/* Compact media controls */}
+            <div className="absolute right-3 bottom-3 flex items-center gap-2">
+              {!isPlaying && mode !== "static" && (
+                <button
+                  type="button"
+                  aria-label={`Show static preview: ${title}`}
+                  onClick={() => setUserMode("static")}
+                  className="flex size-11 cursor-pointer items-center justify-center rounded-xl border border-brand-border bg-white text-brand-primary shadow-xs hover:bg-brand-surface focus-visible:outline-2 focus-visible:outline-brand-accent"
+                >
+                  <ImageIcon
+                    className="size-4"
+                    aria-hidden="true"
+                  />
+                </button>
+              )}
+
+              <button
+                type="button"
+                aria-label={
+                  isPlaying
+                    ? `Pause demo: ${title}`
+                    : `Play demo: ${title}`
+                }
+                onClick={togglePlayback}
+                className="flex size-11 cursor-pointer items-center justify-center rounded-xl border border-brand-border bg-white text-brand-primary shadow-xs transition-colors hover:bg-brand-surface focus-visible:outline-2 focus-visible:outline-brand-accent"
+              >
+                {isPlaying ? (
+                  <Pause
+                    className="size-5"
+                    aria-hidden="true"
+                  />
+                ) : (
+                  <Play
+                    className="ml-0.5 size-5"
+                    aria-hidden="true"
+                  />
+                )}
+              </button>
             </div>
+          </>
+        ) : (
+          <div className="flex aspect-[16/10] items-center justify-center p-6 text-center text-sm text-brand-text/70">
+            Product preview unavailable.
           </div>
         )}
       </div>
 
-      {/* Mode Controls */}
-      <div
-        role="group"
-        aria-label="Preview playback mode"
-        className="mt-3 flex flex-wrap items-center gap-2"
-      >
-        {(
-          [
-            { id: "loop", label: "Loop" },
-            { id: "static", label: "Static" },
-            { id: "paused", label: "Pause loop" },
-          ] as const
-        ).map((control) => {
-          const active = mode === control.id;
-          return (
-            <button
-              key={control.id}
-              type="button"
-              aria-pressed={active}
-              onClick={() => setUserMode(control.id)}
-              className={`cursor-pointer rounded-lg border px-3 py-1.5 text-xs font-semibold transition-colors ${
-                active
-                  ? "border-brand-primary-dark bg-brand-primary-dark text-white"
-                  : "border-brand-border bg-white text-brand-primary-dark hover:bg-brand-surface"
-              }`}
-            >
-              {control.label}
-            </button>
-          );
-        })}
-      </div>
-    </div>
+      {videoSrc && (
+        <figcaption className="mt-3 text-xs leading-relaxed text-brand-text/70">
+          Product demonstration.
+        </figcaption>
+      )}
+
+      {hasError && (
+        <p role="status" className="mt-2 text-xs text-brand-text">
+          Unable to play the preview. Please try again.
+        </p>
+      )}
+    </figure>
   );
 }
 
@@ -197,45 +292,55 @@ function FeatureRow({
   item: FeatureItem;
   mediaFirst: boolean;
 }) {
+  const Icon =
+    featureIcons[item.id as keyof typeof featureIcons] ??
+    CircleHelp;
+
   return (
-    <div className="grid grid-cols-1 items-center gap-8 lg:grid-cols-12 lg:gap-12">
+    <article className="grid min-w-0 grid-cols-1 items-center gap-7 md:grid-cols-2 md:gap-8 lg:gap-16">
       <div
-        className={`lg:col-span-5 ${mediaFirst ? "lg:order-2" : "lg:order-1"}`}
+        className={`min-w-0 ${
+          mediaFirst ? "md:order-2" : "md:order-1"
+        }`}
       >
-        {item.conditionalBadge && (
-          <span className="mb-3 inline-block rounded-md border border-dashed border-brand-accent bg-brand-accent-tint px-2.5 py-1 text-[11px] font-semibold text-brand-text">
-            {item.conditionalBadge}
-          </span>
-        )}
-
-        <p className="text-xs font-bold uppercase tracking-[0.14em] text-brand-primary">
+        <div className="inline-flex items-center gap-2 rounded-full bg-[#eeecfa] px-3 py-1.5 text-[11px] font-bold uppercase tracking-[0.08em] text-brand-primary">
+          <Icon
+            className="size-3.5 shrink-0"
+            aria-hidden="true"
+          />
           {item.eyebrow}
-        </p>
+        </div>
 
-        <h3 className="mt-2.5 text-2xl font-bold tracking-tight text-brand-primary-dark sm:text-3xl">
+        <h3 className="mt-5 font-[family-name:var(--font-poppins)] text-2xl font-semibold leading-tight tracking-[-0.025em] text-brand-primary-dark sm:text-3xl lg:text-[2.5rem]">
           {item.title}
         </h3>
 
-        <p className="mt-3.5 text-base leading-7 text-brand-text/80">
+        <p className="mt-4 max-w-xl text-base leading-[1.8] text-brand-text/80">
           {item.description}
         </p>
 
         {item.disclaimer && (
-          <p className="mt-4 rounded-xl border border-brand-border bg-white p-3 text-xs leading-5 text-brand-text/70">
-            {item.disclaimer}
-          </p>
+          <div className="mt-5 flex items-start gap-2.5 rounded-lg border border-brand-accent/30 bg-brand-accent-tint p-3">
+            <CircleHelp
+              className="mt-0.5 size-4 shrink-0 text-brand-primary-dark"
+              aria-hidden="true"
+            />
+
+            <p className="text-xs leading-relaxed text-brand-primary-dark">
+              {item.disclaimer}
+            </p>
+          </div>
         )}
       </div>
 
       <div
-        className={`lg:col-span-7 ${mediaFirst ? "lg:order-1" : "lg:order-2"}`}
+        className={`min-w-0 ${
+          mediaFirst ? "md:order-1" : "md:order-2"
+        }`}
       >
-        <FeatureMediaCard
-          caption={item.mediaCaption}
-          videoSrc={item.videoSrc}
-        />
+        <FeatureMediaCard item={item} />
       </div>
-    </div>
+    </article>
   );
 }
 
@@ -243,12 +348,31 @@ export default function FeatureShowcaseSection() {
   return (
     <section
       id="features"
-      className="scroll-mt-20 border-y border-brand-border bg-brand-surface py-16 sm:py-20 lg:py-24"
+      className="scroll-mt-20 bg-brand-surface py-16 sm:py-20 lg:py-24"
     >
-      <div className="mx-auto max-w-7xl space-y-16 px-4 sm:px-6 lg:space-y-24 lg:px-8">
-        {featureShowCaseItems.map((item, index) => (
-          <FeatureRow key={item.id} item={item} mediaFirst={index % 2 === 1} />
-        ))}
+      <div className="mx-auto w-full max-w-[1440px] px-5 sm:px-8 lg:w-[80%] lg:px-0">
+
+        {/* Section heading */}
+        <div className="mx-auto mb-14 max-w-3xl text-center lg:mb-20">
+          <p className="mb-3 text-xs font-bold uppercase tracking-[0.15em] text-brand-primary">
+            Features
+          </p>
+
+          <h2 className="font-[family-name:var(--font-poppins)] text-2xl font-semibold tracking-tight text-brand-primary-dark sm:text-3xl lg:text-[2.5rem]">
+            Everything you need to prepare.
+          </h2>
+        </div>
+
+        {/* Alternating feature rows */}
+        <div className="space-y-16 md:space-y-20 lg:space-y-28">
+          {featureShowCaseItems.map((item, index) => (
+            <FeatureRow
+              key={item.id}
+              item={item}
+              mediaFirst={index % 2 === 1}
+            />
+          ))}
+        </div>
       </div>
     </section>
   );

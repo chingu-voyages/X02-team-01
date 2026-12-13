@@ -48,3 +48,23 @@ describe("LandingPage", () => {
     }
   });
 });
+
+describe("Landing page contributor access", () => {
+  it("preserves contributor registration without the old showcase", () => {
+    render(<LandingPage />);
+
+    const footer = screen.getByRole("contentinfo");
+
+    expect(
+      within(footer).getByRole("link", {
+        name: /become a contributor/i,
+      }),
+    ).toHaveAttribute("href", "/register?role=contributor");
+
+    expect(
+      screen.queryByRole("heading", {
+        name: /share your knowledge\. help others succeed\./i,
+      }),
+    ).not.toBeInTheDocument();
+  });
+});
